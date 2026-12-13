@@ -4,11 +4,11 @@ Time Left is a local timer for focus sessions, breaks, calendar events and free 
 
 | Platform | Get Time Left |
 | --- | --- |
-| macOS · Apple silicon and Intel | [Download the desktop preview](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.zip) · [Installation and checksum](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0) |
+| macOS · Apple silicon and Intel | [Download the Mac installer (.pkg)](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.pkg) · [ZIP and checksums](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0) |
 | Android 13+ | [Download the signed APK](https://github.com/A-K-6/time-left/releases/download/v0.6.4/time-left-0.6.4.apk) · [Android release](https://github.com/A-K-6/time-left/releases/tag/v0.6.4) |
 | Linux | [Run or build from source](desktop/README.md#run-and-build-from-source) |
 
-On Mac, unzip the download and drag `Time Left Desktop.app` to Applications. This preview is unsigned and has no Apple notarization. See [Apple’s first-launch guidance](https://support.apple.com/en-us/102445).
+On Mac, double-click the `.pkg`, follow the installer, then open **Time Left Desktop** in **Applications**. This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 On both desktops, **Mini timer** keeps the countdown on top. Open a local `.ics` calendar to time meetings or focus between them. See the [desktop guide](desktop/README.md) for timer controls, local storage and build instructions.
 

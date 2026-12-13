@@ -4,8 +4,19 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 ## Open the app
 
-- **Mac** — Download [time-left-macos.zip](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.zip) for Apple silicon or Intel. Unzip it, move `Time Left Desktop.app` to Applications and open it. The launcher selects the runtime for your Mac. This preview is unsigned and has no Apple notarization. macOS may block it.
-- **Linux** — Build a local package using the commands below. On compatible Debian or Ubuntu systems, install the `.deb` and open Time Left from the applications menu. For a portable copy, extract the `.tar.gz` and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+### Mac
+
+1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.pkg) for Apple silicon and Intel.
+2. Double-click `time-left-macos.pkg` and follow the installer.
+3. Open **Time Left Desktop** in **Applications**.
+
+This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+For manual installation, [download the ZIP](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.zip), unzip it and drag `Time Left Desktop.app` to Applications.
+
+### Linux
+
+Build a local package using the commands below. On compatible Debian or Ubuntu systems, install the `.deb` and open Time Left from the applications menu. For a portable copy, extract the `.tar.gz` and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
 ## Use the timer
 
@@ -48,8 +59,10 @@ desktop/package.sh macos
 
 The scripts put packages under `artifacts/desktop/`. The Linux build uses the host JDK's `jpackage` and creates a portable archive for the host CPU. It also produces a Debian package when `dpkg-deb` and `fakeroot` are available. The macOS build uses Bash, curl, shasum, tar and zip on Linux or macOS. It verifies pinned Eclipse Temurin 17 runtime downloads for both Mac architectures. It does not sign or publish the app.
 
+To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after `desktop/package.sh macos`. It packages the app in `artifacts/desktop/time-left-macos.zip` using Apple’s `pkgbuild` and `productbuild` tools.
+
 ## Check a Mac release
 
-Compare the download with the checksum in the [Mac release](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0). Run `shasum -a 256 time-left-macos.zip` from the directory where you saved it.
+Download the installer and its `time-left-macos.pkg.sha256` file from the [Mac release](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0). In the directory containing both files, run `shasum -a 256 -c time-left-macos.pkg.sha256`. To verify the ZIP, use `shasum -a 256 -c SHA256SUMS.txt` with the ZIP and its checksum file in the same directory.
 
-Maintainers can run **Check macOS release** in GitHub Actions with the published tag and expected SHA-256. It downloads the public ZIP on Apple silicon and Intel, checks the digest and confirms that the app shows a window. This check does not exercise browser quarantine, notifications or audio.
+Maintainers can run **Check macOS release** in GitHub Actions with the published tag and the expected SHA-256 of the ZIP. It verifies the public ZIP and builds one installer. Apple silicon and Intel runners each verify the installer checksum, install into Applications and confirm that Time Left opens a window. The tested package is available in the `macos-installer` workflow artifact. These checks do not cover browser quarantine, notifications or audio.
