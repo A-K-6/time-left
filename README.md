@@ -1,10 +1,22 @@
 # Time Left
 
-A small, local Android timer for Pomodoros, calendar events and free time. Built for Android 13+ with Kotlin and Compose Material 3. The app keeps the original `dev.calendarquiet` package for compatible upgrades. The earlier Calendar Quiet tools remain available.
+Time Left is a local timer for focus sessions, breaks, calendar events and free time on Android, macOS and Linux.
 
-Developed by [Aeen Karimian](https://github.com/A-K-6). The project is available under the [MIT License](LICENSE). See the [privacy policy](app/src/main/res/raw/privacy_policy.txt) for how Time Left uses calendar and notification access.
+| Platform | Get Time Left |
+| --- | --- |
+| macOS · Apple silicon and Intel | [Download the desktop preview](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.zip) · [Installation and checksum](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0) |
+| Android 13+ | [Download the signed APK](https://github.com/A-K-6/time-left/releases/download/v0.6.4/time-left-0.6.4.apk) · [Android release](https://github.com/A-K-6/time-left/releases/tag/v0.6.4) |
+| Linux | [Run or build from source](desktop/README.md#run-and-build-from-source) |
 
-## Timers
+On Mac, unzip the download and drag `Time Left Desktop.app` to Applications. This preview is unsigned and has no Apple notarization. See [Apple’s first-launch guidance](https://support.apple.com/en-us/102445).
+
+On both desktops, **Mini timer** keeps the countdown on top. Open a local `.ics` calendar to time meetings or focus between them. See the [desktop guide](desktop/README.md) for timer controls, local storage and build instructions.
+
+Developed by [Aeen Karimian](https://github.com/A-K-6). The project is available under the [MIT License](LICENSE).
+
+## Android timers
+
+The following sections cover the Android app, built with Kotlin and Compose Material 3. It keeps the original `dev.calendarquiet` package for compatible upgrades. The earlier Calendar Quiet tools remain available. See the [Android privacy policy](app/src/main/res/raw/privacy_policy.txt) for how the app uses calendar and notification access.
 
 The **Timer** tab is the home screen. Nothing starts automatically:
 
@@ -47,7 +59,7 @@ The **Calendar** tab opens in a scrollable **Day** timeline with hourly lines, c
 
 Each selected app can be snoozed for up to 60 minutes from the start of a continuous quiet window, including any lead time. Overlapping and back-to-back snooze rules for that app share the same limit. An earlier event end or a shorter custom duration can end the window sooner. Home-screen widgets show generic timer labels. Calendar titles and custom focus labels stay out of the widget host.
 
-## Build
+## Build for Android
 
 Requirements: JDK 17, Android SDK platform 36 and Build Tools 35.0.0. Android Studio can install the SDK packages and configure the SDK path. Alternatively set `ANDROID_HOME` or an untracked `local.properties` containing `sdk.dir=/your/android/sdk`.
 
@@ -107,6 +119,7 @@ On Samsung, inspect Sleeping/Deep sleeping apps if scheduled actions are missed.
 
 ## Code layout
 
+- `desktop/` contains the macOS and Linux application, tests and packaging scripts.
 - `core/.../Timers.kt`: countdown clocks, completion counting and calendar suggestions.
 - `core/.../FocusProgress.kt`: cumulative daily counts, XP and streaks.
 - `app/.../ui/ProgressPage.kt`: heatmap, daily targets and milestones.

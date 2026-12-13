@@ -1,0 +1,342 @@
+package dev.calendarquiet.desktop
+
+import dev.calendarquiet.core.MINUTE
+import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.formatCountdown
+import dev.calendarquiet.core.nextCountdownUpdate
+import java.awt.*
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import javax.swing.*
+import javax.swing.border.MatteBorder
+
+internal class TimerWindow(private val store: StateStore, initial: DesktopState) : JFrame("Time Left") {
+    private var state = initial
+    private var mode = if (initial.timers.completed?.kind == TimerKind.FOCUS) TimerKind.BREAK else TimerKind.FOCUS
+    private var preset: Int? = null
+    private var compact = false
+    private var fullBounds = Rectangle()
+    private var day: LocalDate? = null
+    private val dial = Dial()
+    private val week = Week()
+    private val date = label("", 13, muted)
+    private val total = label("", 30, strong = true)
+    private val sessions = label("focus sessions", 14, muted)
+    private val modes = mapOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Break").mapValues { (kind, name) ->
+        button(name) {
+            mode = kind
+            preset = null
+            render()
+        }
+    }
+    private val lengths = List(3) {
+        button("") {
+            preset = it.actionCommand.toInt()
+            render()
+        }
+    }
+    private val choices = panel("insets 0, gap 6, fill", "[grow,fill,sg][grow,fill,sg][grow,fill,sg]").apply {
+        lengths.forEach { add(it) }
+    }
+    private val reset = button("Reset") { change { s, _ -> s.reset() } }
+    private val extend = button("+1 min") { change { s, _ -> s.extend() } }
+    private val controls = panel("insets 0, gap 10, center").apply {
+        add(reset, "w 150!, hidemode 3")
+        add(extend, "w 150!, hidemode 3")
+    }
+    private val start = button("") { primaryAction() }.primary()
+    private val custom = button("Count down to a time…") { chooseTime() }
+    private val smallTime = label("", 30, strong = true)
+    private val smallTitle = label("", 12, muted, true)
+    private val smallAction = button("") { primaryAction() }.primary()
+    private val agenda = Agenda(this, { state }, { path -> change { s, _ -> s.copy(calendarPath = path) } },
+        ::startUntil, { end -> change { s, now ->
+            val minutes = ((end - now) / MINUTE).toInt()
+            if (s.timers.active == null && minutes in 1 until s.timers.focusMinutes)
+                s.start(TimerKind.FOCUS, now, minutes) else s
+        } })
+    private val full = fullView()
+    private val mini = miniView()
+    private val ticker = Timer(1000) { change { s, _ -> s } }.apply { isRepeats = false }
+    private val tray = createTray(::showWindow, ::quit)
+
+    init {
+        defaultCloseOperation = DO_NOTHING_ON_CLOSE
+        addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(e: WindowEvent) {
+                if (state.timers.active != null && tray != null) isVisible = false else quit()
+            }
+        })
+        iconImage = logo(128)
+        contentPane = full
+        minimumSize = Dimension(790, 620)
+        setSize(870, 670)
+        setLocationRelativeTo(null)
+        agenda.load(state.calendarPath)
+        change { s, _ -> s }
+    }
+
+    private fun fullView(): JPanel {
+        val header = panel("insets 14 26 14 24, fillx, gap 10", "[][grow][][]").apply {
+            add(JLabel(ImageIcon(logo(34))))
+            add(label("Time Left", 20, strong = true))
+            add(button("Mini timer") { setCompact(true) })
+            add(button("Settings") { settings() })
+            border = MatteBorder(0, 0, 1, 0, line)
+        }
+        val timer = panel("insets 26 36 30 36, wrap 1, fill, gapy 14",
+            "[center]", "[] [grow,fill] [42!,fill] [54!,fill]").apply {
+            background = paper
+            isOpaque = true
+            add(panel("insets 0, gap 6, fill", "[grow,fill,sg][grow,fill,sg]").apply {
+                modes.values.forEach { add(it, "h 41!") }
+            }, "w 286!")
+            add(dial, "grow, wmin 300, hmin 296")
+            add(choices, "w 310!, hidemode 3")
+            add(controls, "w 310!, hidemode 3")
+            add(start, "w 310!")
+        }
+        val sidebar = panel("insets 26 28 30 28, wrap 1, fill, gapy 12", "[grow,fill]",
+            "[][][100!][][grow,fill][46!,fill]").apply {
+            border = MatteBorder(1, 1, 0, 0, line)
+            add(label("Today", 18, strong = true), "split 2, growx")
+            add(date)
+            add(total, "split 2, w pref!")
+            add(sessions, "aligny bottom, gapbottom 4, growx")
+            add(week, "grow")
+            add(JSeparator(), "gaptop 10, gapbottom 8")
+            add(agenda.view, "wmin 0, hmin 100")
+            add(custom)
+        }
+        return JPanel(BorderLayout()).apply {
+            background = white
+            add(header, BorderLayout.NORTH)
+            add(timer, BorderLayout.CENTER)
+            sidebar.preferredSize = Dimension(350, 520)
+            add(sidebar, BorderLayout.EAST)
+        }
+    }
+
+    private fun miniView() = panel("insets 8 16 8 12, fill, gapx 10", "[grow,fill][][]").apply {
+        background = paper
+        isOpaque = true
+        add(panel("insets 0, wrap 1, gapy 0").apply {
+            add(smallTitle, "wmax 148")
+            add(smallTime)
+        })
+        add(smallAction, "w 105!, h 42!")
+        add(button("Expand") { setCompact(false) }, "h 42!")
+    }
+
+    private fun setCompact(value: Boolean) {
+        compact = value
+        if (value) fullBounds = bounds
+        extendedState = NORMAL
+        contentPane = if (value) mini else full
+        minimumSize = if (value) Dimension(405, 116) else Dimension(790, 620)
+        if (value) setSize(405, 116) else bounds = fullBounds
+        if (isAlwaysOnTopSupported) isAlwaysOnTop = value
+        rootPane.defaultButton = if (value) smallAction else start
+        revalidate()
+        repaint()
+    }
+
+    fun showWindow() {
+        isVisible = true
+        extendedState = extendedState and ICONIFIED.inv()
+        toFront()
+    }
+
+    private fun quit() {
+        if (state.timers.active != null) {
+            showWindow()
+            val answer = JOptionPane.showConfirmDialog(this,
+                "The timer will be saved. You won’t get an alert while Time Left is closed.",
+                "Quit Time Left?", JOptionPane.OK_CANCEL_OPTION)
+            if (answer != JOptionPane.OK_OPTION) return
+        }
+        dispose()
+    }
+
+    override fun dispose() {
+        ticker.stop()
+        tray?.let { SystemTray.getSystemTray().remove(it) }
+        super.dispose()
+    }
+
+    private fun primaryAction() = change { s, now ->
+        when {
+            s.canPause -> s.togglePause(now)
+            s.timers.active != null -> s.reset()
+            else -> s.start(mode, now, preset ?: s.minutes(mode))
+        }
+    }
+
+    private fun startUntil(kind: TimerKind, title: String, end: Long) = change { s, now ->
+        if (s.timers.active == null && end > now) s.until(kind, title, end, now) else s
+    }
+
+    // All transitions, including late ticks after wake, pass through this single EDT commit.
+    private fun change(action: (DesktopState, Long) -> DesktopState) {
+        val now = System.currentTimeMillis()
+        val due = state.tick(now)
+        val justFinished = due.timers.completed != null && state.timers.active != null
+        val next = if (justFinished) due else action(due, now)
+        if (next != state) {
+            try {
+                store.save(next)
+            } catch (e: java.io.IOException) {
+                ticker.stop()
+                JOptionPane.showMessageDialog(this, "Could not save your timer. Check available disk space and file permissions.",
+                    "Time Left", JOptionPane.ERROR_MESSAGE)
+                ticker.initialDelay = 30_000
+                ticker.restart()
+                return
+            }
+            if (justFinished) {
+                val finished = requireNotNull(due.timers.completed)
+                mode = if (finished.kind == TimerKind.FOCUS) TimerKind.BREAK else TimerKind.FOCUS
+                if (now - finished.endsAt < MINUTE) notifyFinished(finished.kind, next.sound)
+            }
+            if (state.timers.active != next.timers.active) preset = null
+            state = next
+            day = null
+        }
+        render()
+    }
+
+    private fun render() {
+        val now = System.currentTimeMillis()
+        val timers = state.timers
+        val active = timers.active
+        val finished = timers.completed
+        val idle = active == null && finished == null
+        val paused = state.pausedMillis != null
+        val minutes = preset ?: state.minutes(mode)
+        val left = if (idle) minutes * MINUTE else state.remaining(now).coerceAtLeast(0)
+        val heading = when {
+            finished != null -> "Complete"
+            paused -> "Paused"
+            active?.kind == TimerKind.EVENT -> "Event"
+            active != null -> active.title
+            mode == TimerKind.FOCUS -> "Focus"
+            else -> "Break"
+        }
+        val hint = when {
+            finished != null -> finished.title
+            paused -> "Resume when ready"
+            active?.kind == TimerKind.EVENT -> active.title
+            else -> "Ends at " + time(active?.endsAt ?: now + left)
+        }
+        val digits = formatCountdown(left)
+        val fraction = if (active == null) 1.0 else left.toDouble() / (active.endsAt - active.startedAt)
+        dial.display(heading.uppercase(), digits, hint, fraction)
+        val windowTitle = if (active != null) "$digits · $heading — Time Left" else "$heading — Time Left"
+        if (title != windowTitle) {
+            title = windowTitle
+            tray?.toolTip = windowTitle
+        }
+        smallTitle.text = heading
+        smallTime.text = digits
+        val action = when {
+            paused -> "Resume"
+            state.canPause -> "Pause"
+            active != null -> "Dismiss"
+            mode == TimerKind.FOCUS -> "Start focus"
+            else -> "Start break"
+        }
+        start.text = action
+        smallAction.text = if (active == null) "Start" else action
+        modes.forEach { (kind, button) ->
+            button.isEnabled = idle
+            button.selectedStyle((active?.kind ?: finished?.kind ?: mode) == kind)
+        }
+        val presets = if (mode == TimerKind.FOCUS) listOf(15, 25, 50) else listOf(5, 10, 15)
+        val options = (listOf(state.minutes(mode)) + presets).distinct().take(3).sorted()
+        lengths.zip(options).forEach { (button, value) ->
+            button.text = "$value min"
+            button.actionCommand = value.toString()
+            button.selectedStyle(minutes == value)
+        }
+        choices.isVisible = idle
+        controls.isVisible = !idle
+        reset.text = if (finished != null) "Done" else "Reset"
+        reset.isVisible = state.canPause || finished != null
+        extend.isVisible = state.canPause
+        extend.isEnabled = state.canExtend
+        custom.isEnabled = active == null
+        val today = local(now).toLocalDate()
+        if (day != today) {
+            day = today
+            date.text = today.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+            val count = timers.completedToday(now)
+            total.text = count.toString()
+            sessions.text = if (count == 1) "focus session" else "focus sessions"
+            week.update(timers, today)
+        }
+        agenda.update(now)
+        rootPane.defaultButton = if (compact) smallAction else start
+        ticker.initialDelay = if (active != null && !paused) nextCountdownUpdate(left).coerceAtLeast(1).toInt()
+            else minOf(MINUTE - now.mod(MINUTE), agenda.delayUntilChange(now)).coerceAtLeast(1).toInt()
+        ticker.restart()
+    }
+
+    private fun JButton.selectedStyle(selected: Boolean) {
+        background = if (selected) mint else white
+        foreground = if (selected) green else muted
+        isSelected = selected
+    }
+
+    private fun settings() {
+        val focus = number(state.timers.focusMinutes, 1, 180)
+        val rest = number(state.timers.breakMinutes, 1, 180)
+        val sound = JCheckBox("Play a sound at completion", state.sound)
+        val fields = panel("insets 8, wrap 2, gap 16 12", "[][90!,fill]").apply {
+            add(label("Session lengths (1–180 minutes)", 13, muted), "span 2")
+            add(label("Focus minutes"))
+            add(focus)
+            add(label("Break minutes"))
+            add(rest)
+            add(sound, "span 2")
+        }
+        if (!confirm("Settings", fields, focus, rest)) return
+        preset = null
+        change { s, _ -> s.copy(timers = s.timers.copy(focusMinutes = focus.value as Int,
+            breakMinutes = rest.value as Int), sound = sound.isSelected) }
+    }
+
+    private fun chooseTime() {
+        val target = local(System.currentTimeMillis() + 30 * MINUTE)
+        val hours = number(target.hour, 0, 23)
+        val minutes = number(target.minute, 0, 59)
+        val fields = panel("insets 8, wrap 2, gap 14 8", "[100!,fill][100!,fill]").apply {
+            add(label("Hour (0–23)"))
+            add(label("Minute"))
+            add(hours)
+            add(minutes)
+            add(label("Past times count down to tomorrow.", 13, muted), "span 2")
+        }
+        if (!confirm("Count down to a time", fields, hours, minutes)) return
+        startUntil(TimerKind.FREE_TIME, "Free time", nextTime(System.currentTimeMillis(),
+            hours.value as Int, minutes.value as Int))
+    }
+
+    private fun number(value: Int, min: Int, max: Int) = JSpinner(SpinnerNumberModel(value, min, max, 1)).apply {
+        (editor as JSpinner.NumberEditor).textField.focusLostBehavior = JFormattedTextField.PERSIST
+    }
+
+    private fun confirm(title: String, fields: JPanel, vararg inputs: JSpinner): Boolean {
+        while (JOptionPane.showConfirmDialog(this, fields, title, JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            try {
+                inputs.forEach { it.commitEdit() }
+                return true
+            } catch (_: java.text.ParseException) {
+                JOptionPane.showMessageDialog(this, "Enter a whole number in the allowed range.")
+            }
+        }
+        return false
+    }
+}

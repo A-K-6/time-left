@@ -1,0 +1,63 @@
+name: Check macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published macOS tag
+        required: true
+      sha256:
+        description: Expected SHA-256 of time-left-macos.zip
+        required: true
+
+permissions: {}
+
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 6
+    steps:
+      - name: Download the public ZIP and open the app
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^macos-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/time-left-macos.zip" -o timer.zip
+          printf '%s  timer.zip\n' "$SHA256" | shasum -a 256 -c -
+          ditto -x -k timer.zip .
+          uname -m
+          open -n "Time Left Desktop.app"
+          swift - <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+
+          let lock = NSHomeDirectory() + "/Library/Application Support/Time Left/app.lock"
+          for _ in 0..<30 {
+              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+              for window in windows {
+                  guard let pid = window[kCGWindowOwnerPID as String] as? NSNumber,
+                        let bounds = window[kCGWindowBounds as String] as? [String: NSNumber],
+                        let width = bounds["Width"], let height = bounds["Height"],
+                        width.intValue >= 750, height.intValue >= 550 else { continue }
+                  let check = Process()
+                  check.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+                  check.arguments = ["-a", "-p", pid.stringValue, lock]
+                  check.standardError = FileHandle.nullDevice
+                  try check.run()
+                  check.waitUntilExit()
+                  if check.terminationStatus == 0 {
+                      print("Time Left opened a \(width) × \(height) window")
+                      exit(0)
+                  }
+              }
+              Thread.sleep(forTimeInterval: 1)
+          }
+          fatalError("Time Left did not show a window")
+          SWIFT

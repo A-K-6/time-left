@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Build self-contained preview packages. Run from any directory with JDK 17.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+    linux|macos) platform=$1 ;;
+    *) echo "Usage: desktop/package.sh linux|macos" >&2; exit 2 ;;
+esac
+if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
+./gradlew :desktop:installDist
+lib="$PWD/desktop/build/install/time-left/lib"
+out="$PWD/artifacts/desktop"
+build=$(mktemp -d "$PWD/desktop/build/package.XXXXXX")
+trap 'rm -rf "$build"' EXIT
+mkdir -p "$out"
+java -Djava.awt.headless=true -cp "$lib/*" desktop/packaging/Icons.java "$build"
+
+if [[ $platform == linux ]]; then
+    [[ $(uname -s) == Linux ]] || { echo "Run the Linux build on Linux." >&2; exit 1; }
+    jpackage --type app-image --dest "$build" --name "Time Left" --app-version 0.1.0 \
+        --input "$lib" --main-jar desktop.jar --main-class dev.calendarquiet.desktop.MainKt \
+        --icon "$build/TimeLeft.png" --add-modules java.desktop,jdk.unsupported,jdk.localedata,jdk.charsets
+    tar -C "$build" -czf "$out/time-left-linux-$(uname -m).tar.gz" "Time Left"
+    if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
+        jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$out" \
+            --app-version 0.1.0 --linux-shortcut --linux-package-name time-left \
+            --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
+            --description "Focus, break and calendar countdowns"
+    fi
+else
+    # Bundle both Mac runtimes without executing target-platform code on the build host.
+    cache="$PWD/desktop/build/runtimes"
+    contents="$build/Time Left Desktop.app/Contents"
+    mkdir -p "$cache" "$contents"/{MacOS,Resources,app}
+    cp desktop/packaging/Info.plist "$contents/"
+    install -m 755 desktop/packaging/TimeLeft "$contents/MacOS/"
+    cp "$build/TimeLeft.icns" "$contents/Resources/"
+    cp "$lib"/*.jar "$contents/app/"
+    for arch in aarch64 x64; do
+        case "$arch" in
+            aarch64) sha=398046289ca1acef2d3800d74c55a31f08b2fee32a17ee7c1c4e4ad7489f8311; name=arm64 ;;
+            x64) sha=5b92ba9954ca63470e896cb50acd17c94dc95d03208803617d04dc53ea2c845b; name=x86_64 ;;
+        esac
+        file="OpenJDK17U-jre_${arch}_mac_hotspot_17.0.21.1_2.tar.gz"
+        if [[ ! -f $cache/$file ]]; then
+            curl -fLSs --retry 3 "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/$file" -o "$build/$file"
+            mv "$build/$file" "$cache/$file"
+        fi
+        printf '%s  %s\n' "$sha" "$cache/$file" | shasum -a 256 -c -
+        runtime="$contents/runtime-$name"
+        mkdir -p "$runtime"
+        tar -xzf "$cache/$file" -C "$runtime" --strip-components=1
+        test -x "$runtime/Contents/Home/bin/java"
+    done
+    (cd "$build" && zip -qry time-left-macos.zip "Time Left Desktop.app")
+    mv "$build/time-left-macos.zip" "$out/"
+fi
+echo "Packages written to $out"

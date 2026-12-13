@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+contents=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)
+arch=$(uname -m)
+case "$arch" in
+    arm64|x86_64) ;;
+    *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
+esac
+exec "$contents/runtime-$arch/Contents/Home/bin/java" \
+    "-Xdock:name=Time Left" "-Xdock:icon=$contents/Resources/TimeLeft.icns" \
+    -cp "$contents/app/*" dev.calendarquiet.desktop.MainKt
