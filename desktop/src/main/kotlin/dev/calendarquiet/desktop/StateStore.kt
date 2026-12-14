@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Properties
 
-internal class StateStore(private val directory: Path) {
+internal class StateStore(val directory: Path) {
     private val file = directory.resolve("timer.properties")
 
     fun load(): DesktopState {

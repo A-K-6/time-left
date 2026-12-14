@@ -1,7 +1,8 @@
 Time Left Desktop
 The application license is in META-INF/LICENSE.
 
-Kotlin standard library and JetBrains annotations use the Apache License 2.0.
+Kotlin standard library, JetBrains annotations, Gson and Google Error Prone
+annotations use the Apache License 2.0.
 FlatLaf and Jackson Core include the Apache License 2.0 in their JAR files.
 The Inter font license is included in flatlaf-fonts-inter. Biweekly includes
 its license and notices in the biweekly directory inside its JAR file.

@@ -17,13 +17,13 @@ java -Djava.awt.headless=true -cp "$lib/*" desktop/packaging/Icons.java "$build"
 
 if [[ $platform == linux ]]; then
     [[ $(uname -s) == Linux ]] || { echo "Run the Linux build on Linux." >&2; exit 1; }
-    jpackage --type app-image --dest "$build" --name "Time Left" --app-version 0.1.0 \
+    jpackage --type app-image --dest "$build" --name "Time Left" --app-version 0.2.0 \
         --input "$lib" --main-jar desktop.jar --main-class dev.calendarquiet.desktop.MainKt \
-        --icon "$build/TimeLeft.png" --add-modules java.desktop,jdk.unsupported,jdk.localedata,jdk.charsets
+        --icon "$build/TimeLeft.png" --add-modules java.desktop,jdk.unsupported,jdk.localedata,jdk.charsets,java.net.http,jdk.httpserver,jdk.crypto.ec
     tar -C "$build" -czf "$out/time-left-linux-$(uname -m).tar.gz" "Time Left"
     if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
         jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$out" \
-            --app-version 0.1.0 --linux-shortcut --linux-package-name time-left \
+            --app-version 0.2.0 --linux-shortcut --linux-package-name time-left \
             --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
             --description "Focus, break and calendar countdowns"
     fi

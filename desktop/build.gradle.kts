@@ -12,6 +12,7 @@ application {
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("com.formdev:flatlaf:3.6.1")
     implementation("com.formdev:flatlaf-fonts-inter:4.1")
     implementation("com.miglayout:miglayout-swing:11.4.2")

@@ -1,0 +1,254 @@
+package dev.calendarquiet.desktop
+
+import com.google.gson.Gson
+import dev.calendarquiet.core.HOUR
+import dev.calendarquiet.core.MINUTE
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.LocalDate
+import java.util.concurrent.Executors
+import javax.swing.SwingWorker
+import javax.swing.Timer
+
+private data class LocalBook(
+    val appointments: List<Appointment> = emptyList(),
+    val choices: Map<String, Boolean> = emptyMap(),
+)
+
+private data class SyncResult(
+    val sources: List<CalendarSource>,
+    val events: List<Appointment>,
+    val file: List<Appointment>,
+    val issue: String?,
+)
+
+internal class ScheduleModel(
+    directory: Path,
+    initialFile: String?,
+    private val setFile: (String?) -> Boolean,
+) {
+    private val json = Gson()
+    private val storage = directory.resolve("calendar.json")
+    private val account = directory.resolve("google-account.json")
+    private var book = if (Files.notExists(storage)) LocalBook()
+        else requireNotNull(json.fromJson(Files.readString(storage), LocalBook::class.java))
+    private var google = GoogleLogin.restore(account)?.let { GoogleCalendar(it::token) }
+    private var file = initialFile
+    private var sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
+    private var current = LocalDate.now()
+    private var cached: DateRange? = null
+    private var loader: SwingWorker<SyncResult, Unit>? = null
+    private var writer: SwingWorker<*, *>? = null
+    private val readers = Executors.newFixedThreadPool(4) { task ->
+        Thread(task, "calendar-reader").apply { isDaemon = true }
+    }
+    private val debounce = Timer(180) { refresh() }.apply { isRepeats = false }
+    private val periodic = Timer((5 * MINUTE).toInt()) { if (!working && !loading) refresh() }
+    private val localSource = CalendarSource(LOCAL, "On this device", 0x13785E, true)
+    var onChange: () -> Unit = {}
+    var working = false
+        private set
+    val loading get() = loader != null
+    val connected get() = google != null
+    val hasFile get() = file != null
+    val issue get() = sync.issue
+    val sources get() = buildList {
+        addAll(sync.sources)
+        add(localSource)
+        file?.let { add(CalendarSource(FILE, Path.of(it).fileName.toString(), 0x9062CE, false)) }
+    }
+    fun visible(source: CalendarSource) = book.choices[source.id] ?: source.selected
+    var events = emptyList<Appointment>()
+        private set
+    var timerEvents = emptyList<dev.calendarquiet.core.CalendarEvent>()
+        private set
+
+    fun start() {
+        changed()
+        refresh()
+        periodic.start()
+    }
+
+    fun close() {
+        debounce.stop()
+        periodic.stop()
+        loader?.cancel(true)
+        writer?.cancel(true)
+        readers.shutdownNow()
+        onChange = {}
+    }
+
+    private fun changed() {
+        val visible = sources.filter(::visible).map { it.id }.toSet()
+        events = (sync.events + sync.file + book.appointments).filter { it.calendar in visible }
+        val now = System.currentTimeMillis()
+        timerEvents = events.filter { it.end > now && it.start < now + 8 * 24 * HOUR }
+            .mapIndexed { i, item -> item.forTimer(i) }
+        onChange()
+    }
+
+    fun visit(date: LocalDate) {
+        current = date
+        if (connected || hasFile) {
+            if (cached?.contains(DateRange(date.minusDays(6), date.plusDays(7))) != true || loading) debounce.restart()
+            else debounce.stop()
+        }
+    }
+
+    fun refresh() {
+        if (working) return
+        debounce.stop()
+        loader?.cancel(true)
+        val client = google
+        val path = file
+        val choices = book.choices
+        val range = DateRange(current.minusDays(20), current.plusDays(21))
+        val today = LocalDate.now()
+        val upcoming = DateRange(today, today.plusDays(9))
+        val ranges = when {
+            range.contains(upcoming) -> listOf(range)
+            range.end < today || range.first > upcoming.end -> listOf(upcoming, range)
+            else -> listOf(DateRange(minOf(range.first, today), maxOf(range.end, upcoming.end)))
+        }
+        val previous = sync
+        if (client == null && path == null) {
+            loader = null
+            sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
+            changed()
+            return
+        }
+        val task = object : SwingWorker<SyncResult, Unit>() {
+            override fun doInBackground(): SyncResult {
+                var message: String? = null
+                val imported = if (path == null) emptyList() else try {
+                    val source = Path.of(path)
+                    require(Files.isRegularFile(source) && Files.size(source) <= 16L * 1024 * 1024)
+                    ranges.flatMap { span ->
+                        Files.newInputStream(source).buffered().use { fileEvents(it, span.startMillis, span.endMillis) }
+                    }.distinctBy { Triple(it.start, it.end, it.title) }
+                } catch (_: Exception) {
+                    message = "Could not read the .ics file."
+                    emptyList()
+                }
+                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message)
+                return try {
+                    val calendars = client.calendars()
+                    val requests = calendars.filter { choices[it.id] ?: it.selected }.map { source ->
+                        java.util.concurrent.Callable {
+                            ranges.flatMap { span -> client.events(source, span) }
+                        }
+                    }
+                    val data = readers.invokeAll(requests).flatMap { it.get() }
+                        .distinctBy { it.calendar to it.id }
+                    SyncResult(calendars, data, imported, message)
+                } catch (e: Exception) {
+                    previous.copy(file = imported, issue = ((e.cause ?: e) as? CalendarProblem)?.message
+                        ?: "Google unavailable. Refresh to retry.")
+                }
+            }
+
+            override fun done() {
+                if (loader !== this || isCancelled) return
+                loader = null
+                sync = get()
+                cached = range.takeIf { sync.issue == null }
+                changed()
+            }
+        }
+        loader = task
+        onChange()
+        task.execute()
+    }
+
+    // One edit at a time. Discard in-flight reads so a response cannot roll back a completed save.
+    private fun <T> write(work: () -> T, apply: (T) -> Unit, done: (String?) -> Unit) {
+        if (working) return done("Wait for the previous change to finish.")
+        loader?.cancel(true)
+        loader = null
+        working = true
+        onChange()
+        writer = object : SwingWorker<T, Unit>() {
+            override fun doInBackground() = work()
+            override fun done() {
+                if (isCancelled) return
+                working = false
+                signingIn = false
+                writer = null
+                val outcome = runCatching { apply(get()) }
+                changed()
+                val problem = outcome.exceptionOrNull()?.let { e ->
+                    ((e.cause ?: e) as? CalendarProblem)?.message ?: "Change could not be confirmed. Refresh and check before retrying."
+                }
+                done(problem)
+                refresh()
+            }
+        }.also { it.execute() }
+    }
+
+    fun connect(client: Path?, done: (String?) -> Unit) {
+        if (working) return
+        signingIn = true
+        write({ GoogleLogin.connect(client, account) }, {
+            google = GoogleCalendar(it::token)
+            sync = sync.copy(sources = emptyList(), events = emptyList(), issue = null)
+        }, done)
+    }
+
+    var signingIn = false
+        private set
+
+    fun disconnect(done: (String?) -> Unit) = write({
+        val local = book.copy(choices = book.choices.filterKeys { it == LOCAL || it == FILE })
+        savePrivate(storage, json.toJson(local))
+        Files.deleteIfExists(account)
+        local
+    }, {
+        book = it
+        google = null
+        sync = sync.copy(sources = emptyList(), events = emptyList(), issue = null)
+    }, done)
+
+    fun link(path: String?, done: (String?) -> Unit) {
+        write({
+            if (path != null) try {
+                val input = Path.of(path)
+                require(Files.isRegularFile(input) && Files.size(input) <= 16L * 1024 * 1024)
+                val now = System.currentTimeMillis()
+                Files.newInputStream(input).buffered().use { fileEvents(it, now, now + 7 * 24 * HOUR) }
+            } catch (_: Exception) {
+                throw CalendarProblem("Choose a readable .ics file up to 16 MB.")
+            }
+        }, {
+            if (!setFile(path)) throw CalendarProblem("Could not save your calendar choice.")
+            file = path
+            sync = sync.copy(file = emptyList())
+        }, done)
+    }
+
+    fun toggle(source: CalendarSource, done: (String?) -> Unit) {
+        val next = book.copy(choices = book.choices + (source.id to !visible(source)))
+        write({ savePrivate(storage, json.toJson(next)) }, { book = next }, done)
+    }
+
+    fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {
+        val item = requireNotNull(next ?: old)
+        val source = sources.firstOrNull { it.id == item.calendar }
+        if (source == null || !source.writable || old?.editable == false ||
+            (old != null && (old.calendar != item.calendar || old.id != item.id))) return done("This event is read-only.")
+        fun replace(items: List<Appointment>, value: Appointment?) =
+            items.filterNot { it.id == item.id && it.calendar == item.calendar } + listOfNotNull(value)
+        if (item.calendar == LOCAL) {
+            val updated = book.copy(appointments = replace(book.appointments, next))
+            write({ savePrivate(storage, json.toJson(updated)) }, { book = updated }, done)
+        } else {
+            val client = google ?: return done("Connect Google first.")
+            write({
+                if (next != null) client.save(source, old, next)
+                else {
+                    client.delete(source, requireNotNull(old))
+                    null
+                }
+            }, { sync = sync.copy(events = replace(sync.events, it)) }, done)
+        }
+    }
+}

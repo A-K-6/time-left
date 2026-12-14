@@ -8,11 +8,14 @@ import java.util.Date
 import java.util.TimeZone
 
 // Only expand timed, opaque occurrences in the same seven-day window as the Android timer.
-internal fun readCalendar(input: InputStream, now: Long): List<CalendarEvent> {
+internal fun readCalendar(input: InputStream, now: Long): List<CalendarEvent> =
+    fileEvents(input, now, now + 7 * 24 * HOUR).filter { !it.allDay && it.busy }
+        .mapIndexed { index, event -> event.forTimer(index) }
+
+internal fun fileEvents(input: InputStream, now: Long, until: Long): List<Appointment> {
     val calendars = Biweekly.parse(input).all()
     require(calendars.isNotEmpty()) { "Choose an iCalendar (.ics) file." }
-    val events = mutableListOf<CalendarEvent>()
-    val until = now + 7 * 24 * HOUR
+    val events = mutableListOf<Appointment>()
     var examined = 0
     for (calendar in calendars) {
         if (calendar.method?.isCancel == true) continue
@@ -22,15 +25,15 @@ internal fun readCalendar(input: InputStream, now: Long): List<CalendarEvent> {
             uid to original.time
         }.toSet()
         for (event in calendar.events) {
-            if (event.status?.isCancelled == true || event.transparency?.isTransparent == true) continue
+            if (event.status?.isCancelled == true) continue
             val start = event.dateStart?.value ?: continue
-            if (!start.hasTime()) continue
+            val allDay = !start.hasTime()
             val duration = event.dateEnd?.value?.let { it.time - start.time }
-                ?: event.duration?.value?.toMillis() ?: continue
+                ?: event.duration?.value?.toMillis() ?: (if (allDay) 24 * HOUR else continue)
             if (duration <= 0) continue
             val zones = calendar.timezoneInfo
             val zone = zones.getTimezone(event.dateStart)?.timeZone
-                ?: if (zones.isFloating(event.dateStart)) TimeZone.getDefault() else TimeZone.getTimeZone("UTC")
+                ?: if (allDay || zones.isFloating(event.dateStart)) TimeZone.getDefault() else TimeZone.getTimeZone("UTC")
             val dates = event.getDateIterator(zone)
             dates.advanceTo(Date(now - duration))
             while (dates.hasNext()) {
@@ -40,7 +43,8 @@ internal fun readCalendar(input: InputStream, now: Long): List<CalendarEvent> {
                 if (time + duration <= now) continue
                 if (event.recurrenceId == null && (event.uid?.value to time) in overrides) continue
                 val title = event.summary?.value?.trim()?.takeIf { it.isNotEmpty() } ?: "Busy"
-                events += CalendarEvent(events.size.toLong(), 1, title, "", time, time + duration)
+                events += Appointment(FILE, title, time, time + duration, events.size.toString(),
+                    allDay, event.transparency?.isTransparent != true, editable = false)
             }
         }
     }

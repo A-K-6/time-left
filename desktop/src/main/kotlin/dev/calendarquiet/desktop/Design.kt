@@ -29,7 +29,7 @@ internal fun face(size: Int, strong: Boolean = false) =
 internal fun panel(layout: String, columns: String = "", rows: String = "") =
     JPanel(MigLayout(layout, columns, rows)).apply { isOpaque = false }
 
-private fun textFace(text: String, size: Int, strong: Boolean = false): Font {
+internal fun textFace(text: String, size: Int, strong: Boolean = false): Font {
     val font = face(size, strong)
     // Let the platform's composite font choose a script-specific fallback for calendar text.
     return if (font.canDisplayUpTo(text) == -1) font
@@ -60,7 +60,7 @@ internal fun JButton.primary() = apply {
     font = face(16, true)
 }
 
-private fun Graphics.smooth() = (create() as Graphics2D).apply {
+internal fun Graphics.smooth() = (create() as Graphics2D).apply {
     setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
     setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE)
 }

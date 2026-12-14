@@ -51,7 +51,17 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     private val smallTime = label("", 30, strong = true)
     private val smallTitle = label("", 12, muted, true)
     private val smallAction = button("") { primaryAction() }.primary()
-    private val agenda = Agenda(this, { state }, { path -> change { s, _ -> s.copy(calendarPath = path) } },
+    private val schedule = ScheduleModel(store.directory, state.calendarPath) { path ->
+        change { s, _ -> s.copy(calendarPath = path) }
+        state.calendarPath == path
+    }
+    private var calendarVisible = false
+    private val calendar = CalendarPanel(schedule, { switchCalendar(false) },
+        { state.timers.active == null }) { event ->
+        startUntil(TimerKind.EVENT, event.title, event.end)
+        switchCalendar(false)
+    }
+    private val agenda = Agenda(schedule, { state }, { switchCalendar(true) },
         ::startUntil, { end -> change { s, now ->
             val minutes = ((end - now) / MINUTE).toInt()
             if (s.timers.active == null && minutes in 1 until s.timers.focusMinutes)
@@ -74,7 +84,12 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         minimumSize = Dimension(790, 620)
         setSize(870, 670)
         setLocationRelativeTo(null)
-        agenda.load(state.calendarPath)
+        schedule.onChange = {
+            agenda.invalidate()
+            calendar.update()
+            render()
+        }
+        schedule.start()
         change { s, _ -> s }
     }
 
@@ -130,6 +145,22 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         add(button("Expand") { setCompact(false) }, "h 42!")
     }
 
+    private fun switchCalendar(show: Boolean) {
+        if (show == calendarVisible) return
+        calendarVisible = show
+        if (show) fullBounds = bounds
+        contentPane = if (show) calendar else full
+        if (show) {
+            val area = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+            setSize(maxOf(width, minOf(1180, area.width)), maxOf(height, minOf(780, area.height)))
+            setLocationRelativeTo(null)
+            calendar.open()
+        } else bounds = fullBounds
+        render()
+        revalidate()
+        repaint()
+    }
+
     private fun setCompact(value: Boolean) {
         compact = value
         if (value) fullBounds = bounds
@@ -150,6 +181,10 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     }
 
     private fun quit() {
+        if (schedule.working) {
+            JOptionPane.showMessageDialog(this, "Wait for the calendar change to finish before quitting.")
+            return
+        }
         if (state.timers.active != null) {
             showWindow()
             val answer = JOptionPane.showConfirmDialog(this,
@@ -162,6 +197,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
 
     override fun dispose() {
         ticker.stop()
+        schedule.close()
         tray?.let { SystemTray.getSystemTray().remove(it) }
         super.dispose()
     }
@@ -277,7 +313,12 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             week.update(timers, today)
         }
         agenda.update(now)
-        rootPane.defaultButton = if (compact) smallAction else start
+        if (calendarVisible) calendar.tick(now, digits.takeIf { active != null })
+        rootPane.defaultButton = when {
+            calendarVisible -> null
+            compact -> smallAction
+            else -> start
+        }
         ticker.initialDelay = if (active != null && !paused) nextCountdownUpdate(left).coerceAtLeast(1).toInt()
             else minOf(MINUTE - now.mod(MINUTE), agenda.delayUntilChange(now)).coerceAtLeast(1).toInt()
         ticker.restart()

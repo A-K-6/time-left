@@ -1,0 +1,147 @@
+package dev.calendarquiet.desktop
+
+import com.formdev.flatlaf.FlatClientProperties
+import java.awt.Dialog
+import java.awt.event.KeyEvent
+import java.time.*
+import javax.swing.*
+
+internal class EventEditor(
+    private val parent: JComponent,
+    private val model: ScheduleModel,
+    private val original: Appointment?,
+    private val draft: Appointment,
+    private val idle: Boolean,
+    private val timeEvent: (Appointment) -> Unit,
+) {
+    private val canEdit = original?.editable != false
+    private val title = JTextField(draft.title, 25).apply {
+        putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Event title")
+        font = textFace(text, 18, true)
+        getAccessibleContext().accessibleName = "Event title"
+    }
+    private val allDay = JCheckBox("All day", draft.allDay)
+    private val startDate = JTextField(local(draft.start).toLocalDate().toString(), 10)
+    private val startTime = JTextField(time(draft.start), 5)
+    private val endDate = JTextField(local(draft.end - if (draft.allDay) 1 else 0).toLocalDate().toString(), 10)
+    private val endTime = JTextField(time(draft.end), 5)
+    private val sources = model.sources.filter {
+        if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
+    }
+    private val calendar = JComboBox(sources.map { it.name }.toTypedArray())
+    private val message = label("", 12, java.awt.Color(0xB33F2E))
+    private val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), when {
+        !canEdit -> "Event details"
+        original != null -> "Edit event"
+        else -> "New event"
+    }, Dialog.ModalityType.APPLICATION_MODAL)
+
+    fun showDialog() {
+        if (sources.isEmpty()) {
+            JOptionPane.showMessageDialog(parent, "Select a writable calendar in the sidebar first.")
+            dialog.dispose()
+            return
+        }
+        val cancel = button(if (canEdit) "Cancel" else "Close") { dialog.dispose() }
+        val save = button("Save") { submit() }.primary()
+        val remove = button("Delete") {
+            val text = if (draft.guests) "Delete this event and notify guests?" else "Delete this event?"
+            if (JOptionPane.showConfirmDialog(dialog, text, "Delete event", JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) persist(null)
+        }.apply { foreground = java.awt.Color(0xB33F2E) }
+        fun times() {
+            startTime.isEnabled = !allDay.isSelected && canEdit
+            endTime.isEnabled = startTime.isEnabled
+        }
+        listOf(title, startDate, startTime, endDate, endTime, allDay).forEach { it.isEnabled = canEdit }
+        calendar.isEnabled = original == null
+        calendar.renderer = object : DefaultListCellRenderer() {
+            init { putClientProperty("html.disable", true) }
+        }
+        allDay.addActionListener { times() }
+        times()
+        val fields = panel("insets 20, wrap 3, gap 10 12, fillx", "[70!][grow,fill][85!,fill]").apply {
+            add(title, "span, growx, h 42!")
+            add(label("Calendar").apply { labelFor = calendar })
+            add(calendar, "span 2, growx, wmax 296")
+            add(allDay, "span")
+            add(label("Starts").apply { labelFor = startDate })
+            add(startDate)
+            add(startTime)
+            add(label("Ends").apply { labelFor = endDate })
+            add(endDate)
+            add(endTime)
+            add(label("YYYY-MM-DD     HH:mm    ·    " + ZoneId.systemDefault().id, 12, muted), "span")
+            if (!canEdit) add(label("Read-only event", 13, muted), "span")
+            if (draft.recurring) add(label("Changes apply to this occurrence only.", 13, muted), "span")
+            if (draft.guests && canEdit) add(label("Changes will notify guests.", 13, muted), "span")
+            if (original != null && !original.allDay && idle && original.start <= System.currentTimeMillis() &&
+                System.currentTimeMillis() < original.end) {
+                add(button("Time this event") { dialog.dispose(); timeEvent(original) }, "span, growx")
+            }
+            add(message, "span, hmin 18, w 360!, growx")
+            add(panel("insets 0, fillx, gap 8", "[grow,left][][]").apply {
+                add(remove.apply { isVisible = canEdit && original != null })
+                add(cancel)
+                if (canEdit) add(save, "w 92!, h 38!")
+            }, "span, growx")
+        }
+        dialog.contentPane = fields
+        dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        dialog.rootPane.defaultButton = if (canEdit) save else cancel
+        dialog.rootPane.registerKeyboardAction({ if (!model.working) dialog.dispose() },
+            KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW)
+        dialog.pack()
+        dialog.setLocationRelativeTo(parent)
+        SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }
+        dialog.isVisible = true
+    }
+
+    private fun submit() {
+        val name = title.text.trim()
+        if (name.isEmpty()) {
+            message.text = "Enter an event title."
+            title.requestFocusInWindow()
+            return
+        }
+        fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long {
+            val day = LocalDate.parse(date.text.trim())
+            if (allDay.isSelected) return (if (end) day.plusDays(1) else day).midnight()
+            val value = day.atTime(LocalTime.parse(clock.text.trim()))
+            val zone = ZoneId.systemDefault()
+            if (!draft.allDay && local(prior).toLocalDateTime().withSecond(0).withNano(0) == value) return prior
+            if (zone.rules.getValidOffsets(value).isEmpty()) throw DateTimeException("Clock change")
+            return value.atZone(zone).toInstant().toEpochMilli()
+        }
+        try {
+            val start = timestamp(startDate, startTime, false, draft.start)
+            val end = timestamp(endDate, endTime, true, draft.end)
+            if (end <= start) {
+                message.text = "Choose an end after the start."
+                return
+            }
+            persist(draft.copy(calendar = sources[calendar.selectedIndex].id, title = name,
+                start = start, end = end, allDay = allDay.isSelected))
+        } catch (_: DateTimeException) {
+            message.text = "Check your date and time (YYYY-MM-DD, HH:mm)."
+        }
+    }
+
+    private fun persist(value: Appointment?) {
+        if (model.working) return
+        dialog.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+        val controls = dialog.contentPane.components.filter { it.isEnabled }
+        controls.forEach { it.isEnabled = false }
+        dialog.glassPane.isVisible = true
+        message.text = "Saving…"
+        model.edit(original, value) { error ->
+            if (error == null) dialog.dispose() else {
+                dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+                dialog.glassPane.isVisible = false
+                controls.forEach { it.isEnabled = true }
+                message.text = error
+                message.toolTipText = error
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published macOS tag
+        description: Published desktop or macOS tag
         required: true
       sha256:
         description: Expected SHA-256 of time-left-macos.zip
@@ -30,7 +30,7 @@ jobs:
           SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^macos-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^(desktop|macos)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
           mkdir -p artifacts/desktop
           zip=artifacts/desktop/time-left-macos.zip
