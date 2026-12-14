@@ -4,13 +4,13 @@ Time Left is a local timer for focus sessions, breaks, calendar events and free 
 
 | Platform | Get Time Left |
 | --- | --- |
-| macOS · Apple silicon and Intel | [Download the Mac installer (.pkg)](https://github.com/A-K-6/time-left/releases/download/macos-v0.1.0/time-left-macos.pkg) · [ZIP and checksums](https://github.com/A-K-6/time-left/releases/tag/macos-v0.1.0) |
+| macOS · Apple silicon and Intel | [Download the Mac installer (.pkg)](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-macos.pkg) · [ZIP and checksums](https://github.com/A-K-6/time-left/releases/tag/desktop-v0.2.0) |
 | Android 13+ | [Download the signed APK](https://github.com/A-K-6/time-left/releases/download/v0.6.4/time-left-0.6.4.apk) · [Android release](https://github.com/A-K-6/time-left/releases/tag/v0.6.4) |
-| Linux | [Run or build from source](desktop/README.md#run-and-build-from-source) |
+| Linux · x86-64 | [Debian / Ubuntu (.deb)](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left_0.2.0-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-linux-x86_64.tar.gz) |
 
-On Mac, double-click the `.pkg`, follow the installer, then open **Time Left Desktop** in **Applications**. This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
+On Mac, quit any older copy, double-click the `.pkg`, follow the installer, then open **Time Left Desktop** in **Applications**. This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
 
-On both desktops, **Mini timer** keeps the countdown on top. Open a local `.ics` calendar to time meetings or focus between them. See the [desktop guide](desktop/README.md) for timer controls, local storage and build instructions.
+In the desktop preview, choose **Open calendar** to plan your day or week. Click or drag to create events, move them between time slots, and choose which calendars feed your timer. Start locally, open a read-only `.ics` file, or [connect Google Calendar](desktop/README.md#connect-google-calendar) with your own Google Desktop OAuth client. **Mini timer** keeps the countdown on top.
 
 Developed by [Aeen Karimian](https://github.com/A-K-6). The project is available under the [MIT License](LICENSE).
 
