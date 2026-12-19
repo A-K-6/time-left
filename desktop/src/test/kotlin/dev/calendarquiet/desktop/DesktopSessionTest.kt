@@ -1,0 +1,93 @@
+package dev.calendarquiet.desktop
+
+import dev.calendarquiet.core.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.*
+import javax.swing.SwingUtilities
+
+class DesktopSessionTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val now = System.currentTimeMillis()
+
+    @Test fun queuedMergeWaitsForDiskButDoesNotBlockSwingOrAcknowledgeARejectedSave() {
+        val store = StateStore(folder.root.toPath())
+        val writing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val published = CopyOnWriteArrayList<DesktopState>()
+        val heartbeat = CountDownLatch(1)
+        val initial = DesktopState()
+        DesktopSession(initial, { next ->
+            check(!SwingUtilities.isEventDispatchThread())
+            writing.countDown()
+            check(release.await(3, TimeUnit.SECONDS))
+            if (next.timers.focusMinutes == 48) throw IOException("Disk full")
+            store.save(next)
+        }, { _, next -> next }) { _, next, _ -> published += next }.use { session ->
+            val start = session.change { s, time -> s.start(TimerKind.FOCUS, time) }
+            assertTrue(writing.await(2, TimeUnit.SECONDS))
+            val remote = session.change(incoming = true) { s, _ ->
+                check(s.timers.active != null)
+                s.copy(timers = s.timers.copy(focusMinutes = 48))
+            }
+            SwingUtilities.invokeLater { heartbeat.countDown() }
+            assertTrue(heartbeat.await(1, TimeUnit.SECONDS))
+            assertFalse(start.isDone)
+            assertFalse(remote.isDone)
+            assertTrue(published.isEmpty())
+            release.countDown()
+            val active = start.get(2, TimeUnit.SECONDS)
+            assertTrue(assertThrows(ExecutionException::class.java) { remote.get(2, TimeUnit.SECONDS) }.cause is IOException)
+            assertEquals(active, store.load())
+            assertEquals(active, session.change { s, _ -> s }.get(2, TimeUnit.SECONDS))
+            assertEquals(listOf(active), published)
+        }
+    }
+
+    @Test fun overdueFocusIsDurableBeforeAMergeAndNotCreditedTwice() {
+        val start = DesktopState().start(TimerKind.FOCUS, now - 2*MINUTE, 1)
+        val state = start.copy(timers = Replica.record(TimerState(), start.timers, now - 2*MINUTE))
+        val disk = StateStore(folder.root.toPath())
+        val finishes = mutableListOf<Boolean>()
+        DesktopSession(state, disk::save, { a, b -> Replica.record(a, b) }) { _, _, due -> finishes.add(due) }.use { session ->
+            val peer = Replica.record(state.timers, state.timers.completeDue(now, 0, -1), now)
+            val result = session.change(incoming = true) { s, _ ->
+                assertEquals(1, disk.load().timers.focusFinishedAt.size)
+                s.copy(timers = Replica.merge(s.timers, peer.replica!!))
+            }.get(2, TimeUnit.SECONDS)
+            assertEquals(1, result.timers.focusFinishedAt.size)
+            assertEquals(1, finishes.count { it })
+            assertNull(result.timers.active)
+        }
+    }
+
+    @Test fun interruptedReplaceAndInvalidReceiptLeaveThePreviousFileUntouched() {
+        val file = folder.root.toPath().resolve("timer.properties")
+        Files.writeString(file, "focus=41\nreplica=bad\n")
+        val before = Files.readString(file)
+        assertThrows(IOException::class.java) {
+            writePrivate(file) { it.write(1); throw IOException("interrupted") }
+        }
+        assertEquals(before, Files.readString(file))
+        assertThrows(IOException::class.java) { StateStore(file.parent).load() }
+        assertEquals(before, Files.readString(file))
+        assertEquals(listOf(file.toFile()), folder.root.listFiles()!!.toList())
+    }
+
+    @Test fun importedDailyGoalAndLongBreakCycleSurviveACompleteRestart() {
+        val store = StateStore(folder.root.toPath())
+        val base = TimerState(progress = FocusProgress.importHistory(emptyList(), now, java.time.ZoneId.systemDefault()).copy(dailyGoal = 6),
+            longBreakEvery = 2, focusesInCycle = 1)
+        val end = DesktopState(base).start(TimerKind.FOCUS, now, 1).tick(now + MINUTE)
+        store.save(end)
+        val loaded = store.load()
+        assertEquals(6, loaded.timers.progress?.dailyGoal)
+        assertEquals(TimerKind.LONG_BREAK, loaded.timers.nextSessionKind)
+        assertEquals(1, loaded.timers.focusFinishedAt.size)
+        assertEquals(0, loaded.start(TimerKind.LONG_BREAK, now + MINUTE).tick(now + 20*MINUTE).timers.focusesInCycle)
+    }
+}

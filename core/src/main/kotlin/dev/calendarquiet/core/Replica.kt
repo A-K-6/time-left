@@ -47,6 +47,9 @@ class Replica private constructor(private val settings: List<Setting>, private v
     private val wire by lazy { serialize() }
     internal val hash by lazy { digest(wire.toByteArray(Charsets.US_ASCII)) }
     fun encode(): String = wire
+    // Desktop builds through 0.4.3 only persisted the shared goal inside the replica.
+    val dailyGoal: Int get() = settings[4].value
+
     internal fun completionTime(id: String): Long? = finishes[id]
 
     private fun serialize(): String {

@@ -15,8 +15,6 @@ import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.*
-import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
@@ -31,17 +29,6 @@ internal fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNu
 internal fun encode(value: String): String = URLEncoder.encode(value, UTF_8).replace("+", "%20")
 internal fun form(fields: Map<String, String>): String = fields.entries.joinToString("&") {
     encode(it.key) + "=" + encode(it.value)
-}
-
-internal fun savePrivate(path: Path, json: String) {
-    val permissions = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
-    val tmp = Files.createTempFile(path.parent, ".calendar-", ".tmp", permissions)
-    try {
-        Files.writeString(tmp, json)
-        Files.move(tmp, path, ATOMIC_MOVE, REPLACE_EXISTING)
-    } finally {
-        Files.deleteIfExists(tmp)
-    }
 }
 
 internal val googleHttp: HttpClient by lazy {

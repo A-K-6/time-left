@@ -38,8 +38,7 @@ internal data class DesktopState(
     fun tick(now: Long): DesktopState {
         val finished = timers.completeDue(now, 0, -1)
         if (finished === timers) return this
-        // Desktop derives its seven-day chart from recent timestamps and has no automatic cycles.
-        return copy(timers = finished.copy(progress = null, focusesInCycle = 0))
+        return copy(timers = finished)
     }
 
     fun togglePause(now: Long): DesktopState {

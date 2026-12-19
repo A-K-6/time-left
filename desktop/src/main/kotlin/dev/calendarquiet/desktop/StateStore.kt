@@ -1,6 +1,14 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.FocusProgress
 import dev.calendarquiet.core.Countdown
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.ZoneId
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
 import java.nio.file.Files
@@ -8,6 +16,24 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Properties
+
+// All desktop snapshots replace a private file on the same filesystem.
+// Flush the contents before rename. A failed write never replaces the old file.
+internal fun writePrivate(path: Path, write: (OutputStream) -> Unit) {
+    val permissions = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+    val tmp = Files.createTempFile(path.parent, ".time-left-", ".tmp", permissions)
+    try {
+        FileChannel.open(tmp, WRITE).use { channel ->
+            val output = Channels.newOutputStream(channel).buffered()
+            write(output)
+            output.flush()
+            channel.force(true)
+        }
+        Files.move(tmp, path, ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally { Files.deleteIfExists(tmp) }
+}
+
+internal fun savePrivate(path: Path, json: String) = writePrivate(path) { it.write(json.toByteArray()) }
 
 internal class StateStore(val directory: Path) {
     private val file = directory.resolve("timer.properties")
@@ -22,7 +48,15 @@ internal class StateStore(val directory: Path) {
                 read("startedAt").toLong(), read("endsAt").toLong(), pausedRemaining = read("paused")?.toLong())
         }
         val completed = read("completed").toBoolean()
-        val replica = dev.calendarquiet.core.Replica.restore(read("replica"))
+        val replica = read("replica")?.let {
+            dev.calendarquiet.core.Replica.restore(it) ?: throw IOException("Unreadable sync history")
+        }
+        val history = read("history").orEmpty().split(',').filter { it.isNotEmpty() }.map { it.toLong() }
+        val progress = (read("dailyGoal")?.toInt() ?: replica?.dailyGoal)?.let { goal ->
+            FocusProgress.importHistory(history, System.currentTimeMillis(), ZoneId.systemDefault())
+                .let { imported -> imported.copy(dailyGoal = goal,
+                    trackedFrom = read("trackedFrom")?.let(java.time.LocalDate::parse) ?: imported.trackedFrom) }
+        }
         val timers = TimerState(
             replica = replica,
             mirrored = replica != null && read("mirrored").toBoolean(),
@@ -30,7 +64,9 @@ internal class StateStore(val directory: Path) {
             longBreakEvery = read("every")?.toIntOrNull() ?: 4,
             active = timer.takeUnless { completed },
             completed = timer.takeIf { completed },
-            focusFinishedAt = read("history").orEmpty().split(',').mapNotNull { it.toLongOrNull() },
+            focusFinishedAt = history,
+            progress = progress,
+            focusesInCycle = read("cycle")?.toInt() ?: 0,
             focusMinutes = read("focus")?.toInt()?.coerceIn(1, 180) ?: 25,
             breakMinutes = read("break")?.toInt()?.coerceIn(1, 180) ?: 5,
         )
@@ -48,6 +84,11 @@ internal class StateStore(val directory: Path) {
             setProperty("break", timers.breakMinutes.toString())
             setProperty("sound", state.sound.toString())
             setProperty("history", timers.focusFinishedAt.joinToString(","))
+            timers.progress?.let {
+                setProperty("dailyGoal", it.dailyGoal.toString())
+                setProperty("trackedFrom", it.trackedFrom.toString())
+            }
+            setProperty("cycle", timers.focusesInCycle.toString())
             state.calendarPath?.let { setProperty("calendar", it) }
             state.pausedMillis?.let { setProperty("paused", it.toString()) }
             (timers.active ?: timers.completed)?.let {
@@ -59,12 +100,6 @@ internal class StateStore(val directory: Path) {
                 setProperty("completed", (timers.completed != null).toString())
             }
         }
-        val tmp = Files.createTempFile(directory, "timer-", ".tmp")
-        try {
-            Files.newOutputStream(tmp).use { values.store(it, "Time Left") }
-            Files.move(tmp, file, ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(tmp)
-        }
+        writePrivate(file) { values.store(it, "Time Left") }
     }
 }
