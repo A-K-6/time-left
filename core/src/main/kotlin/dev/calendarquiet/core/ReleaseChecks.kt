@@ -8,6 +8,7 @@ enum class Platform { ANDROID, MAC, LINUX }
 
 private const val VERSION = """[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"""
 private val versionPattern = Regex(VERSION)
+private val installedPattern = Regex("""($VERSION)(-rc\.[1-9][0-9]{0,5})?""")
 private val tagPattern = Regex("(?:desktop-)?v$VERSION")
 private val apk = Regex("""time-left-($VERSION)\.apk""")
 private val deb = Regex("""time-left_($VERSION)-[0-9]+_amd64\.deb""")
@@ -18,18 +19,25 @@ private fun numericVersion(version: String): Long =
 data class Release(val tag: String, val version: String) {
     init { require(tagPattern.matches(tag) && versionPattern.matches(version)) }
     val page get() = "https://github.com/A-K-6/time-left/releases/tag/$tag"
-    fun newerThan(installed: String) = versionPattern.matches(installed) &&
-        numericVersion(version) > numericVersion(installed)
+    fun newerThan(installed: String): Boolean {
+        val match = installedPattern.matchEntire(installed) ?: return false
+        val order = numericVersion(version).compareTo(numericVersion(match.groupValues[1]))
+        return order > 0 || (order == 0 && match.groups[2] != null)
+    }
 }
 
 // Combined tags identify the Android build. Both desktop packages share the Debian version.
 internal fun latestRelease(json: String, platform: Platform): Release? =
     JsonParser.parseString(json).asJsonArray.mapNotNull { item ->
-        val entry = item.asJsonObject
-        val tag = entry["tag_name"]?.asString ?: return@mapNotNull null
-        if (!tagPattern.matches(tag) || entry["draft"]?.asBoolean != false ||
-            entry["prerelease"]?.asBoolean != false) return@mapNotNull null
-        val names = entry["assets"].asJsonArray.map { it.asJsonObject["name"].asString }
+        val entry = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+        val tag = entry["tag_name"]?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+        if (!tagPattern.matches(tag) || listOf("draft", "prerelease").any { key ->
+                entry[key]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean != false
+            }) return@mapNotNull null
+        val assets = entry["assets"]?.takeIf { it.isJsonArray }?.asJsonArray ?: return@mapNotNull null
+        val names = assets.mapNotNull { asset ->
+            asset.takeIf { it.isJsonObject }?.asJsonObject?.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+        }
         val pattern = if (platform == Platform.ANDROID) apk else deb
         val versions = names.mapNotNull { pattern.matchEntire(it)?.groupValues?.get(1) }.distinct()
         if (versions.size > 1) return@mapNotNull null

@@ -34,6 +34,18 @@ class ReleaseChecksTest {
         assertEquals("0.7.0", latestRelease(mixed, Platform.ANDROID)?.version)
     }
 
+    @Test fun stableBuildReplacesItsReleaseCandidateWithoutOfferingPreviewsToStableUsers() {
+        val stable = Release("v0.9.0", "0.9.0")
+        assertTrue(stable.newerThan("0.9.0-rc.1"))
+        assertTrue(stable.newerThan("0.8.0-rc.2"))
+        for (installed in listOf("0.9.0", "0.10.0-rc.1", "0.9.0-snapshot", "0.9.0-rc.", "garbage"))
+            assertFalse(stable.newerThan(installed))
+        val rc = combined.replace("0.7.0", "0.9.0-rc.1").replace("0.3.0", "0.9.0~rc.1")
+        val broken = """{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":null}"""
+        val feed = rc.dropLast(1) + "," + broken + "," + combined.drop(1)
+        Platform.entries.forEach { assertEquals(latestRelease(combined, it), latestRelease(feed, it)) }
+    }
+
     @Test fun optInSurvivesRestartAndRetryPreservesTheLastOffer() {
         val off = ReleaseChecks()
         assertFalse(off.due(HOUR))
