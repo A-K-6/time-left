@@ -43,7 +43,9 @@ internal class CalendarCommands(private val owner: JPanel) {
             add(search, "h 36!")
             add(JScrollPane(list).apply { preferredSize = Dimension(390, 280) })
         }
-        val pane = JOptionPane(content, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION)
+        val pane = object : JOptionPane(content, PLAIN_MESSAGE, OK_CANCEL_OPTION) {
+            override fun selectInitialValue() { search.requestFocusInWindow() }
+        }
         val dialog = pane.createDialog(owner, "Calendar commands")
         fun accept() { if (list.selectedIndex >= 0) pane.value = JOptionPane.OK_OPTION }
         search.addActionListener { accept() }
@@ -64,7 +66,9 @@ internal class CalendarCommands(private val owner: JPanel) {
         list.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) accept() }
         })
-        SwingUtilities.invokeLater { search.requestFocusInWindow() }
+        dialog.addWindowListener(object : WindowAdapter() {
+            override fun windowOpened(e: WindowEvent) { search.requestFocusInWindow() }
+        })
         dialog.isVisible = true
         dialog.dispose()
         if (pane.value == JOptionPane.OK_OPTION) matches.getOrNull(list.selectedIndex)?.action?.invoke()

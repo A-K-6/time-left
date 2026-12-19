@@ -123,6 +123,31 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun commandSearchOpensTheMatchedEditorAndCancelKeepsCalendarEmpty() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun dialog(title: String) = window.ownedWindows.filterIsInstance<JDialog>()
+            .firstOrNull { it.isShowing && it.title == title }
+        try {
+            edt {
+                window.button("Open calendar").doClick(0)
+                SwingUtilities.invokeLater { window.button("Shortcuts").doClick(0) }
+            }
+            await { dialog("Calendar commands") != null }
+            edt {
+                val commands = requireNotNull(dialog("Calendar commands"))
+                val input = commands.descendants().filterIsInstance<JTextField>().single()
+                input.text = "Create event"
+                assertEquals(1, commands.descendants().filterIsInstance<JList<*>>().single().model.size)
+                input.postActionEvent()
+            }
+            await { dialog("New event") != null }
+            edt { requireNotNull(dialog("New event")).button("Cancel").doClick(0) }
+            assertFalse(Files.exists(store.directory.resolve("calendar.json")))
+        } finally { edt { window.dispose() } }
+    }
+
     @Test fun brokenFileCannotReplaceActiveSource() {
         val file = folder.newFile("wrong.ics").toPath()
         Files.writeString(file, "bad file")
