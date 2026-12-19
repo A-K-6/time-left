@@ -5,6 +5,22 @@ import org.junit.Test
 import java.net.InetAddress
 
 class NearbyTest {
+    @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
+
+    @Test fun failedRenameAndRevocationDoNotReportUnsavedTrustChanges() {
+        val file = directory.root.resolve("nearby.properties")
+        val peer = digest(byteArrayOf(2))
+        file.writeText("name=Tablet\npeer.$peer=Phone\n")
+        val nearby = Nearby(directory.root, "Test") { it(TimerState()) }
+        check(file.delete() && file.mkdir())
+        assertThrows(java.io.IOException::class.java) { nearby.rename("Work") }
+        assertEquals("Tablet", nearby.status().name)
+        assertThrows(java.io.IOException::class.java) { nearby.revoke(peer) }
+        assertEquals("Phone", nearby.status().devices.single().name)
+        check(file.delete())
+        nearby.revoke(peer)
+        assertTrue(Nearby(directory.root, "Test") { it(TimerState()) }.status().devices.isEmpty())
+    }
     private val token = "TL1:" + digest(byteArrayOf(1)) + ":96304470-2f1e-4882-931a-3614899740d7"
 
     @Test fun codeRetainsLegacyTokenAndExpiresAtTwoMinutes() {

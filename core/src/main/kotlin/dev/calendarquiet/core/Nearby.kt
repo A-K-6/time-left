@@ -42,13 +42,14 @@ class Nearby(private val directory: File, defaultName: String,
     private var message = "Off"
     private var joinMessage = ""
 
-    private fun save() {
+    private fun save(savedName: String = name, savedEnabled: Boolean = enabled, removing: String? = null) {
         if (loaded.isFailure) throw IOException("Could not read nearby device settings", loaded.exceptionOrNull())
         val data = Properties()
-        data.setProperty("enabled", enabled.toString())
-        data.setProperty("name", name)
+        data.setProperty("enabled", savedEnabled.toString())
+        data.setProperty("name", savedName)
         data.setProperty("port", port.toString())
         peers.values.forEach {
+            if (it.id == removing) return@forEach
             data.setProperty("peer." + it.id, it.name)
             endpoints[it.id]?.let { address -> data.setProperty("endpoint." + it.id, address.literal()) }
             if (it.pending) data.setProperty("pending." + it.id, "true")
@@ -87,14 +88,15 @@ class Nearby(private val directory: File, defaultName: String,
     }
 
     @Synchronized fun rename(value: String) {
-        name = clean(value)
-        save()
+        val next = clean(value)
+        save(savedName = next)
+        name = next
+        network?.wake()
     }
 
     @Synchronized fun enable(value: Boolean, connect: Boolean = true) {
-        val old = enabled
+        save(savedEnabled = value)
         enabled = value
-        try { save() } catch (e: IOException) { enabled = old; throw e }
         if (!value) close() else if (connect) start()
     }
 
@@ -114,7 +116,7 @@ class Nearby(private val directory: File, defaultName: String,
         connected.clear()
         active?.close()
         message = "Stopped"
-        if (active != null) save()
+        if (active != null && enabled) save()
     }
 
     @Synchronized fun invite() {
@@ -160,12 +162,12 @@ class Nearby(private val directory: File, defaultName: String,
     }
 
     @Synchronized fun revoke(id: String) {
+        save(removing = id)
         cancel()
         peers.remove(id)
         endpoints.remove(id)
         connected.remove(id)
         network?.drop(id)
-        save()
     }
 
     private fun clean(value: String) = value.trim().also {

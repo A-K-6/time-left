@@ -31,7 +31,10 @@ object PairingQr {
 internal fun File.atomicPrivateWrite(write: (java.io.OutputStream) -> Unit) {
     val tmp = Files.createTempFile(parentFile.toPath(), "nearby", ".tmp")
     try {
-        Files.newOutputStream(tmp).use(write)
+        java.io.FileOutputStream(tmp.toFile()).use { stream ->
+            write(stream)
+            stream.fd.sync()
+        }
         Files.move(tmp, toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     } finally { Files.deleteIfExists(tmp) }
 }
