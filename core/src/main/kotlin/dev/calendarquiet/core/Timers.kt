@@ -31,7 +31,8 @@ data class Countdown(
         if (isPaused) return this
         val left = remaining(now, elapsedNow, boot)
         require(left > 0) { "This timer has finished." }
-        return copy(pausedRemaining = left)
+        // A peer's start can be ahead of this clock. Pausing cannot grant extra time.
+        return copy(pausedRemaining = minOf(left, durationMillis))
     }
 
     fun resume(now: Long, elapsedNow: Long, boot: Int): Countdown {
@@ -82,6 +83,13 @@ data class Countdown(
     }
 }
 
+internal fun cycleAfter(count: Int, kind: TimerKind, every: Int): Int = when (kind) {
+    TimerKind.FOCUS -> if (count >= every) 1 else count + 1
+    TimerKind.LONG_BREAK -> 0
+    TimerKind.BREAK -> if (count >= every) 0 else count
+    else -> count
+}
+
 data class TimerState(
     val active: Countdown? = null,
     val completed: Countdown? = null,
@@ -126,21 +134,19 @@ data class TimerState(
     fun completeDue(now: Long, elapsedNow: Long, boot: Int, zone: ZoneId = ZoneId.systemDefault()): TimerState {
         val timer = active ?: return this
         if (timer.isPaused || timer.remaining(now, elapsedNow, boot) > 0) return this
-        val finishedAt = timer.finishTime(now, elapsedNow, boot)
+        // An older saved replica can contain both a recovered active copy and its receipt.
+        val creditedAt = if (timer.kind == TimerKind.FOCUS) replica?.completionTime(timer.id) else null
+        val finishedAt = creditedAt ?: timer.finishTime(now, elapsedNow, boot)
         // The shared receipt and local history must use the same instant, even
         // for subsecond clock corrections ignored while the timer was running.
         val finished = timer.copy(startedAt = finishedAt - timer.durationMillis, endsAt = finishedAt)
+        if (creditedAt != null) return copy(active = null, completed = finished)
         return copy(active = null, completed = finished,
             progress = if (timer.kind == TimerKind.FOCUS)
                 (progress ?: FocusProgress.importHistory(focusFinishedAt, now, zone)).record(finishedAt, zone) else progress,
-            focusesInCycle = when (timer.kind) {
-                TimerKind.FOCUS -> if (focusesInCycle >= longBreakEvery) 1 else focusesInCycle + 1
-                TimerKind.LONG_BREAK -> 0
-                TimerKind.BREAK -> if (focusesInCycle >= longBreakEvery) 0 else focusesInCycle
-                else -> focusesInCycle
-            },
+            focusesInCycle = cycleAfter(focusesInCycle, timer.kind, longBreakEvery),
             focusFinishedAt = (focusFinishedAt + if (timer.kind == TimerKind.FOCUS) listOf(finishedAt) else emptyList())
-                .filter { it >= now - 30 * 24 * HOUR }.takeLast(1000))
+                .filter { it >= now - 30 * 24 * HOUR }.sorted().takeLast(1000))
     }
 
     fun completedToday(now: Long, zone: ZoneId = ZoneId.systemDefault()): Int {

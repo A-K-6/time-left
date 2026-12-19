@@ -31,6 +31,11 @@ private data class SharedSession(val created: Stamp, val edit: Stamp, val phase:
     }
 }
 
+// Even divergent values with an identical stamp must resolve in both directions.
+private val settingOrder = compareBy<Setting>({ it.version }, { it.value })
+private val editOrder = compareBy<SharedSession>({ it.phase != Phase.ACTIVE }, { it.edit },
+    { it.created }, { it.phase }, { it.kind }, { it.start }, { it.end }, { it.paused })
+
 class Replica private constructor(private val settings: List<Setting>, private val session: SharedSession?,
                                   private val finishes: Map<String, Long>) {
     override fun equals(other: Any?) = other is Replica && settings == other.settings &&
@@ -38,9 +43,11 @@ class Replica private constructor(private val settings: List<Setting>, private v
     override fun hashCode() = listOf(settings, session, finishes).hashCode()
 
     // Fixed layout, bounded input and canonical ordering for repeatable comparisons.
+    private val oldestFinish by lazy { finishes.values.minOrNull() ?: Long.MAX_VALUE }
     private val wire by lazy { serialize() }
     internal val hash by lazy { digest(wire.toByteArray(Charsets.US_ASCII)) }
     fun encode(): String = wire
+    internal fun completionTime(id: String): Long? = finishes[id]
 
     private fun serialize(): String {
         val bytes = ByteArrayOutputStream()
@@ -76,17 +83,23 @@ class Replica private constructor(private val settings: List<Setting>, private v
             val settings = ranges.map { range ->
                 Setting(stamp(), input.readUnsignedByte().also { require(it in range) })
             }
-            val session = if (!input.readBoolean()) null else {
+            val hasSession = input.readUnsignedByte()
+            require(hasSession in 0..1)
+            val session = if (hasSession == 0) null else {
                 val s = SharedSession(stamp(), stamp(), Phase.valueOf(input.readUTF()), id(),
                     TimerKind.valueOf(input.readUTF()), input.readLong(), input.readLong(),
                     input.readLong().takeUnless { it == 0L })
+                require(s.created.tie == s.id)
+                require(s.phase != Phase.FINISHED || (s.paused == null && plausible(s.end)))
                 require(s.start > 0 && plausible(s.start) && (now == null || s.end <= now + 366 * 24 * HOUR))
                 require(!s.countdown(null).canPause || s.end - s.start <= 180 * MINUTE)
                 s
             }
             val finishes = buildMap {
                 repeat(input.readInt().also { require(it in 0..1000) }) {
-                    put(id(), input.readLong().also { require(it > 0 && plausible(it)) })
+                    val key = id()
+                    require(key !in this)
+                    put(key, input.readLong().also { require(it > 0 && plausible(it)) })
                 }
             }
             require(input.available() == 0)
@@ -97,9 +110,15 @@ class Replica private constructor(private val settings: List<Setting>, private v
             .filter { it.value >= now - WINDOW }
             .sortedWith(compareBy({ it.value }, { it.key })).takeLast(1000).associate { it.toPair() }
 
-        internal fun snapshot(state: TimerState): TimerState =
-            if (state.replica == null || state.active != null && state.active.id != state.replica.session?.id)
-                record(state, state) else state
+        internal fun snapshot(state: TimerState): TimerState {
+            val local = state.replica
+            if (local == null || state.active != null && state.active.id != local.session?.id)
+                return record(state, state)
+            // An idle device may reconnect weeks after its last edit.
+            val now = System.currentTimeMillis()
+            if (local.oldestFinish >= now - WINDOW) return state
+            return state.copy(replica = Replica(local.settings, local.session, recent(local.finishes, now)))
+        }
 
         fun record(before: TimerState, next: TimerState, now: Long = System.currentTimeMillis(),
                    sharing: Boolean = true): TimerState {
@@ -125,8 +144,10 @@ class Replica private constructor(private val settings: List<Setting>, private v
                 timer == null -> prior?.takeIf { it.phase != Phase.CLEARED }?.copy(edit = version, phase = Phase.CLEARED) ?: prior
                 phase == Phase.FINISHED && prior?.id != timer.id && before.active == null -> prior
                 else -> {
+                    // An already running timer can first be shared long after it started.
+                    // A replacement still outranks its predecessor after a clock rollback.
                     val birth = prior?.takeIf { it.id == timer.id }?.created ?: Stamp(
-                        if (old == null) timer.startedAt else version.time, timer.id)
+                        maxOf(timer.startedAt, (prior?.created?.time ?: 0) + 1), timer.id)
                     val s = SharedSession(birth, version, phase, timer.id, timer.kind, timer.startedAt,
                         timer.endsAt, timer.pausedRemaining)
                     if (prior != null && s.copy(edit = prior.edit) == prior) prior else s
@@ -143,24 +164,27 @@ class Replica private constructor(private val settings: List<Setting>, private v
         fun merge(state: TimerState, remote: Replica, now: Long = System.currentTimeMillis(),
                   zone: ZoneId = ZoneId.systemDefault()): TimerState {
             val local = state.replica ?: record(state, state, now).replica!!
-            val prefs = local.settings.zip(remote.settings) { a, b -> if (a.version >= b.version) a else b }
-            // A new session outranks all edits of its predecessor. Within a session,
-            // a terminal action wins even if a disconnected device paused later.
-            val winner = listOfNotNull(local.session, remote.session).maxWithOrNull(
-                compareBy({ it.created }, { it.phase != Phase.ACTIVE }, { it.edit }))
+            val prefs = local.settings.zip(remote.settings) { a, b -> maxOf(a, b, settingOrder) }
             val combined = local.finishes.toMutableMap()
             remote.finishes.forEach { (id, time) -> combined[id] = minOf(time, combined[id] ?: time) }
+            // A receipt still rules out a stale active copy after its sender has moved on.
+            // A restored countdown can have a different start after a pause or clock change.
+            // For one identity, a stop or completion always beats an active edit.
+            val sameId = local.session?.id == remote.session?.id
+            val winner = listOfNotNull(local.session, remote.session)
+                .filterNot { it.phase == Phase.ACTIVE && it.id in combined }
+                .maxWithOrNull(if (sameId) editOrder else compareBy { it.created })
             val history = recent(combined, now)
             val result = Replica(prefs, winner, history)
             if (state.replica == result) return state
             val timestamps = state.focusFinishedAt.toMutableList()
             var progress = state.progress ?: FocusProgress.importHistory(timestamps, now, zone)
-            var added = 0
+            var cycle = state.focusesInCycle
             for ((id, time) in history) {
                 val previous = local.finishes[id]
                 if (previous == time) continue
                 if (previous == null) {
-                    added++
+                    cycle = cycleAfter(cycle, TimerKind.FOCUS, prefs[3].value)
                     progress = progress.record(time, zone)
                 } else {
                     // Same focus, different offline deadlines. Replace one occurrence only.
@@ -169,6 +193,9 @@ class Replica private constructor(private val settings: List<Setting>, private v
                 }
                 timestamps.add(time)
             }
+            if (winner?.phase == Phase.FINISHED && winner.kind != TimerKind.FOCUS &&
+                (local.session?.id != winner.id || local.session.phase != Phase.FINISHED))
+                cycle = cycleAfter(cycle, winner.kind, prefs[3].value)
             val changed = winner != local.session
             val previous = state.active ?: state.completed
             val timer = winner?.countdown(previous)
@@ -179,8 +206,7 @@ class Replica private constructor(private val settings: List<Setting>, private v
                 focusMinutes = prefs[0].value, breakMinutes = prefs[1].value,
                 longBreakMinutes = prefs[2].value, longBreakEvery = prefs[3].value,
                 progress = progress.copy(dailyGoal = prefs[4].value),
-                focusesInCycle = if (added == 0) state.focusesInCycle
-                    else (state.focusesInCycle + added - 1) % prefs[3].value + 1,
+                focusesInCycle = cycle,
                 focusFinishedAt = timestamps.sorted().filter { it >= now - WINDOW }.takeLast(1000),
                 replica = result)
         }
