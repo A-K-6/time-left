@@ -7,7 +7,10 @@ import android.view.Gravity
 import android.widget.Chronometer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.MINUTE
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -32,7 +37,7 @@ import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.countdownChronometerBase
 import dev.calendarquiet.core.formatCountdown
-import dev.calendarquiet.timer.finishLabel
+import java.time.LocalDate
 
 @Composable
 internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolean, busy: Boolean, environmentRevision: Int,
@@ -54,63 +59,59 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
         }
         BackHandler { onClose() }
         val endLabel = remember(timer, environmentRevision) {
-            finishLabel(timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot))
+            dayTime(timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot), LocalDate.now())
         }
-        val accent = Color(0xFFD2E8AF)
-        val muted = Color(0xFFA8B7AA)
+        val accent = if (timer.kind == TimerKind.BREAK || timer.kind == TimerKind.LONG_BREAK) Color(0xFFF0C48C) else Color(0xFFA6E5C8)
+        val muted = Color(0xFFACB9A9)
         Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color(0xFFF1F5ED)) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
-                val landscape = maxWidth > maxHeight
                 val scale = LocalDensity.current.fontScale
-                val stackControls = timer.canPause && !landscape && maxWidth < 330.dp && scale > 1.15f
+                val wide = maxWidth >= 480.dp * scale
                 val columns = if (timer.durationMillis >= HOUR) 4.8f else 3.1f
-                val clockSp = (minOf(maxWidth.value / columns, maxHeight.value * if (landscape) .32f else .23f) / scale).coerceIn(32f, 128f)
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val clockHeight = minOf(maxWidth / columns, maxHeight * .3f).coerceIn(32.dp, 128.dp)
+                val clockSp = with(LocalDensity.current) { clockHeight.toSp().value }
+                val screenSwitch: @Composable () -> Unit = {
+                    Row(Modifier.toggleable(keepAwake, role = Role.Switch, onValueChange = { keepAwake = it })
+                        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Keep screen on", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Switch(keepAwake, onCheckedChange = null, colors = SwitchDefaults.colors(
+                            checkedTrackColor = accent, checkedThumbColor = Color(0xFF17291A),
+                            uncheckedTrackColor = Color(0xFF27372C)))
+                    }
+                }
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = onClose) { Text("Back to timers", color = muted, style = MaterialTheme.typography.labelMedium) }
-                        Spacer(Modifier.weight(1f))
                         Text(if (timer.isPaused) "PAUSED" else "TIME REMAINING", color = accent,
-                            style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp)
-                        if (landscape) {
-                            Spacer(Modifier.width(24.dp))
-                            Text("Screen on", color = muted, style = MaterialTheme.typography.labelSmall)
-                            Switch(keepAwake, { keepAwake = it })
-                        }
+                            style = MaterialTheme.typography.labelMedium, letterSpacing = 1.sp)
+                        if (wide) screenSwitch()
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(timer.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(timer.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     NativeCountdown(timer, boot, foreground, environmentRevision, clockSp,
-                        Modifier.fillMaxWidth().height((clockSp * scale * 1.35f).dp), onExpired)
+                        Modifier.fillMaxWidth().height(clockHeight * 1.35f), onExpired)
                     Text(if (timer.isPaused) "Remaining time saved" else "Ends $endLabel",
-                        color = muted, style = MaterialTheme.typography.bodySmall)
+                        color = muted, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.weight(1f))
-                    if (stackControls) {
-                        Button(onClick = onPauseResume, enabled = !busy, shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF17291A)),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                            Text(if (timer.isPaused) "Resume" else "Pause", fontWeight = FontWeight.Medium)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onExtend, enabled = !busy && timer.durationMillis + 60_000 <= 180 * 60_000) { Text("+1 min", color = accent) }
-                            TextButton(onClick = { confirmStop = true }, enabled = !busy) { Text("End", color = muted) }
-                        }
-                    } else Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
                         if (timer.canPause) {
-                            Button(onClick = onPauseResume, enabled = !busy, shape = RoundedCornerShape(16.dp),
+                            Button(onClick = onPauseResume, enabled = !busy, shape = MaterialTheme.shapes.medium,
                                 colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF17291A)),
-                                modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                                modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 52.dp)) {
                                 Text(if (timer.isPaused) "Resume" else "Pause", fontWeight = FontWeight.Medium)
                             }
-                            OutlinedButton(onClick = onExtend, enabled = !busy && timer.durationMillis + 60_000 <= 180 * 60_000,
-                                shape = RoundedCornerShape(16.dp), modifier = Modifier.heightIn(min = 52.dp)) { Text("+1 min", color = accent) }
+                            OutlinedButton(onClick = onExtend, enabled = !busy && timer.durationMillis + MINUTE <= 180 * MINUTE,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = accent, disabledContentColor = muted.copy(alpha = .5f)),
+                                shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 52.dp)) { Text("+1 min") }
                         }
                         TextButton(onClick = { confirmStop = true }, enabled = !busy) { Text("End", color = muted) }
                     }
-                    if (!landscape) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Keep screen on", color = muted, style = MaterialTheme.typography.bodySmall)
-                        Switch(keepAwake, { keepAwake = it }, colors = SwitchDefaults.colors(
-                            checkedTrackColor = accent, checkedThumbColor = Color(0xFF17291A), uncheckedTrackColor = Color(0xFF27372C)))
-                    }
+                    if (!wide) screenSwitch()
                 }
             }
         }

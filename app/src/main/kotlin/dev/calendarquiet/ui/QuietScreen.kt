@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.TextAutoSize
 import dev.calendarquiet.R
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.automation.QuietNotificationListener
@@ -58,7 +58,6 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
     var page by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(openTimerRequest) { if (openTimerRequest > 0) page = 0 }
     var rules by remember { mutableStateOf(automation.store.rules()) }
     var enabled by remember { mutableStateOf(automation.store.enabled) }
     var editing by remember { mutableStateOf<Rule?>(null) }
@@ -73,7 +72,15 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
     var busy by remember { mutableStateOf(false) }
     val access = remember(revision, status) { readAccess(context) }
     var pendingAccess by rememberSaveable { mutableStateOf<String?>(null) }
+    var showingDevices by rememberSaveable { mutableStateOf(false) }
     var showingPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(openTimerRequest) {
+        if (openTimerRequest > 0) {
+            page = 0
+            showingDevices = false
+        }
+    }
 
     fun requestAccess(kind: String) {
         if ((kind == "calendar" && !access.calendar) || (kind == "snooze" && !access.snooze)) {
@@ -161,19 +168,15 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
     Scaffold(
         topBar = {
             Surface(color = MaterialTheme.colorScheme.background) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else "time left", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+                        Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else if (page == 0) "Today" else "Time Left", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
                         if (editing != null) Text("Choose when and how it runs", style = MaterialTheme.typography.bodySmall)
                     }
                     if (editing != null) TextButton(onClick = { editing = null }) { Text("Back") }
                     else if (page == 3) TextButton(onClick = { page = 2 }) { Text("Back to rules") }
-                    else {
-                        val count = timerState.completedToday(System.currentTimeMillis())
-                        Text("$count ${if (count == 1) "focus" else "focuses"} today", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    else TextButton(onClick = { showingDevices = true }) { Text("Devices") }
                 }
             }
         },
@@ -182,11 +185,13 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
                 listOf(0 to "Timer", 1 to "Calendar", 5 to "Progress", 2 to "Rules", 4 to "Setup").forEachIndexed { index, (destination, name) ->
                     val update = destination == 4 && timerState.active == null && updates.offer != null
                     NavigationBarItem(selected = page == destination || (destination == 2 && page == 3), onClick = { page = destination },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
                         icon = { Icon(painterResource(listOf(dev.calendarquiet.R.drawable.ic_timer, dev.calendarquiet.R.drawable.ic_calendar_outline,
                             dev.calendarquiet.R.drawable.ic_progress_outline, dev.calendarquiet.R.drawable.ic_rules_outline,
                             dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = if (update) "Setup, update available" else name,
-                            modifier = Modifier.size(22.dp)) }, label = { Text(if (update) "Setup •" else name, fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                            modifier = Modifier.size(22.dp)) },
+                        label = { Text(if (update) "Setup •" else name, maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(6.sp, 12.sp)) })
                 }
             }
         }
@@ -201,7 +206,8 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
             }
         } else when (page) {
             0 -> TimerPage(context, revision, calendarRevision, calendars, Modifier.padding(padding), ::requestAccess,
-                onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
+                onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
+                onProgress = { page = 5 }, onCalendar = { page = 1 })
             5 -> ProgressPage(context, revision, Modifier.padding(padding)) { page = 0 }
             2 -> RulesPage(rules, enabled, status, access, busy, Modifier.padding(padding),
                 onEnabled = { value ->
@@ -227,9 +233,10 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
                 onEditRule = { editing = it }, onOpenTimer = { page = 0 },
                 onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
             else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, Modifier.padding(padding),
-                ::requestAccess, ::chooseCalendars, onPrivacyPolicy = { showingPrivacyPolicy = true })
+                ::requestAccess, ::chooseCalendars, onDevices = { showingDevices = true }, onPrivacyPolicy = { showingPrivacyPolicy = true })
         }
     }
+    if (showingDevices) DevicesDialog { showingDevices = false }
     if (choosingCalendars) CalendarSourcesDialog(calendars, selectedCalendars, calendarLoading, calendarError, calendarSaving,
         onSelect = { ids ->
             calendarSaving = true
@@ -370,13 +377,13 @@ private fun SchedulePage(status: AutomationStatus, enabled: Boolean, exact: Bool
 
 @Composable
 private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded: Boolean, calendars: List<CalendarSource>, calendarLoading: Boolean, calendarError: String?,
-    modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onPrivacyPolicy: () -> Unit) {
+    modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onDevices: () -> Unit, onPrivacyPolicy: () -> Unit) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Enable what you need", style = MaterialTheme.typography.titleLarge)
         Text("Events come from calendars synced to this phone. Quiet rules and app usage stay on this device.")
         TextButton(onClick = onPrivacyPolicy) { Text(stringResource(R.string.privacy_policy_title)) }
         UpdateCard(updates)
-        DevicesCard()
+        OutlinedButton(onClick = onDevices) { Text("Nearby devices") }
         AccessCard("Calendar access", "Required to read event titles, descriptions and times.", access.calendar) { requestAccess("calendar") }
         if (legacySoundCleanupNeeded) {
             OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -12,7 +12,10 @@ import android.widget.TextView
 import android.widget.FrameLayout
 import dev.calendarquiet.core.countdownChronometerBase
 import dev.calendarquiet.core.formatCountdown
+import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.ui.agendaAt
+import dev.calendarquiet.ui.startSuggestedFocus
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
@@ -53,6 +56,18 @@ class TimerSmokeRunner : Instrumentation() {
                 timers.clear()
                 timers.saveSettings(25, 5, 15, 4)
                 val originalHistory = timers.state.value.focusFinishedAt
+                val at = System.currentTimeMillis()
+                val meeting = CalendarEvent(1, 7, "Meeting", "", at + 22 * MINUTE, at + 40 * MINUTE)
+                val agenda = listOf(meeting).agendaAt(at, setOf(7L))
+                // Twenty minutes would have fit three minutes ago. Do not silently shorten it.
+                check(runCatching { timers.startSuggestedFocus(agenda, 20, "Draft") }.exceptionOrNull() is IllegalStateException)
+                check(timers.state.value.active == null)
+                timers.startSuggestedFocus(agenda, 15, "Draft")
+                val fitted = timers.state.value.active!!
+                check(fitted.kind == TimerKind.FOCUS && fitted.durationMillis == 15 * MINUTE && fitted.title == "Draft")
+                check(fitted.endsAt <= meeting.start - 5 * MINUTE && timers.state.value.focusMinutes == 25)
+                timers.clear(fitted.id)
+                messages.append("PASS: stale focus suggestions rejected and one-off focus keeps the usual preset\n"); passed++
                 timers.startDuration(TimerKind.BREAK, 5)
                 val oldBreak = timers.state.value.active!!.id
                 timers.pauseOrResume(oldBreak)
