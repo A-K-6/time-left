@@ -11,6 +11,7 @@ import javax.swing.SwingUtilities
 internal const val SYSTEM = "time-left:system:"
 internal data class DeviceData(val sources: List<CalendarSource> = emptyList(),
                                val events: List<Appointment> = emptyList())
+internal class HelperExit(val code: Int) : java.io.IOException()
 
 // Run only on a worker. Calendar titles and identifiers never appear on a command line or in logs.
 internal fun localOutput(command: List<String>, input: String, timeout: Long): String {
@@ -26,7 +27,8 @@ internal fun localOutput(command: List<String>, input: String, timeout: Long): S
     }
     thread(isDaemon = true, name = "local-data-reader") { result.run() }
     try {
-        check(process.waitFor(timeout, TimeUnit.SECONDS) && process.exitValue() == 0)
+        check(process.waitFor(timeout, TimeUnit.SECONDS))
+        if (process.exitValue() != 0) throw HelperExit(process.exitValue())
         return result.get(2, TimeUnit.SECONDS)
     } finally {
         process.destroyForcibly()

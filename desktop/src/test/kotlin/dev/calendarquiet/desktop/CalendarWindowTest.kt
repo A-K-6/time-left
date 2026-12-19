@@ -131,6 +131,65 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun failedReadAfterSavePreservesTheLastViewAndBlocksASecondExternalWriteUntilRecovery() {
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, true)
+        val now = System.currentTimeMillis()
+        val event = Appointment(source.id, "Review", now, now + 600000, etag = "v1")
+        val confirmed = event.adjust(15).copy(etag = "v2")
+        val writes = java.util.concurrent.atomic.AtomicInteger()
+        val offline = java.util.concurrent.atomic.AtomicBoolean(false)
+        val model = edt {
+            ScheduleModel(folder.root.toPath(), null, { _, _ ->
+                if (offline.get()) throw java.io.IOException("Unavailable")
+                DeviceData(listOf(source), listOf(if (writes.get() == 0) event else confirmed))
+            }, deviceWriter = { _, _ -> writes.incrementAndGet(); offline.set(true) },
+                watchDevice = { null }) { true }.apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.loading && model.events == listOf(event) }
+            val lastChecked = edt { model.checkedAt }
+            edt { model.edit(event, event.adjust(15)) { assertNull(it) } }
+            await { !model.working && !model.loading && model.issue != null }
+            edt {
+                assertTrue(model.awaitingDeviceRead)
+                assertEquals(lastChecked, model.checkedAt)
+                assertEquals(event.title, model.events.single().title)
+                assertFalse(model.events.single().editable)
+                model.edit(null, Appointment(source.id, "Don't duplicate", now, now + 900000)) { assertNotNull(it) }
+                assertFalse(model.working)
+                offline.set(false)
+                model.refresh()
+            }
+            await { !model.loading && !model.awaitingDeviceRead && model.events == listOf(confirmed) }
+            assertEquals(1, writes.get())
+        } finally { edt { model.close() } }
+    }
+
+    @Test fun withdrawingCalendarPermissionRemovesThePreviousSourceAndItsTimers() {
+        val source = CalendarSource(SYSTEM + "private", "Private", 0, true)
+        val now = System.currentTimeMillis()
+        val event = Appointment(source.id, "Planning", now, now + 600000)
+        val allowed = java.util.concurrent.atomic.AtomicBoolean(true)
+        val model = edt {
+            ScheduleModel(folder.root.toPath(), null, { _, _ ->
+                if (!allowed.get()) throw SecurityException()
+                DeviceData(listOf(source), listOf(event))
+            }, watchDevice = { null }) { true }.apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.loading && model.events == listOf(event) }
+            allowed.set(false)
+            edt { model.refresh() }
+            await { !model.loading && model.issue != null }
+            edt {
+                assertTrue(model.events.isEmpty() && model.timerEvents.isEmpty() && model.deviceSources.isEmpty())
+                allowed.set(true)
+                model.refresh()
+            }
+            await { !model.loading && model.issue == null && model.events == listOf(event) }
+        } finally { edt { model.close() } }
+    }
+
     @Test fun delayedDeviceSaveDiscardsOldReadAndRefreshesBeforeAcceptingAnotherWrite() {
         val path = folder.root.toPath()
         val source = CalendarSource(SYSTEM + "work", "Work · Google", 0, true)

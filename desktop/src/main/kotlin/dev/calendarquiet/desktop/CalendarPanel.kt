@@ -358,9 +358,10 @@ internal class CalendarPanel(
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
+            model.awaitingDeviceRead && !model.loading -> "Saved · Check calendar"
             model.awaitingDeviceRead -> "Saved · Refreshing…"
             model.loading -> "Refreshing…"
-            model.issue != null -> "Check calendar setup"
+            model.issue != null -> "Refresh failed · Check setup"
             model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
             count == 0 -> "All calendars hidden"
             checked != null -> "Checked at " + time(checked)

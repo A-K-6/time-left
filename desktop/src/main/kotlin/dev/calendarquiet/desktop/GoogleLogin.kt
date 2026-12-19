@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-internal class CalendarProblem(message: String) : IOException(message)
+internal class CalendarProblem(message: String, val accessDenied: Boolean = false) : IOException(message)
 
 internal fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString
 internal fun encode(value: String): String = URLEncoder.encode(value, UTF_8).replace("+", "%20")
@@ -113,7 +113,8 @@ internal class GoogleLogin private constructor(private val config: JsonObject) {
             .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(form(fields))).build()
         val response = googleHttp.send(request, HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() != 200) throw CalendarProblem("Google sign-in expired or failed. Reconnect Google.")
+        if (response.statusCode() != 200) throw CalendarProblem("Google sign-in expired or failed. Reconnect Google.",
+            accessDenied = response.statusCode() in setOf(400, 401, 403))
         val body = JsonParser.parseString(response.body()).asJsonObject
         val granted = body.string("scope")?.split(" ")
         if (granted != null && !granted.containsAll(CALENDAR_SCOPES.split(" "))) {

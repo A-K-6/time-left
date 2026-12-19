@@ -22,6 +22,7 @@ private data class SyncResult(
     val file: List<Appointment>,
     val issue: String?,
     val device: DeviceData = DeviceData(),
+    val deviceRead: Boolean = true,
 )
 
 internal class ScheduleModel(
@@ -161,6 +162,7 @@ internal class ScheduleModel(
         val task = object : SwingWorker<SyncResult, Unit>() {
             override fun doInBackground(): SyncResult {
                 var message: String? = null
+                var deviceRead = true
                 val imported = if (path == null) emptyList() else try {
                     val source = Path.of(path)
                     require(Files.isRegularFile(source) && Files.size(source) <= 16L * 1024 * 1024)
@@ -168,19 +170,24 @@ internal class ScheduleModel(
                         Files.newInputStream(source).buffered().use { fileEvents(it, span.startMillis, span.endMillis) }
                     }.distinctBy { Triple(it.start, it.end, it.title) }
                 } catch (_: Exception) {
-                    message = "Could not read the .ics file."
-                    emptyList()
+                    message = "Couldn’t refresh the .ics file. Check its location and access."
+                    previous.file
                 }
                 val local = if (!device) DeviceData() else try {
                     val hidden = choices.filter { (id, show) -> id.startsWith(SYSTEM) && !show }
                         .keys.map { it.removePrefix(SYSTEM) }
                     deviceReader(ranges, hidden)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    deviceRead = false
                     message = if (mac) "In System Settings → Privacy & Security → Calendars, allow Time Left full access. Then refresh calendars."
                         else "Check GNOME Online Accounts. On Ubuntu, install evolution-data-server, python3-gi and gir1.2-ecal-2.0, then refresh."
-                    DeviceData()
+                    // A temporary provider outage must not make the day look free.
+                    // Discard protected content if the user withdrew permission.
+                    if (error is SecurityException || mac && (error as? HelperExit)?.code == 2) DeviceData()
+                    else DeviceData(previous.device.sources.map { it.copy(writable = false) },
+                        previous.device.events.map { it.copy(editable = false) })
                 }
-                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local)
+                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local, deviceRead)
                 return try {
                     val calendars = client.calendars()
                     val requests = calendars.filter { choices[it.id] ?: it.selected }.map { source ->
@@ -190,10 +197,13 @@ internal class ScheduleModel(
                     }
                     val data = readers.invokeAll(requests).flatMap { it.get() }
                         .distinctBy { it.calendar to it.id }
-                    SyncResult(calendars, data, imported, message, local)
+                    SyncResult(calendars, data, imported, message, local, deviceRead)
                 } catch (e: Exception) {
-                    previous.copy(file = imported, device = local, issue = message ?: ((e.cause ?: e) as? CalendarProblem)?.message
-                        ?: "Google unavailable. Refresh to retry.")
+                    val problem = (e.cause ?: e) as? CalendarProblem
+                    val denied = problem?.accessDenied == true
+                    SyncResult(if (denied) emptyList() else previous.sources.map { it.copy(writable = false) },
+                        if (denied) emptyList() else previous.events.map { it.copy(editable = false) }, imported,
+                        message ?: problem?.message ?: "Google unavailable. Refresh to retry.", local, deviceRead)
                 }
             }
 
@@ -202,10 +212,10 @@ internal class ScheduleModel(
                 loader = null
                 if (refreshPending) return refresh()
                 sync = get()
-                awaitingDeviceRead = false
+                if (sync.deviceRead) awaitingDeviceRead = false
                 if (sync.issue == null) checkedAt = System.currentTimeMillis()
                 if ((watcher as? CalendarWatch)?.stopped == true) stopWatching()
-                if (usingDevice && watcher == null && sync.issue == null) {
+                if (usingDevice && watcher == null && sync.deviceRead) {
                     watcher = watchDevice {
                         if (watcher != null && usingDevice) deviceChanges.restart()
                     }

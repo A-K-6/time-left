@@ -30,8 +30,8 @@ internal class GoogleCalendar(
         return when (response.statusCode()) {
             204 -> JsonObject()
             in 200..299 -> JsonParser.parseString(response.body()).asJsonObject
-            401 -> throw CalendarProblem("Sign in to Google again.")
-            403 -> throw CalendarProblem("Google denied access. Check Calendar API access and permissions.")
+            401 -> throw CalendarProblem("Sign in to Google again.", accessDenied = true)
+            403 -> throw CalendarProblem("Google denied access. Check Calendar API access and permissions.", accessDenied = true)
             404, 410, 412 -> throw CalendarProblem("This item changed in Google. Refresh and try again.")
             429 -> throw CalendarProblem("Google is busy. Wait a minute before refreshing.")
             else -> throw CalendarProblem("Google Calendar returned " + response.statusCode() + ". Refresh before retrying.")

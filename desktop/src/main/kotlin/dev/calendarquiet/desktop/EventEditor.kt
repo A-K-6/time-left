@@ -103,9 +103,15 @@ internal class EventEditor(
                 "Read-only here. Manage this event in Apple Calendar." else "Read-only event", 13, muted), "span")
             if (draft.recurring) add(label("Changes apply to this occurrence only.", 13, muted), "span")
             if (draft.guests && canEdit) add(label("Changes will notify guests.", 13, muted), "span")
-            if (original != null && !original.allDay && idle && original.start <= System.currentTimeMillis() &&
+            if (original != null && !original.allDay && idle && (original.calendar == LOCAL || model.issue == null) &&
+                original.start <= System.currentTimeMillis() &&
                 System.currentTimeMillis() < original.end) {
-                add(button("Time this event") { dialog.dispose(); timeEvent(original) }, "span, growx")
+                add(button("Time this event") {
+                    if (original !in model.events || original.calendar != LOCAL &&
+                        (model.loading || model.issue != null || model.awaitingDeviceRead)) {
+                        message.text = "Calendar changed. Refresh and reopen this event."
+                    } else { dialog.dispose(); timeEvent(original) }
+                }, "span, growx")
             }
             add(message, "span, hmin 18, w 360!, growx")
             add(panel("insets 0, fillx, gap 8", "[grow,left][][]").apply {
