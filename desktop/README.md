@@ -1,5 +1,7 @@
 # Time Left for macOS and Linux
 
+> This guide covers desktop 0.2.0 on this branch. For the current installers, see [Downloads](../README.md#download) and the [0.3.0 guide](https://github.com/A-K-6/time-left/blob/v0.7.0/desktop/README.md).
+
 Packaged desktop builds include a Java runtime. You can run them without an Android SDK or a phone connection.
 
 ## Open the app
