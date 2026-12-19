@@ -29,6 +29,7 @@ private fun Graphics2D.clipText(value: String, x: Int, y: Int, space: Int, size:
 }
 
 internal class Timeline(
+    private val select: (Appointment?) -> Unit,
     private val open: (Appointment?, Appointment) -> Unit,
     private val selectDay: (LocalDate) -> Unit,
 ) : JPanel() {
@@ -41,6 +42,22 @@ internal class Timeline(
     private var anchor: Point? = null
     private var moving: Appointment? = null
     private var draft: Appointment? = null
+    private var resize = false
+    private var copying = false
+    var selected: Appointment? = null
+        set(value) {
+            field = value
+            header.repaint()
+            repaint()
+        }
+
+    fun reveal(event: Appointment) {
+        slots.forEachIndexed { day, blocks ->
+            val block = blocks.find { it.event == event } ?: return@forEachIndexed
+            scrollRectToVisible(bounds(day, block))
+            return
+        }
+    }
 
     val header = object : JPanel() {
         init {
@@ -54,7 +71,9 @@ internal class Timeline(
                     else if (entries.isEmpty()) {
                         val date = first.plusDays(day.toLong())
                         open(null, Appointment("", "", date.midnight(), date.plusDays(1).midnight(), allDay = true))
-                    } else if (entries.size == 1) open(entries.first(), entries.first())
+                    } else if (entries.size == 1) {
+                        if (e.clickCount == 2) open(entries.first(), entries.first()) else select(entries.first())
+                    }
                     else JPopupMenu().apply {
                         entries.forEach { item ->
                             add(JMenuItem().apply {
@@ -108,6 +127,7 @@ internal class Timeline(
     }
 
     init {
+        isFocusable = true
         preferredSize = Dimension(0, HOUR_PX * 24)
         header.preferredSize = Dimension(0, 74)
         cursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
@@ -115,20 +135,23 @@ internal class Timeline(
         val mouse = object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 if (!SwingUtilities.isLeftMouseButton(e) || e.x < GUTTER) return
+                requestFocusInWindow()
                 anchor = e.point
                 moving = hit(e.point)
+                copying = e.isAltDown && moving != null
+                resize = !copying && nearBottom(e.point)
+                if (moving != null) select(moving)
             }
             override fun mouseDragged(e: MouseEvent) {
                 val start = anchor ?: return
                 if (start.distance(e.point) < 4) return
                 val event = moving
                 draft = if (event == null) create(start, e.y) else {
-                    if (!event.editable) return
-                    val days = column(e.x) - column(start.x)
+                    if (!event.editable && !copying) return
+                    val days = if (resize) 0 else column(e.x) - column(start.x)
                     val minutes = snap(e.y) - snap(start.y)
-                    val shifted = local(event.start).plusDays(days.toLong()).plusMinutes(minutes.toLong())
-                        .toInstant().toEpochMilli()
-                    event.copy(start = shifted, end = shifted + event.end - event.start)
+                    val item = if (copying) event.duplicate() else event
+                    item.adjust(minutes, days.toLong(), resize)
                 }
                 scrollRectToVisible(Rectangle(0, e.y.coerceIn(0, height - 1), 1, 1))
                 repaint()
@@ -141,11 +164,15 @@ internal class Timeline(
                 moving = null
                 draft = null
                 repaint()
-                open(original, candidate)
+                if (original == null || candidate != original || e.clickCount == 2) {
+                    select(null)
+                    open(if (copying) null else original, candidate)
+                }
             }
             override fun mouseMoved(e: MouseEvent) {
                 val item = hit(e.point)
                 cursor = Cursor.getPredefinedCursor(when {
+                    nearBottom(e.point) -> Cursor.S_RESIZE_CURSOR
                     item != null -> Cursor.HAND_CURSOR
                     e.x < GUTTER -> Cursor.DEFAULT_CURSOR
                     else -> Cursor.CROSSHAIR_CURSOR
@@ -207,6 +234,14 @@ internal class Timeline(
         return Rectangle(x, y, max(2, end - x - 2), max(8, block.to * HOUR_PX / 60 - y - 2))
     }
 
+    private fun nearBottom(point: Point): Boolean {
+        if (point.x < GUTTER) return false
+        val day = column(point.x)
+        val block = slots[day].lastOrNull { bounds(day, it).contains(point) } ?: return false
+        val rect = bounds(day, block)
+        return block.event.editable && block.to < 1440 && rect.y + rect.height - point.y <= min(6, rect.height / 3)
+    }
+
     private fun hit(point: Point): Appointment? {
         if (point.x < GUTTER) return null
         val day = column(point.x)
@@ -228,6 +263,13 @@ internal class Timeline(
         if (rect.height >= 37) {
             val period = if (rect.width >= 94) time(item.start) + " – " + time(item.end) else time(item.start)
             c.clipText(period, 8, 32, rect.width - 12, 11, false)
+        }
+        if (item == selected) {
+            c.color = color
+            c.stroke = BasicStroke(2f)
+            c.drawRoundRect(1, 1, rect.width - 3, rect.height - 3, 8, 8)
+            if (item.editable && !item.allDay && rect.height >= 20)
+                c.fillRoundRect(rect.width / 2 - 9, rect.height - 5, 18, 3, 3, 3)
         }
         c.dispose()
     }

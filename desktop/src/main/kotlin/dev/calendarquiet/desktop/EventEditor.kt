@@ -91,6 +91,13 @@ internal class EventEditor(
         dialog.rootPane.defaultButton = if (canEdit) save else cancel
         dialog.rootPane.registerKeyboardAction({ if (!model.working) dialog.dispose() },
             KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW)
+        if (canEdit) {
+            val mod = java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+            for (key in listOf(KeyEvent.VK_ENTER, KeyEvent.VK_S)) {
+                dialog.rootPane.registerKeyboardAction({ if (!model.working) submit() },
+                    KeyStroke.getKeyStroke(key, mod), JComponent.WHEN_IN_FOCUSED_WINDOW)
+            }
+        }
         dialog.pack()
         dialog.setLocationRelativeTo(parent)
         SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }

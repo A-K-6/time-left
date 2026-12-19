@@ -47,9 +47,12 @@ Use the sidebar to select sources for the timeline and free-time suggestions. De
 Choose **Open calendar** next to the timer. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
 
 - Click an empty time slot for a 30-minute event or drag to choose a duration. Choose a calendar, enter a title, check the times and press **Save**.
-- Click an event to edit it or drag it to propose a new time. Saving a Google event changes it in Google Calendar. Changes to meetings you organize can notify guests. Edits to repeating events apply to the selected occurrence.
+- Click an event to select it. Double-click or press **Enter** to edit it. Drag to move it, drag the bottom edge to resize it, or hold Option / Alt while dragging to make a copy. Saving a Google event changes it in Google Calendar. Changes to meetings you organize can notify guests. Edits to repeating events apply to the selected occurrence.
 - Check or uncheck calendars to control both the grid and timer suggestions. Use **Event list** for crowded days. **Time this event** starts a countdown for a meeting already underway.
-- Press **D** or **W** for day or week, **N** for a new event, **T** for today, **L** for the list, or **Esc** to return to the timer.
+- Press **?** or **⌘ K** on Mac (**Ctrl K** on Linux) to search commands. Use **↑ / ↓** to pick a command and **Enter** to run it.
+- **C** or **N** creates an event. **D / W** switches day and week, **T** goes to today, **← / →** changes views, **J / K** steps by week, and **L** opens the event list.
+- **[ / ]** selects the previous or next event. **E** or **Enter** opens it. **⌘ D** duplicates the title and time without copying guests. **Delete** asks before removing a writable event. **Esc** clears selection, then returns to the timer.
+- **⌘ ↑ / ↓** proposes moving an editable timed event by 15 minutes. Add **Shift** to adjust its end instead. Review the change and press **⌘ Enter** or **⌘ S** to save. **Esc** cancels the draft. Use **Ctrl** in place of **⌘** on Linux.
 
 **On this device** saves events locally. **Open .ics** links one read-only file up to 16 MiB and 20,000 occurrences per scan. Use **Manage .ics** to replace or remove the link. The original file stays in place. The app refreshes connected sources on launch, on **Refresh** and about every five minutes.
 

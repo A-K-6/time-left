@@ -18,6 +18,8 @@ Developed by [Aeen Karimian](https://github.com/A-K-6). The project is available
 
 The downloads above are the published builds. The [desktop 0.3.0 source](desktop/README.md) makes **Time Left** the main Mac app, adds device calendars and brings focus and screen-time history together. Android 0.7.0 reads the existing system calendar and can show recent screen and app activity in **Progress → Device usage → View**. Select a day in the focus chart to change the report. Usage Access is optional and can be revoked in Android Settings. Android keeps recent events for a limited time, so reports may be partial. No background usage tracker runs.
 
+On desktop, press **?** in the calendar to see editing shortcuts. Android opens the installed calendar editor for new events and changes. Review and save the event there. With a keyboard focused in Android’s calendar, use **C / N** for new, **D / M** for day or month and **T** for today.
+
 On all three platforms, switch directly between Focus and Break, including when paused. Confirm the new duration to replace the current countdown. Cancel to leave it alone. Interrupted sessions do not earn a completion.
 
 ## Android timers

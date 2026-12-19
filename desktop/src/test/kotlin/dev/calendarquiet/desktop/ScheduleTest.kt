@@ -11,6 +11,24 @@ class ScheduleTest {
     private fun at(hour: Int) = monday.atStartOfDay(zone).plusHours(hour.toLong()).toInstant().toEpochMilli()
     private fun event(from: Int, to: Int) = Appointment("local", "Meeting", at(from), at(to))
 
+    @Test fun editsPreviewTheNewTimeAndCopiesDropRemoteIdentity() {
+        val original = event(10, 11).copy(etag = "version", guests = true, recurring = true)
+        val moved = original.adjust(15, 1)
+        assertEquals(at(34) + 900000, moved.start)
+        assertEquals(original.end - original.start, moved.end - moved.start)
+        assertEquals(original.start, original.adjust(-15, resize = true).start)
+        assertEquals(original.end - 900000, original.adjust(-15, resize = true).end)
+        assertEquals(original, original.adjust(-60, resize = true))
+        val locked = original.copy(editable = false)
+        assertEquals(locked, locked.adjust(15))
+        val copy = locked.duplicate()
+        assertTrue(copy.editable)
+        assertNotEquals(original.id, copy.id)
+        assertNull(copy.etag)
+        assertFalse(copy.guests || copy.recurring)
+        assertEquals(original.title, copy.title)
+    }
+
     @Test fun splitAcrossDaysClipToViewAndExcludeTouchingEdges() {
         val events = listOf(event(-2, 0), event(-1, 1), event(23, 26), event(48, 49))
         val days = layoutDays(events, monday, 2, zone)

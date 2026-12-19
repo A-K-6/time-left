@@ -19,7 +19,7 @@ done
 mkdir "$work/scripts"
 if [[ $app = "Time Left.app" ]]; then
     test -x "$work/root/$app/Contents/MacOS/Calendars"
-    lipo -verify_arch arm64 x86_64 "$work/root/$app/Contents/MacOS/Calendars"
+    lipo "$work/root/$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
     # Never overwrite the separate Swift menu-bar timer or an unrelated bundle.
     cat > "$work/scripts/preinstall" <<'SCRIPT'
 #!/bin/bash

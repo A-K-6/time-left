@@ -3,7 +3,7 @@ package dev.calendarquiet.desktop
 import com.formdev.flatlaf.FlatClientProperties
 import dev.calendarquiet.core.MINUTE
 import java.awt.*
-import java.awt.event.ActionEvent
+import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.net.URI
 import java.time.*
@@ -29,7 +29,12 @@ internal class CalendarPanel(
     private var chosen = LocalDate.now()
     private var month = YearMonth.from(chosen)
     private var days = 7
-    private val timeline = Timeline(::edit) { navigate(it, 1) }
+    private val timeline = Timeline(::select, ::edit) { navigate(it, 1) }
+    private val commands = CalendarCommands(this)
+    private val hint = label("", 12, muted)
+    private val details = compactButton("Edit", ::openSelection)
+    private val duplicate = compactButton("Duplicate", ::duplicateSelection)
+    private val remove = compactButton("Delete", ::deleteSelection)
     private val calendarScroll = JScrollPane(timeline).apply {
         setColumnHeaderView(timeline.header)
         border = null
@@ -114,9 +119,13 @@ internal class CalendarPanel(
             add(week)
             add(create, "gapleft 5, h 35!, w 94!")
         }
-        val bottom = panel("insets 6 14 6 14, fillx, gap 12", "[grow,fill][]").apply {
+        val bottom = panel("insets 6 12 6 12, fillx, gap 5, hidemode 3", "[grow,fill][][][][][]").apply {
             border = MatteBorder(1, 0, 0, 0, line)
-            add(label("Click or drag to create   ·   N  New event   ·   T  Today   ·   D / W  Day / Week", 12, muted), "wmin 0")
+            add(hint, "wmin 0")
+            add(details)
+            add(duplicate)
+            add(remove)
+            add(compactButton("Shortcuts", commands::show))
             add(compactButton("Event list") { listEvents() })
         }
         add(sidebar, BorderLayout.WEST)
@@ -126,21 +135,82 @@ internal class CalendarPanel(
             add(calendarScroll, BorderLayout.CENTER)
             add(bottom, BorderLayout.SOUTH)
         }, BorderLayout.CENTER)
-        shortcut(KeyEvent.VK_ESCAPE, back)
-        shortcut(KeyEvent.VK_LEFT) { step(-1) }
-        shortcut(KeyEvent.VK_RIGHT) { step(1) }
-        shortcut(KeyEvent.VK_N, ::newEvent)
-        shortcut(KeyEvent.VK_T, ::today)
-        shortcut(KeyEvent.VK_D) { navigate(chosen, 1) }
-        shortcut(KeyEvent.VK_W) { navigate(chosen, 7) }
-        shortcut(KeyEvent.VK_L, ::listEvents)
+        select(null)
+        val mod = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        with(commands) {
+            bind(KeyEvent.VK_ESCAPE, "Clear selection or return to timer") {
+                if (timeline.selected == null) back() else select(null)
+            }
+            bind(KeyEvent.VK_LEFT, "Previous view") { step(-1) }
+            bind(KeyEvent.VK_RIGHT, "Next view") { step(1) }
+            bind(KeyEvent.VK_J, "Next week") { navigate(chosen.plusWeeks(1), days) }
+            bind(KeyEvent.VK_K, "Previous week") { navigate(chosen.minusWeeks(1), days) }
+            bind(KeyEvent.VK_N, "New event", action = ::newEvent)
+            bind(KeyEvent.VK_C, "Create event", action = ::newEvent)
+            bind(KeyEvent.VK_T, "Today", action = ::today)
+            bind(KeyEvent.VK_D, "Day view") { navigate(chosen, 1) }
+            bind(KeyEvent.VK_W, "Week view") { navigate(chosen, 7) }
+            bind(KeyEvent.VK_L, "Event list", action = ::listEvents)
+            bind(KeyEvent.VK_CLOSE_BRACKET, "Select next event") { cycle(1) }
+            bind(KeyEvent.VK_OPEN_BRACKET, "Select previous event") { cycle(-1) }
+            bind(KeyEvent.VK_ENTER, "Open selected event", action = ::openSelection)
+            bind(KeyEvent.VK_E, "Edit selected event", action = ::openSelection)
+            bind(KeyEvent.VK_D, "Duplicate selected event", mod, ::duplicateSelection)
+            bind(KeyEvent.VK_DELETE, "Delete selected event", action = ::deleteSelection)
+            bind(KeyEvent.VK_BACK_SPACE, "", action = ::deleteSelection)
+            bind(KeyEvent.VK_UP, "Move 15 minutes earlier", mod) { adjust(-15, false) }
+            bind(KeyEvent.VK_DOWN, "Move 15 minutes later", mod) { adjust(15, false) }
+            bind(KeyEvent.VK_UP, "Shorten by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(-15, true) }
+            bind(KeyEvent.VK_DOWN, "Extend by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(15, true) }
+            bind(KeyEvent.VK_K, "Calendar commands", mod, commands::show)
+            bind(KeyEvent.VK_SLASH, "", InputEvent.SHIFT_DOWN_MASK, commands::show)
+        }
     }
 
-    private fun shortcut(key: Int, run: () -> Unit) {
-        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key, 0), key)
-        actionMap.put(key, object : AbstractAction() {
-            override fun actionPerformed(e: ActionEvent) = run()
-        })
+    private fun select(event: Appointment?) {
+        timeline.selected = event
+        details.isVisible = event != null
+        details.text = if (event?.editable == true) "Edit" else "Details"
+        duplicate.isVisible = event != null
+        remove.isVisible = event?.editable == true
+        hint.text = event?.title ?: "Drag to create   ·   C  New event   ·   T  Today   ·   ?  Shortcuts"
+        hint.toolTipText = hint.text
+        if (event != null) {
+            timeline.requestFocusInWindow()
+            timeline.reveal(event)
+        }
+    }
+
+    private fun cycle(direction: Int) {
+        val entries = visibleEvents()
+        if (entries.isEmpty()) return
+        val index = entries.indexOf(timeline.selected)
+        select(entries[if (index < 0 && direction < 0) entries.lastIndex else (index + direction).mod(entries.size)])
+    }
+
+    private fun openSelection() {
+        timeline.selected?.let { edit(it, it) } ?: listEvents()
+    }
+
+    private fun duplicateSelection() {
+        val event = timeline.selected ?: return problem("Select an event to duplicate.")
+        edit(null, event.duplicate())
+    }
+
+    private fun deleteSelection() {
+        val event = timeline.selected ?: return
+        if (model.working || !event.editable) return
+        val question = if (event.guests) "Delete this event and notify guests?" else "Delete this event?"
+        if (JOptionPane.showConfirmDialog(this, arrayOf(question, label(event.title.take(65))),
+                "Delete event", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION)
+            model.edit(event, null, ::problem)
+    }
+
+    private fun adjust(minutes: Int, resize: Boolean) {
+        val event = timeline.selected ?: return problem("Select a timed event first.")
+        if (!event.editable || event.allDay) return problem("Select an editable timed event.")
+        val changed = event.adjust(minutes, resize = resize)
+        if (event != changed) edit(event, changed)
     }
 
     fun open() {
@@ -165,6 +235,7 @@ internal class CalendarPanel(
     private fun step(n: Int) = navigate(chosen.plusDays(n.toLong() * days), days)
 
     private fun navigate(date: LocalDate, count: Int) {
+        select(null)
         chosen = date
         days = count
         month = YearMonth.from(chosen)
@@ -210,7 +281,10 @@ internal class CalendarPanel(
         mini.repaint()
     }
 
-    private fun updateGrid() = timeline.showDays(first, days, model.events, model.sources)
+    private fun updateGrid() {
+        if (timeline.selected != null && timeline.selected !in model.events) select(null)
+        timeline.showDays(first, days, model.events, model.sources)
+    }
 
     fun update() {
         if (!initialized && parent == null) return
@@ -264,13 +338,19 @@ internal class CalendarPanel(
 
     private fun edit(old: Appointment?, initial: Appointment) {
         if (model.working) return
+        if (old == null && initial.calendar == LOCAL && model.sources.none { it.id == LOCAL && model.visible(it) })
+            return problem("Select On this device before copying an event.")
         EventEditor(this, model, old, initial, idle(), timeEvent).showDialog()
     }
 
-    private fun listEvents() {
+    private fun visibleEvents(): List<Appointment> {
         val start = first.midnight()
         val end = first.plusDays(days.toLong()).midnight()
-        val entries = model.events.filter { it.start < end && it.end > start }.sortedBy { it.start }
+        return model.events.filter { it.start < end && it.end > start }.sortedBy { it.start }
+    }
+
+    private fun listEvents() {
+        val entries = visibleEvents()
         if (entries.isEmpty()) return JOptionPane.showMessageDialog(this, "No events in this view.")
         val list = JList(entries.map {
             local(it.start).format(DateTimeFormatter.ofPattern("EEE d MMM")) +

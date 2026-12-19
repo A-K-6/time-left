@@ -1,7 +1,7 @@
 Time Left is developed and maintained by Aeen Karimian.
 
 Calendar access
-If you allow calendar access, Time Left reads calendar and account labels, event titles, descriptions, times, and status from Android’s calendar provider. It uses them to show your calendar, suggest countdowns, and match quiet rules. When quiet rules are enabled, the app checks matching events in the background. Time Left does not edit calendar events or sign in to your calendar account. Your calendar provider manages its own sync.
+If you allow calendar access, Time Left reads calendar and account labels, event titles, descriptions, times, and status from Android’s calendar provider. It uses them to show your calendar, suggest countdowns, and match quiet rules. When quiet rules are enabled, the app checks matching events in the background. When you choose to create or edit an event, Time Left opens your calendar app with the event ID if available and the requested times. You review and save there. Time Left does not write to the calendar provider or sign in to your calendar account. Your calendar provider manages its own sync.
 
 Device usage
 When you open the device usage report and grant Usage Access in Android Settings, Time Left reads existing Android screen and foreground app events for the selected day and the preceding day to account for sessions crossing midnight. The report stays in memory. Time Left does not track apps in the background or store usage records. Revoke Usage Access in Android Settings at any time.
