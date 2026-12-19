@@ -75,7 +75,10 @@ internal class Agenda(
             note("Calendar needs attention")
             connect("Review calendar setup")
         } else if (model.loading && empty) note("Updating calendars…")
-        else if (!model.hasExternalCalendar) {
+        else if (model.sources.none(model::visible)) {
+            note("All calendars are hidden.")
+            list.add(button("Choose calendars") { showCalendar() })
+        } else if (!model.hasExternalCalendar) {
             if (empty) {
                 list.add(label("Plan around your meetings", 15, ink, true), "gaptop 6")
                 note(if (mac) "Google Calendar, iCloud or a calendar file" else "Google Calendar, GNOME or a calendar file")
@@ -84,7 +87,7 @@ internal class Agenda(
         } else if (empty) {
             note(if (model.usingDevice && model.deviceSources.isEmpty()) "No device calendars found."
                 else "No busy events in the next 7 days.")
-            connect("Manage calendars")
+            connect("Calendar accounts")
         }
         if (!empty) {
             fun eventAction(text: String, action: () -> Unit) {

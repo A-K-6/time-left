@@ -223,14 +223,11 @@ class CalendarWindowTest {
             await { !model.working && !model.loading && model.timerEvents.isNotEmpty() }
             val timer = edt {
                 val event = model.timerEvents.single()
-                model.refreshVisible(System.currentTimeMillis(), returning = true)
+                val current = System.currentTimeMillis()
+                model.refreshVisible(current, returning = false)
                 assertFalse(model.loading)
-                val later = System.currentTimeMillis() + 30_000
-                model.refreshVisible(later, returning = false)
-                assertFalse(model.loading)
-                model.refreshVisible(later, returning = true)
-                assertTrue(model.loading)
-                model.refreshVisible(later, returning = true)
+                model.refreshVisible(current, returning = true)
+                assertTrue("An immediate return must reload device events", model.loading)
                 DesktopState().until(dev.calendarquiet.core.TimerKind.EVENT, event.title, event.end, now)
             }
             await { !model.loading }
@@ -238,6 +235,155 @@ class CalendarWindowTest {
             assertEquals(meeting.end + 600_000, edt { model.timerEvents.single().end })
             assertEquals(meeting.end, timer.tick(now + 30_000).timers.active?.endsAt)
         } finally { edt { model.close() } }
+    }
+
+    @Test fun quickReturnDuringAReadRechecksOnceAndRemovesDeletedEvents() {
+        val path = folder.root.toPath()
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val now = System.currentTimeMillis()
+        val meeting = Appointment(source.id, "Review", now, now + 600_000, editable = false)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val release = java.util.concurrent.CountDownLatch(1)
+        val model = edt {
+            ScheduleModel(path, null, { _, _ ->
+                when (calls.incrementAndGet()) {
+                    1 -> DeviceData(listOf(source), listOf(meeting))
+                    2 -> {
+                        check(release.await(4, TimeUnit.SECONDS))
+                        DeviceData(listOf(source), listOf(meeting))
+                    }
+                    else -> DeviceData(listOf(source), emptyList())
+                }
+            }) { true }.apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.loading && model.events.isNotEmpty() }
+            edt { model.refresh() }
+            await { calls.get() == 2 }
+            edt { repeat(3) { model.refreshVisible(System.currentTimeMillis(), returning = true) } }
+            release.countDown()
+            await { !model.loading }
+            edt {
+                assertEquals(3, calls.get())
+                assertTrue(model.events.isEmpty())
+                assertTrue(model.timerEvents.isEmpty())
+            }
+        } finally { release.countDown(); edt { model.close() } }
+    }
+
+    @Test fun deviceNotificationsRefreshOnceAndKeepHiddenCalendarsOutOfBothViews() {
+        val path = folder.root.toPath()
+        val sources = listOf("Work", "Home").map { CalendarSource(SYSTEM + it, it, 1, false) }
+        val now = System.currentTimeMillis()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        var notify: (() -> Unit)? = null
+        var stops = 0
+        val model = edt {
+            ScheduleModel(path, null, { _, _ ->
+                val version = reads.incrementAndGet()
+                DeviceData(sources, sources.map {
+                    Appointment(it.id, it.name + version, now, now + 600_000, editable = false)
+                })
+            }, watchDevice = { listener ->
+                notify = listener
+                AutoCloseable { stops++ }
+            }) { true }.apply { start() }
+        }
+        try {
+            edt {
+                assertNull(notify)
+                model.useDevice(true) {}
+            }
+            await { notify != null && !model.loading }
+            edt { model.toggle(sources.first()) {} }
+            await { !model.working && !model.loading }
+            edt {
+                assertEquals(2, reads.get())
+                repeat(3) { requireNotNull(notify).invoke() }
+            }
+            await { reads.get() >= 3 && !model.loading }
+            edt {
+                assertEquals(listOf("Home3"), model.events.map { it.title })
+                assertEquals(listOf("Home3"), model.timerEvents.map { it.title })
+                model.useDevice(false) {}
+            }
+            await { !model.working && !model.usingDevice }
+            edt {
+                assertEquals(1, stops)
+                assertTrue(model.events.isEmpty())
+                assertNull(model.checkedAt)
+            }
+        } finally { edt { model.close() } }
+    }
+
+    @Test fun hidingSeveralCalendarsImmediatelyFiltersBothViewsAndSurvivesRestart() {
+        val path = folder.root.toPath()
+        val sources = listOf("Work", "Home", "Personal").map { CalendarSource(SYSTEM + it, it, 1, false) }
+        val now = System.currentTimeMillis()
+        val events = sources.map { Appointment(it.id, it.name, now, now + 60_000, editable = false) }
+        fun open() = edt {
+            // An in-flight provider can still return a hidden calendar.
+            ScheduleModel(path, null, { _, _ -> DeviceData(sources, events) }) { true }.apply { start() }
+        }
+        val model = open()
+        try {
+            edt { model.useDevice(true) {} }
+            await { !model.loading && model.events.size == 3 }
+            edt {
+                model.toggle(sources[0]) { assertNull(it) }
+                model.toggle(sources[1]) { assertNull(it) }
+                assertEquals(listOf("Personal"), model.events.map { it.title })
+                assertEquals(listOf("Personal"), model.timerEvents.map { it.title })
+            }
+            await { !model.working && !model.loading }
+            edt { assertEquals(listOf("Personal"), model.events.map { it.title }) }
+        } finally { edt { model.close() } }
+        val reopened = open()
+        try {
+            await { !reopened.loading }
+            edt { assertEquals(listOf("Personal"), reopened.events.map { it.title }) }
+        } finally { edt { reopened.close() } }
+    }
+
+    @Test fun sidebarSupportsRapidClicksAndChoosingJustOneCalendar() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val sources = listOf("Work", "Home").map { CalendarSource(SYSTEM + it, it, 1, false) }
+        val model = edt {
+            ScheduleModel(folder.root.toPath(), null, { _, _ -> DeviceData(sources, emptyList()) }) { true }
+        }
+        val window = edt {
+            val panel = CalendarPanel(model, {}, { true }, {})
+            JFrame().apply {
+                contentPane = panel
+                setSize(1100, 750)
+                isVisible = true
+                model.onChange = panel::update
+                model.start()
+                panel.open()
+                model.useDevice(true) {}
+            }
+        }
+        try {
+            await { !model.loading && model.deviceSources.size == 2 }
+            edt {
+                val work = window.button("Work")
+                work.doClick(0)
+                window.button("Home").doClick(0)
+                assertFalse(work.isSelected)
+                assertFalse(window.button("Home").isSelected)
+                window.button("All").doClick(0)
+                assertTrue(work.isSelected)
+                window.button("None").doClick(0)
+                assertFalse(work.isSelected)
+                work.doClick(0)
+            }
+            await { !model.working && !model.loading }
+            edt {
+                assertEquals(listOf("Work"), model.sources.filter(model::visible).map { it.name })
+                assertTrue(window.button("Work").isSelected)
+                assertTrue(window.descendants().filterIsInstance<JLabel>().any { it.text == "1 of 3" })
+            }
+        } finally { edt { model.close(); window.dispose() } }
     }
 
     @Test fun usageIsReadOnlyAfterOptInAndRefreshesWithDateAndActivation() {
@@ -273,7 +419,7 @@ class CalendarWindowTest {
         val path = folder.root.toPath()
         val updates = Updates(path) {}
         assertFalse(updates.checks.enabled)
-        assertEquals("0.4.1", updates.version)
+        assertEquals("0.4.2", updates.version)
         updates.setEnabled(true)
         assertTrue(Updates(path) {}.checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.5.0"}""")

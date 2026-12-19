@@ -6,6 +6,7 @@ import java.time.ZoneId
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import javax.swing.SwingUtilities
 
 internal const val SYSTEM = "time-left:system:"
 internal data class DeviceData(val sources: List<CalendarSource> = emptyList(),
@@ -30,6 +31,40 @@ internal fun localOutput(command: List<String>, input: String, timeout: Long): S
     } finally {
         process.destroyForcibly()
         result.cancel(true)
+    }
+}
+
+// Notification bytes carry no calendar data. Polling remains available if the
+// helper is missing or exits, and the next successful read can restart it.
+internal fun watchDeviceCalendars(changed: () -> Unit): AutoCloseable? {
+    val executable = System.getProperty("timeleft.calendars") ?: return null
+    return CalendarWatch(executable, changed)
+}
+
+internal class CalendarWatch(executable: String, changed: () -> Unit) : AutoCloseable {
+    @Volatile private var closed = false
+    @Volatile private var process: Process? = null
+    val stopped get() = closed
+
+    init {
+        thread(isDaemon = true, name = "calendar-notifications") {
+            try {
+                val child = ProcessBuilder(executable, "--watch").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                process = child
+                child.inputStream.use { input ->
+                    while (!closed && input.read() != -1) {
+                        SwingUtilities.invokeLater { if (!closed) changed() }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // A failed observer must not disable normal calendar reads.
+            } finally { close() }
+        }
+    }
+
+    override fun close() {
+        closed = true
+        process?.destroy()
     }
 }
 

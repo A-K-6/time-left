@@ -26,6 +26,26 @@ struct CalendarData: Encodable {
 }
 
 let store = EKEventStore()
+// Watch only after a normal read obtained permission. A separate pipe lets
+// the desktop stop this helper on disconnect, quit or unexpected parent exit.
+if CommandLine.arguments.dropFirst().first == "--watch" {
+    let access = EKEventStore.authorizationStatus(for: .event)
+    if #available(macOS 14, *) {
+        guard access == .fullAccess else { exit(2) }
+    } else {
+        guard access == .authorized else { exit(2) }
+    }
+    _ = store.calendars(for: .event)
+    _ = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged,
+                                               object: store, queue: .main) { _ in
+        FileHandle.standardOutput.write(Data([1]))
+    }
+    FileHandle.standardInput.readabilityHandler = { pipe in
+        if pipe.availableData.isEmpty { exit(0) }
+    }
+    dispatchMain()
+}
+
 let request = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile())
 func version(_ event: EKEvent) -> String? {
     event.lastModifiedDate.map { String($0.timeIntervalSinceReferenceDate.bitPattern) }
@@ -94,7 +114,7 @@ let handleAccess: (Bool, Error?) -> Void = { granted, _ in
             }
         }
         let account = calendar.source?.title ?? ""
-        let title = calendar.title ?? "Calendar"
+        let title = calendar.title
         let name = account.isEmpty ? title : "\(title) · \(account)"
         calendars.append(CalendarData(id: id, name: name,
             writable: calendar.allowsContentModifications, events: events))

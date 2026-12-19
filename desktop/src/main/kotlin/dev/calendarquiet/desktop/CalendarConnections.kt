@@ -96,7 +96,7 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
                     else "Device calendars are read-only. You can also use an .ics file."
                 sources.isEmpty() -> "No calendars found. Check your account in $provider, then refresh here."
                 apple && writable == 0 -> "All calendars are read-only. Add a writable account in Apple Calendar, then refresh."
-                apple -> "${sources.size} found · $writable writable. In New event, choose your Google calendar from the Calendar menu."
+                apple -> "${sources.size} found · $writable writable. Choose which to show in the calendar sidebar."
                 else -> "${sources.size} calendars found. Choose which ones to show in the calendar sidebar."
             }
             window.pack()

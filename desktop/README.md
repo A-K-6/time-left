@@ -4,7 +4,7 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Mac calendar preview · 0.4.1
+## Mac calendar preview · 0.4.2
 
 **Time Left** is the main Mac app. The preview installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
@@ -41,12 +41,16 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ### Google Calendar on Mac
 
-In the 0.4.1 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Manage calendars** in the calendar sidebar.
+In the 0.4.2 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.
 
 1. Choose **Open Apple Calendar**. In the Calendar menu, choose **Add Account → Google**. Sign in and enable Calendars. Confirm that your Google events appear in Apple Calendar. [Google’s setup guide](https://support.google.com/calendar/answer/99358?co=GENIE.Platform%3DDesktop&hl=en)
 2. Return to Time Left and choose **Use Apple Calendar**. Allow full calendar access when prompted. If access was denied, check **System Settings → Privacy & Security → Calendars**, then refresh in Time Left.
 3. Choose **Open calendar → + Event**. Select the writable Google calendar by name and account. **On this device** saves only in Time Left. Save a test event, then check it in Apple Calendar and Google Calendar.
 4. Open an existing personal event to change its title or time. Time Left saves through Apple Calendar. macOS manages synchronization with Google, so remote changes can take time. Manage recurring events, meetings with guests and deletions in Apple Calendar.
+
+In **Open calendar → Show in Time Left**, uncheck any calendars you want to hide. To keep just one, choose **None** and check the one you want. These choices apply to both the calendar and timer suggestions and stay saved on this computer. They leave Apple Calendar, Google Calendar and running timers unchanged.
+
+Time Left listens for Mac calendar changes after you grant access. It also checks on return and about once a minute while the full window is visible. **Checked at** shows the last successful read. It cannot tell when Google last synced with your Mac.
 
 The released 0.4.0 build can read Mac calendars through **Use device calendars**. Editing through Apple Calendar requires the preview. Neither route requires a Google Cloud project.
 
@@ -83,7 +87,7 @@ This optional setup uses your own Google Cloud project. Use the same project thr
 4. In Time Left, click **Choose JSON…**, select that file and approve the two calendar permissions in your browser. The browser redirects to a temporary address on your own computer. Return to the app and check the calendars you want.
 5. For a first check, create a private event without guests on a writable Google calendar and verify it appears in Google Calendar. Click **Refresh** to pick up changes made elsewhere.
 
-Use **Manage calendars → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
+Use **Calendar accounts → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
 
 ## Local data and privacy
 

@@ -29,6 +29,7 @@ internal class ScheduleModel(
     initialFile: String?,
     private val deviceReader: (List<DateRange>, List<String>) -> DeviceData = ::readDeviceCalendars,
     private val deviceWriter: (Appointment?, Appointment) -> Unit = ::saveDeviceEvent,
+    private val watchDevice: (() -> Unit) -> AutoCloseable? = ::watchDeviceCalendars,
     private val setFile: (String?) -> Boolean,
 ) {
     private val json = Gson()
@@ -48,6 +49,12 @@ internal class ScheduleModel(
     }
     private val debounce = Timer(180) { refresh() }.apply { isRepeats = false }
     private var lastRefresh = 0L
+    private var refreshPending = false
+    private var watcher: AutoCloseable? = null
+    private val deviceChanges = Timer(300) { refreshVisible(System.currentTimeMillis(), returning = true) }
+        .apply { isRepeats = false }
+    var checkedAt: Long? = null
+        private set
     private val localSource = CalendarSource(LOCAL, "On this device", 0x13785E, true)
     var onChange: () -> Unit = {}
     var working = false
@@ -65,7 +72,9 @@ internal class ScheduleModel(
         addAll(sync.sources)
         file?.let { add(CalendarSource(FILE, Path.of(it).fileName.toString(), 0x9062CE, false)) }
     }
-    fun visible(source: CalendarSource) = book.choices[source.id] ?: source.selected
+    private var pendingChoices: Map<String, Boolean>? = null
+    val choosing get() = pendingChoices != null
+    fun visible(source: CalendarSource) = (pendingChoices ?: book.choices)[source.id] ?: source.selected
     var events = emptyList<Appointment>()
         private set
     var timerEvents = emptyList<dev.calendarquiet.core.CalendarEvent>()
@@ -76,7 +85,14 @@ internal class ScheduleModel(
         refresh()
     }
 
+    private fun stopWatching() {
+        watcher?.close()
+        watcher = null
+        deviceChanges.stop()
+    }
+
     fun close() {
+        stopWatching()
         debounce.stop()
         loader?.cancel(true)
         writer?.cancel(true)
@@ -102,17 +118,21 @@ internal class ScheduleModel(
     }
 
     fun refreshVisible(now: Long, returning: Boolean) {
-        if (working || loading || debounce.isRunning) return
-        val interval = when {
-            returning -> 15_000L
-            connected -> 5 * MINUTE
-            else -> MINUTE
+        // A write or pending navigation already ends with a fresh read.
+        if (!hasExternalCalendar || working || debounce.isRunning) return
+        if (!returning && now - lastRefresh in 0 until MINUTE) return
+        if (loading) {
+            // Periodic ticks must not keep a slow provider in an endless read loop.
+            if (returning) refreshPending = true
+            return
         }
-        if (now - lastRefresh !in 0 until interval) refresh()
+        refresh()
     }
 
     fun refresh() {
         if (working) return
+        refreshPending = false
+        deviceChanges.stop()
         lastRefresh = System.currentTimeMillis()
         debounce.stop()
         loader?.cancel(true)
@@ -132,6 +152,7 @@ internal class ScheduleModel(
         if (client == null && path == null && !device) {
             loader = null
             sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
+            checkedAt = null
             changed()
             return
         }
@@ -177,7 +198,15 @@ internal class ScheduleModel(
             override fun done() {
                 if (loader !== this || isCancelled) return
                 loader = null
+                if (refreshPending) return refresh()
                 sync = get()
+                if (sync.issue == null) checkedAt = System.currentTimeMillis()
+                if ((watcher as? CalendarWatch)?.stopped == true) stopWatching()
+                if (usingDevice && watcher == null && sync.issue == null) {
+                    watcher = watchDevice {
+                        if (watcher != null && usingDevice) deviceChanges.restart()
+                    }
+                }
                 cached = range.takeIf { sync.issue == null }
                 changed()
             }
@@ -257,13 +286,37 @@ internal class ScheduleModel(
             else book.choices.filterKeys { !it.startsWith(SYSTEM) })
         write({ savePrivate(storage, json.toJson(next)) }, {
             book = next
+            if (!enabled) stopWatching()
             sync = sync.copy(device = DeviceData(), issue = null)
         }, done)
     }
 
-    fun toggle(source: CalendarSource, done: (String?) -> Unit) {
-        val next = book.copy(choices = book.choices + (source.id to !visible(source)))
-        write({ savePrivate(storage, json.toJson(next)) }, { book = next }, done)
+    fun toggle(source: CalendarSource, done: (String?) -> Unit) =
+        choose(mapOf(source.id to !visible(source)), done)
+
+    fun showAll(visible: Boolean, done: (String?) -> Unit) =
+        choose(sources.associate { it.id to visible }, done)
+
+    // Filter the agenda and grid in this click. Serialize disk writes without
+    // locking out the next checkbox or losing choices to a late provider read.
+    private fun choose(changes: Map<String, Boolean>, done: (String?) -> Unit) {
+        if (working && !choosing) return done("Wait for the previous change to finish.")
+        pendingChoices = (pendingChoices ?: book.choices) + changes
+        changed()
+        if (!working) saveChoices(done)
+    }
+
+    private fun saveChoices(done: (String?) -> Unit) {
+        val next = book.copy(choices = requireNotNull(pendingChoices))
+        write({ savePrivate(storage, json.toJson(next)) }, { book = next }) { error ->
+            if (error == null && pendingChoices != book.choices) {
+                saveChoices(done)
+            } else {
+                pendingChoices = null
+                changed()
+                done(error)
+            }
+        }
     }
 
     fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {

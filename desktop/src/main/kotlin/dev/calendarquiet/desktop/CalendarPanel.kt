@@ -44,6 +44,10 @@ internal class CalendarPanel(
     private val monthLabel = label("", 14, ink, true)
     private val mini = JPanel(GridLayout(7, 7, 0, 1)).apply { isOpaque = false }
     private val calendars = panel("insets 0, fillx, gapy 4, wrap 1", "[grow,fill]")
+    private val sourceChecks = linkedMapOf<CalendarSource, JCheckBox>()
+    private val shown = label("", 12, muted)
+    private val all = compactButton("All") { model.showAll(true, ::problem) }
+    private val none = compactButton("None") { model.showAll(false, ::problem) }
     private val status = label("", 12, muted)
     private val day = compactButton("Day") { navigate(chosen, 1) }
     private val week = compactButton("Week") { navigate(chosen, 7) }
@@ -58,10 +62,10 @@ internal class CalendarPanel(
         background = white
 
         val sidebar = panel("insets 15 13 14 13, fill, wrap, gapy 10", "[grow,fill]",
-            "[][4!][][183!][10!][][grow,fill][][]").apply {
+            "[][4!][][160!][4!][][][grow,fill][][]").apply {
             isOpaque = true
             background = paper
-            preferredSize = Dimension(224, 580)
+            preferredSize = Dimension(248, 580)
             border = MatteBorder(0, 0, 0, 1, line)
             add(timer, "h 34!")
             add(JSeparator())
@@ -70,15 +74,19 @@ internal class CalendarPanel(
             add(compactButton("›") { month = month.plusMonths(1); monthView() }.apply { toolTipText = "Next month" })
             add(mini)
             add(JSeparator())
-            add(label("Calendars", 15, strong = true), "split 2, growx")
-            add(refresh)
+            add(label("Show in Time Left", 15, strong = true), "split 2, growx")
+            add(shown)
+            add(label("Calendar & timer", 12, muted), "split 3, growx")
+            add(all)
+            add(none)
             add(JScrollPane(calendars).apply {
                 border = null
                 viewport.background = paper
                 verticalScrollBar.unitIncrement = 20
                 horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
             }, "wmin 0, hmin 45")
-            add(status, "wmin 0, h 21!")
+            add(status, "split 2, growx, wmin 0, h 21!")
+            add(refresh)
             add(setup, "h 38!")
         }
         val controls = panel("insets 15 16 15 16, fillx, gap 6", "[grow,fill][][][][][][]").apply {
@@ -261,36 +269,51 @@ internal class CalendarPanel(
     fun update() {
         connections.update()
         if (!initialized && parent == null) return
-        calendars.removeAll()
-        model.sources.forEach { source ->
-            val check = JCheckBox().apply {
-                putClientProperty("html.disable", true)
-                text = source.name
-                isSelected = this@CalendarPanel.model.visible(source)
-                isEnabled = !this@CalendarPanel.model.working
-                isOpaque = false
-                font = textFace(source.name, 13)
-                foreground = ink
-                putClientProperty(FlatClientProperties.STYLE,
-                    "icon.selectedBackground: #" + "%06X".format(source.color and 0xffffff) + "; icon.checkmarkColor: #FFFFFF; icon.selectedBorderColor: #" +
-                        "%06X".format(source.color and 0xffffff))
-                toolTipText = (if (source.writable) "Calendar · " else "Read only · ") + source.name
-                addActionListener { this@CalendarPanel.model.toggle(source, ::problem) }
+        val sources = model.sources
+        val count = sources.count(model::visible)
+        shown.text = "$count of ${sources.size}"
+        val enabled = !model.working || model.choosing
+        all.isEnabled = enabled && count < sources.size
+        none.isEnabled = enabled && count > 0
+        if (sourceChecks.keys.toList() != sources) {
+            calendars.removeAll()
+            sourceChecks.clear()
+            for (source in sources) {
+                val color = "#%06X".format(source.color and 0xffffff)
+                val check = JCheckBox().apply {
+                    putClientProperty("html.disable", true)
+                    text = source.name
+                    isOpaque = false
+                    font = textFace(source.name, 13)
+                    foreground = ink
+                    putClientProperty(FlatClientProperties.STYLE,
+                        "icon.selectedBackground: $color; icon.checkmarkColor: #FFFFFF; icon.selectedBorderColor: $color")
+                    toolTipText = (if (source.writable) "Calendar · " else "Read only · ") + source.name
+                    addActionListener { this@CalendarPanel.model.toggle(source, ::problem) }
+                }
+                sourceChecks[source] = check
+                calendars.add(check, "wmin 0, h 30!")
             }
-            calendars.add(check, "wmin 0, h 29!")
+            calendars.revalidate()
+            calendars.repaint()
         }
-        calendars.revalidate()
-        calendars.repaint()
+        sourceChecks.forEach { (source, check) ->
+            check.isSelected = model.visible(source)
+            check.isEnabled = enabled
+        }
         refresh.isEnabled = !model.working && !model.loading
         setup.isEnabled = !model.working
-        setup.text = if (model.hasExternalCalendar) "Manage calendars" else "Connect calendar"
+        setup.text = if (model.hasExternalCalendar) "Calendar accounts" else "Connect calendar"
         create.isEnabled = !model.working
+        val checked = model.checkedAt
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
             model.loading -> "Refreshing…"
             model.issue != null -> "Check calendar setup"
             model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
+            count == 0 -> "All calendars hidden"
+            checked != null -> "Checked at " + time(checked)
             model.usingDevice -> "${model.deviceSources.size} device calendars"
             model.connected -> "Connected to Google"
             model.hasFile -> "Calendar file linked"
