@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter
 import javax.swing.*
 import kotlin.math.*
 
+internal val warning = Color(0x96401F)
 internal val ink = Color(0x152F29)
 internal val muted = Color(0x576D65)
 internal val green = Color(0x12634E)

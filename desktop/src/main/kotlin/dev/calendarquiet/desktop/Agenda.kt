@@ -1,8 +1,13 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.CalendarEvent
+import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerSuggestions
+import dev.calendarquiet.core.focusFit
+import dev.calendarquiet.core.overlap
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -17,28 +22,26 @@ internal class Agenda(
     private val showCalendar: () -> Unit,
     private val setup: () -> Unit,
     private val until: (TimerKind, String, Long) -> Unit,
-    private val shortFocus: (Long) -> Unit,
+    private val shortFocus: (Int) -> Unit,
 ) {
-    private val heading = label("Calendar", 18, strong = true)
-    private val open = button("Open calendar") { showCalendar() }.quiet()
-    private val list = panel("insets 0, wrap 1, gapy 8, fillx", "[grow,fill]")
+    private val list = panel("insets 0, wrap 1, gapy 6, fillx", "[grow,fill]")
     private val scroll = JScrollPane(list).apply {
         border = null
         viewport.background = white
         verticalScrollBar.unitIncrement = 18
         horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
     }
-    val view = panel("insets 0, fill, wrap 1, gapy 10", "[grow,fill]", "[][grow,fill]").apply {
-        add(heading, "split 2, growx")
-        add(open)
+    val view = panel("insets 0, fill, wrap 1, gapy 8", "[grow,fill]", "[][grow,fill]").apply {
+        add(label("Agenda", 17, strong = true), "split 2, growx")
+        add(button("Open calendar") { showCalendar() }.quiet().apply {
+            toolTipText = if (mac) "Open calendar (⌘2)" else "Open calendar (Ctrl+2)"
+        })
         add(scroll, "wmin 0")
     }
 
     private var rendered: TimerSuggestions? = null
-    private var enabled = true
-    private var gap = 0
-    private var lastDay: java.time.LocalDate? = null
-
+    private var lastTimer: Countdown? = null
+    private var lastMinute = -1L
     fun invalidate() { rendered = null }
 
     fun delayUntilChange(now: Long): Long {
@@ -47,69 +50,95 @@ internal class Agenda(
         return minOf(next, currentEnd) - now
     }
 
+    private fun suggestions(now: Long) =
+        TimerSuggestions.from(model.timerEvents.filter { it.start < now + 7 * 24 * HOUR }, now)
+
+    private val ready get() = !model.loading && !model.working && model.issue == null && !model.awaitingDeviceRead
+
     fun update(now: Long) {
-        val state = state()
-        val canStart = state.timers.active == null
-        val today = local(now).toLocalDate()
-        if (!canStart && !enabled && rendered != null && delayUntilChange(now) > 0 && today == lastDay) return
-        val suggestions = TimerSuggestions.from(model.timerEvents.filter { it.start < now + 7 * 24 * 60 * MINUTE }, now)
-        val minutes = ((suggestions.freeUntil ?: now) - now).div(MINUTE).toInt()
-            .takeIf { canStart && it in 1 until state.timers.focusMinutes } ?: 0
-        if (rendered == suggestions && enabled == canStart && gap == minutes && today == lastDay) return
-        lastDay = today
+        val active = state().timers.active
+        val minute = now / MINUTE
+        if (rendered != null && active == lastTimer && minute == lastMinute && delayUntilChange(now) > 0) return
+        val suggestions = suggestions(now)
+        lastTimer = active
+        lastMinute = minute
         rendered = suggestions
-        enabled = canStart
-        gap = minutes
-        list.removeAll()
-        fun note(text: String) = list.add(label(text, 13, muted), "wmin 0")
-        fun connect(text: String) {
-            list.add(button(text) { setup() }.apply {
-                isEnabled = !this@Agenda.model.working
-                quiet()
-                background = mint
-            }, "wmin 0, h 40!")
-        }
         val empty = suggestions.next == null && suggestions.current.isEmpty()
-        if (model.signingIn) note("Finish Google sign-in in your browser.")
-        else if (model.issue != null) {
-            note("Calendar needs attention")
-            connect("Review calendar setup")
-        } else if (model.loading && empty) note("Updating calendars…")
-        else if (model.sources.none(model::visible)) {
-            note("All calendars are hidden.")
-            list.add(button("Choose calendars") { showCalendar() })
-        } else if (!model.hasExternalCalendar) {
-            if (empty) {
-                list.add(label("Plan around your meetings", 15, ink, true), "gaptop 6")
-                note(if (mac) "Google Calendar, iCloud or a calendar file" else "Google Calendar, GNOME or a calendar file")
-            }
-            connect("Connect calendar")
-        } else if (empty) {
-            note(if (model.usingDevice && model.deviceSources.isEmpty()) "No device calendars found."
-                else "No busy events in the next 7 days.")
-            connect("Calendar accounts")
+        list.removeAll()
+        fun note(text: String, color: java.awt.Color = muted) =
+            list.add(label(text, 13, color).apply { toolTipText = text }, "wmin 0")
+        fun connect(text: String) {
+            list.add(button(text) { setup() }.quiet().apply {
+                isEnabled = !this@Agenda.model.working
+                background = mint
+            }, "wmin 0, h 36!")
         }
-        if (!empty) {
-            fun eventAction(text: String, action: () -> Unit) {
-                list.add(button(text) { action() }.apply { isEnabled = canStart }, "wmin 0")
+        fun describe(event: CalendarEvent) {
+            val title = event.title.ifBlank { "Busy" }
+            val source = model.sources.singleOrNull { it.id.hashCode().toLong() == event.calendarId }
+            list.add(label(title, 17, strong = true).apply { toolTipText = title }, "wmin 0")
+            val whenText = endLabel(event.start, now) + " – " + endLabel(event.end, now)
+            note(if (source == null) whenText else whenText + "  ·  " + source.name)
+        }
+        when {
+            model.signingIn -> note("Finish Google sign-in in your browser.")
+            model.issue != null -> {
+                note("Calendar needs attention")
+                connect("Review calendar setup")
             }
-            for (event in suggestions.current) {
-                list.add(label(event.title, 15, strong = true), "wmin 0")
-                eventAction("Time event until " + endLabel(event.end, now)) {
+            model.working -> note("Saving calendar changes…")
+            model.loading -> note("Checking calendars…")
+            model.sources.none(model::visible) -> {
+                note("All calendars are hidden.")
+                list.add(button("Choose calendars") { showCalendar() })
+            }
+            empty && !model.hasExternalCalendar -> {
+                list.add(label("Plan around your meetings", 16, ink, true), "wmin 0")
+                note("See your next gap or add an event locally.")
+            }
+            empty -> {
+                note(if (model.usingDevice && model.deviceSources.isEmpty()) "No device calendars found."
+                    else "No busy events in the next 7 days.")
+                connect("Calendar accounts")
+            }
+        }
+        for (event in suggestions.current) {
+            note("Happening now", green)
+            describe(event)
+            if (active == null && ready) list.add(button("Time event until " + endLabel(event.end, now)) {
+                if (ready && event in suggestions(System.currentTimeMillis()).current)
                     until(TimerKind.EVENT, event.title, event.end)
-                }
+            }, "wmin 0")
+        }
+        suggestions.next?.let { next ->
+            val gap = (next.start - now) / MINUTE
+            val conflict = suggestions.overlap(active, now)
+            when {
+                conflict != null -> note("Starts before focus ends · timer unchanged", warning)
+                suggestions.freeUntil != null && gap in 1..180 && ready -> note("$gap min until your next event", green)
+                else -> note("Up next", green)
             }
-            suggestions.next?.let { next ->
-                note("Next · " + endLabel(next.start, now))
-                list.add(label(next.title, 15, strong = true), "wmin 0")
-                if (!model.loading && model.issue == null && suggestions.freeUntil != null) {
-                    eventAction("Free until " + endLabel(next.start, now)) {
-                        until(TimerKind.FREE_TIME, "Free time", next.start)
-                    }
-                    if (minutes > 0) eventAction("Fit a $minutes min focus") { shortFocus(next.start) }
+            describe(next)
+            if (active == null && ready && suggestions.freeUntil != null) {
+                val fit = suggestions.focusFit(now)
+                if (fit != null) {
+                    list.add(button("Focus for $fit min") {
+                        val at = System.currentTimeMillis()
+                        val fresh = suggestions(at)
+                        if (ready && fresh.next == next && fresh.focusFit(at) == fit) shortFocus(fit)
+                        else { invalidate(); update(at) }
+                    }.quiet().apply {
+                        background = mint
+                        toolTipText = "This session only. Leaves at least five minutes to prepare."
+                    }, "gaptop 4, h 38!, wmin 0")
                 }
+                list.add(button("Free until " + endLabel(next.start, now)) {
+                    if (ready && suggestions(System.currentTimeMillis()).freeUntil == next.start)
+                        until(TimerKind.FREE_TIME, "Free time", next.start)
+                }, "wmin 0")
             }
         }
+        if (!model.hasExternalCalendar && ready && model.sources.any(model::visible)) connect("Connect calendar")
         view.revalidate()
         view.repaint()
     }

@@ -1,6 +1,7 @@
 package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.FlatClientProperties
+import dev.calendarquiet.core.FocusProgress
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.formatCountdown
@@ -33,7 +34,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     private val total = label("", 36, strong = true)
     private val sessions = label("focus sessions", 14, muted)
     private val weekTotal = label("", 13, green, true)
-    private val modes = mapOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Break").mapValues { (kind, name) ->
+    private val modes = mapOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Break", TimerKind.LONG_BREAK to "Long break").mapValues { (kind, name) ->
         button(name) {
             val active = state.timers.active
             if (switching && mode == kind) return@button
@@ -88,9 +89,8 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         switchCalendar(false)
     }
     private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, { calendar.connections.show(this) },
-        ::startUntil, { end -> change { s, now ->
-            val minutes = ((end - now) / MINUTE).toInt()
-            if (s.timers.active == null && minutes in 1 until s.timers.focusMinutes)
+        ::startUntil, { minutes -> change { s, now ->
+            if (s.timers.active == null)
                 s.start(TimerKind.FOCUS, now, minutes) else s
         } })
     private val settingsButton = button("Settings") { settings() }
@@ -114,7 +114,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         iconImage = logo(128)
         contentPane = full
         minimumSize = Dimension(790, 620)
-        setSize(870, 670)
+        setSize(964, 716)
         setLocationRelativeTo(null)
         model.onCommit = ::committed
         model.onUpdate = ::updateBadge
@@ -142,24 +142,25 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     }
 
     private fun fullView(): JPanel {
-        val header = panel("insets 14 26 14 24, fillx, gap 10", "[][grow][][][]").apply {
+        val header = panel("insets 12 26 12 24, fillx, gap 8", "[][grow][][][][]").apply {
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
+            add(button("Devices") { showDevices(this@TimerWindow, nearby) }.quiet())
             add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } }.quiet())
             add(button("Mini timer") { setCompact(true) }.quiet())
             add(settingsButton.quiet())
             border = MatteBorder(0, 0, 1, 0, line)
         }
-        val timer = panel("insets 26 36 30 36, wrap 1, fill, gapy 14",
+        val timer = panel("insets 28 24 30 24, wrap 1, fill, gapy 14",
             "[center]", "[] [grow,fill] [42!,fill] [54!,fill]").apply {
             background = paper
             isOpaque = true
-            add(panel("insets 4, gap 2, fill", "[grow,fill,sg][grow,fill,sg]").apply {
+            add(panel("insets 4, gap 2, fill", "[grow,fill,sg][grow,fill,sg][grow,fill,sg]").apply {
                 background = Color(0xE5EEE9)
                 isOpaque = true
                 putClientProperty(FlatClientProperties.STYLE, "arc: 24")
                 modes.values.forEach { add(it.choice(), "h 38!") }
-            }, "w 286!")
+            }, "w 368!")
             add(dial, "grow, wmin 300, hmin 270")
             add(choices, "w 368!, hidemode 3")
             add(controls, "w 310!, hidemode 3")
@@ -169,25 +170,26 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
                 add(start, BorderLayout.CENTER)
             }, "w 368!")
         }
-        val sidebar = panel("insets 26 28 30 28, wrap 1, fill, gapy 12", "[grow,fill]",
-            "[][][][88!][][grow,fill][40!,fill]").apply {
+        val sidebar = panel("insets 24 28 28 28, wrap 1, fill, gapy 12", "[grow,fill]",
+            "[][][][grow,fill][][][76!,fill][40!,fill]").apply {
             border = MatteBorder(0, 1, 0, 0, line)
             add(label("Today", 21, strong = true), "split 2, growx")
             add(date)
             add(total, "split 2, w pref!")
             add(sessions, "aligny bottom, gapbottom 4, growx")
-            add(label("Last 7 days", 13, muted), "split 2, growx, gaptop 6")
-            add(weekTotal, "gaptop 6")
+            add(JSeparator(), "gaptop 4")
+            add(agenda.view, "wmin 0, hmin 140")
+            add(JSeparator())
+            add(label("Last 7 days", 13, muted), "split 2, growx")
+            add(weekTotal)
             add(week, "grow")
-            add(JSeparator(), "gaptop 6, gapbottom 6")
-            add(agenda.view, "wmin 0, hmin 100")
             add(custom)
         }
         return JPanel(BorderLayout()).apply {
             background = white
             add(header, BorderLayout.NORTH)
             add(timer, BorderLayout.CENTER)
-            sidebar.preferredSize = Dimension(350, 520)
+            sidebar.preferredSize = Dimension(364, 520)
             add(sidebar, BorderLayout.EAST)
             add(notice, BorderLayout.SOUTH)
         }
@@ -271,7 +273,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
 
     private fun cancelSwitch() {
         switching = false
-        mode = if (state.timers.active?.kind == TimerKind.BREAK) TimerKind.BREAK else TimerKind.FOCUS
+        mode = state.timers.active?.kind?.takeIf { state.canPause } ?: TimerKind.FOCUS
         preset = null
         render()
     }
@@ -377,18 +379,18 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val minutes = preset ?: state.minutes(mode)
         val left = if (idle || switching) minutes * MINUTE else state.remaining(now).coerceAtLeast(0)
         val heading = when {
-            switching -> if (mode == TimerKind.FOCUS) "Focus" else "Break"
+            switching -> modeName(mode)
             finished != null -> "Complete"
             paused -> "Paused"
             active?.kind == TimerKind.EVENT -> "Event"
             active != null -> active.title
-            mode == TimerKind.FOCUS -> "Focus"
-            else -> "Break"
+            else -> modeName(mode)
         }
         val hint = when {
             switching -> {
                 val current = when (active?.kind) {
                     TimerKind.BREAK -> "Break"
+                    TimerKind.LONG_BREAK -> "Long break"
                     TimerKind.FOCUS -> "Focus"
                     else -> "Timer"
                 }
@@ -402,7 +404,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val digits = formatCountdown(left)
         val fraction = if (active == null || switching) 1.0 else left.toDouble() / (active.endsAt - active.startedAt)
         dial.display(heading.uppercase(), digits, hint, fraction,
-            (if (switching) mode else active?.kind ?: mode) == TimerKind.BREAK)
+            (if (switching) mode else active?.kind ?: mode) in setOf(TimerKind.BREAK, TimerKind.LONG_BREAK))
         val windowTitle = if (switching) formatCountdown(state.remaining(now)) + " — Time Left" else if (active != null) "$digits · $heading — Time Left" else "$heading — Time Left"
         if (title != windowTitle) {
             title = windowTitle
@@ -411,19 +413,22 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         smallTitle.text = heading
         smallTime.text = digits
         val action = when {
-            switching -> if (mode == TimerKind.FOCUS) "Switch to focus" else "Switch to break"
+            switching -> "Switch to " + modeName(mode).lowercase(java.util.Locale.ROOT)
             paused -> "Resume"
             state.canPause -> "Pause"
             active != null -> "Dismiss"
-            mode == TimerKind.FOCUS -> "Start focus"
-            else -> "Start break"
+            else -> "Start " + modeName(mode).lowercase(java.util.Locale.ROOT)
         }
         start.text = action
         smallAction.text = if (active == null) "Start" else action
         modes.forEach { (kind, button) ->
             button.selectedStyle((if (switching) mode else active?.kind ?: mode) == kind)
         }
-        val presets = if (mode == TimerKind.FOCUS) listOf(15, 25, 50) else listOf(5, 10, 15)
+        val presets = when (mode) {
+            TimerKind.FOCUS -> listOf(15, 25, 50)
+            TimerKind.LONG_BREAK -> listOf(15, 20, 30)
+            else -> listOf(5, 10, 15)
+        }
         val options = (listOf(state.minutes(mode)) + presets).distinct().take(3).sorted()
         lengths.zip(options).forEach { (button, value) ->
             button.text = "$value min"
@@ -445,7 +450,8 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             date.text = today.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
             val count = timers.completedToday(now)
             total.text = count.toString()
-            sessions.text = if (count == 1) "focus session" else "focus sessions"
+            val goal = timers.progress?.dailyGoal ?: 4
+            sessions.text = "of $goal focus sessions" + if (count >= goal) "  ·  Goal met" else ""
             val recent = week.update(timers, today)
             weekTotal.text = if (recent == 1) "1 session" else "$recent sessions"
         }
@@ -460,6 +466,8 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             else minOf(MINUTE - now.mod(MINUTE), agenda.delayUntilChange(now)).coerceAtLeast(1).toInt()
         ticker.restart()
     }
+
+    private fun modeName(kind: TimerKind) = modes.getValue(kind).text
 
     private fun JButton.selectedStyle(selected: Boolean) {
         background = if (selected) green else if (this in modes.values) Color(0xE5EEE9) else white
@@ -476,20 +484,32 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val initialRest = state.timers.breakMinutes
         val focus = number(state.timers.focusMinutes, 1, 180)
         val rest = number(state.timers.breakMinutes, 1, 180)
+        val initialLong = state.timers.longBreakMinutes
+        val initialInterval = state.timers.longBreakEvery
+        val initialGoal = state.timers.progress?.dailyGoal ?: 4
+        val longBreak = number(initialLong, 1, 180)
+        val interval = number(initialInterval, 1, 12)
+        val goal = number(initialGoal, 1, 12)
         val sound = JCheckBox("Play a sound at completion", state.sound)
         val automatic = JCheckBox("Check GitHub daily while open", updates.checks.enabled)
-        val fields = panel("insets 8, wrap 2, gap 16 12", "[][90!,fill]").apply {
+        val fields = panel("insets 8, wrap 2, gap 16 10", "[grow,fill,270:300:][90!,fill]").apply {
             add(label("Session lengths (1–180 minutes)", 13, muted), "span 2")
             add(label("Focus minutes"))
             add(focus)
             add(label("Break minutes"))
             add(rest)
+            add(label("Long break minutes"))
+            add(longBreak)
+            add(label("Long break after (sessions)"))
+            add(interval)
+            add(label("Daily focus goal (sessions)"))
+            add(goal)
             add(sound, "span 2")
             add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby) }, "span 2")
             add(JSeparator(), "span 2, growx")
             add(label("Time Left " + updates.version, strong = true), "span 2")
             add(automatic, "span 2")
-            add(label("GitHub sees your IP address. No personal records are sent.", 13, muted), "span 2")
+            add(label("GitHub sees your IP address. Timer data stays private.", 13, muted), "span 2")
             add(label("You choose when to download and install.", 13, muted), "span 2")
             val checks = updates.checks
             if (checks.failed) add(label("Couldn’t check GitHub. We’ll retry later.", 13, muted), "span 2")
@@ -504,7 +524,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
                 add(label(if (checks.latest == null) "Checking…" else "Up to date", 13, muted), "span 2")
             }
         }
-        if (!confirm("Settings", fields, focus, rest)) return
+        if (!confirm("Settings", fields, focus, rest, longBreak, interval, goal)) return
         try {
             updates.setEnabled(automatic.isSelected)
             updates.refresh(System.currentTimeMillis())
@@ -514,10 +534,16 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         preset = null
         val selectedFocus = (focus.value as Int).takeUnless { it == initialFocus }
         val selectedRest = (rest.value as Int).takeUnless { it == initialRest }
+        val selectedLong = (longBreak.value as Int).takeUnless { it == initialLong }
+        val selectedInterval = (interval.value as Int).takeUnless { it == initialInterval }
+        val selectedGoal = (goal.value as Int).takeUnless { it == initialGoal }
         val soundEnabled = sound.isSelected
-        change(targeted = false) { s, _ ->
-            val timers = s.timers.withDurations(focus = selectedFocus, shortBreak = selectedRest)
-            s.copy(timers = timers, sound = soundEnabled)
+        change(targeted = false) { s, now ->
+            val timers = s.timers.withDurations(selectedFocus, selectedRest, selectedLong, selectedInterval)
+            val progress = if (selectedGoal == null) timers.progress else
+                (timers.progress ?: FocusProgress.importHistory(timers.focusFinishedAt, now, java.time.ZoneId.systemDefault()))
+                    .copy(dailyGoal = selectedGoal)
+            s.copy(timers = timers.copy(progress = progress), sound = soundEnabled)
         }
     }
 
