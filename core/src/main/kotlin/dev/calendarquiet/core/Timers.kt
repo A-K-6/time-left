@@ -131,15 +131,18 @@ data class TimerState(
         return copy(revision = if (changed) previous.revision + 1 else previous.revision)
     }
 
+    val activeAlreadyCredited: Boolean
+        get() = active != null && active.kind == TimerKind.FOCUS && replica?.completionTime(active.id) != null
+
     fun completeDue(now: Long, elapsedNow: Long, boot: Int, zone: ZoneId = ZoneId.systemDefault()): TimerState {
         val timer = active ?: return this
-        if (timer.isPaused || timer.remaining(now, elapsedNow, boot) > 0) return this
         // An older saved replica can contain both a recovered active copy and its receipt.
         val creditedAt = if (timer.kind == TimerKind.FOCUS) replica?.completionTime(timer.id) else null
+        if (creditedAt == null && (timer.isPaused || timer.remaining(now, elapsedNow, boot) > 0)) return this
         val finishedAt = creditedAt ?: timer.finishTime(now, elapsedNow, boot)
         // The shared receipt and local history must use the same instant, even
         // for subsecond clock corrections ignored while the timer was running.
-        val finished = timer.copy(startedAt = finishedAt - timer.durationMillis, endsAt = finishedAt)
+        val finished = timer.copy(startedAt = finishedAt - timer.durationMillis, endsAt = finishedAt, pausedRemaining = null)
         if (creditedAt != null) return copy(active = null, completed = finished)
         return copy(active = null, completed = finished,
             progress = if (timer.kind == TimerKind.FOCUS)

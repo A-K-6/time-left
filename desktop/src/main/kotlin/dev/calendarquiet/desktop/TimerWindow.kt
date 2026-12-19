@@ -297,7 +297,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     }
 
     private fun tick() {
-        if (state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
+        if (state.timers.activeAlreadyCredited || state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
             if (!saving) change { s, _ -> s }
         } else render()
     }

@@ -14,6 +14,15 @@ class DesktopSessionTest {
     @get:Rule val folder = TemporaryFolder()
     private val now = System.currentTimeMillis()
 
+    @Test fun progressOlderThanTheReceiptWindowSurvivesRestart() {
+        val day = java.time.LocalDate.now().minusMonths(2)
+        val progress = FocusProgress(day, mapOf(day to 6), 7)
+        val store = StateStore(folder.root.toPath())
+        val state = DesktopState(TimerState(progress = progress))
+        store.save(state)
+        assertEquals(state, store.load())
+    }
+
     @Test fun onlySuccessfulLocalReplicaChangesWakePeersAndTheyCanReadTheCommittedFile() {
         val disk = StateStore(folder.root.toPath())
         val wakes = mutableListOf<Int>()

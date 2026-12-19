@@ -224,6 +224,22 @@ class ReplicaSimulationTest {
         assertEquals(done.focusesInCycle, replay.focusesInCycle)
     }
 
+    @Test fun pausedOrExtendedSnapshotWithAReceiptSettlesImmediatelyWithoutAnotherAlert() {
+        val start = empty.start(now)
+        val done = start.finish(now + MINUTE)
+        val extended = start.active!!.extend(25)
+        for (timer in listOf(extended, extended.pause(now + 2 * MINUTE, 0, -1))) {
+            val recovered = done.copy(active = timer, completed = null).restart()
+            val settled = recovered.completeDue(now + 2 * MINUTE, 0, -1)
+            assertNull(settled.active)
+            assertEquals(now + MINUTE, settled.completed?.endsAt)
+            assertFalse(settled.completed!!.isPaused)
+            assertEquals(done.progress, settled.progress)
+            assertEquals(done.focusFinishedAt, settled.focusFinishedAt)
+            assertEquals(done.focusesInCycle, settled.focusesInCycle)
+        }
+    }
+
     @Test fun concurrentStartsAndEditsConvergeAndDelayedResumeCannotUndoStop() {
         val a = empty.start(now).edit(now) { it.withDurations(focus = 20) }
         val b = empty.start(now).edit(now) { it.withDurations(focus = 30) }

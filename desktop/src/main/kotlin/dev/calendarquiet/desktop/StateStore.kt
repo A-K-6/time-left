@@ -53,9 +53,12 @@ internal class StateStore(val directory: Path) {
         }
         val history = read("history").orEmpty().split(',').filter { it.isNotEmpty() }.map { it.toLong() }
         val progress = (read("dailyGoal")?.toInt() ?: replica?.dailyGoal)?.let { goal ->
-            FocusProgress.importHistory(history, System.currentTimeMillis(), ZoneId.systemDefault())
-                .let { imported -> imported.copy(dailyGoal = goal,
-                    trackedFrom = read("trackedFrom")?.let(java.time.LocalDate::parse) ?: imported.trackedFrom) }
+            val imported = FocusProgress.importHistory(history, System.currentTimeMillis(), ZoneId.systemDefault())
+            val days = values.stringPropertyNames().filter { it.startsWith("day.") }.associate {
+                java.time.LocalDate.parse(it.removePrefix("day.")) to read(it).toInt()
+            }
+            FocusProgress(read("trackedFrom")?.let(java.time.LocalDate::parse) ?: imported.trackedFrom,
+                days.ifEmpty { imported.days }, goal)
         }
         val timers = TimerState(
             replica = replica,
@@ -87,6 +90,7 @@ internal class StateStore(val directory: Path) {
             timers.progress?.let {
                 setProperty("dailyGoal", it.dailyGoal.toString())
                 setProperty("trackedFrom", it.trackedFrom.toString())
+                it.days.forEach { (day, count) -> setProperty("day.$day", count.toString()) }
             }
             setProperty("cycle", timers.focusesInCycle.toString())
             state.calendarPath?.let { setProperty("calendar", it) }

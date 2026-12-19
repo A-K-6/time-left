@@ -37,7 +37,7 @@ class TimerCoordinator(private val context: Context) {
                 // Settle a local deadline before merging the same completion
                 // arriving from a faster peer, so the origin can still alert.
                 val activeBefore = mutableState.value.active
-                if (activeBefore != null && !activeBefore.isPaused &&
+                if (mutableState.value.activeAlreadyCredited || activeBefore != null && !activeBefore.isPaused &&
                     activeBefore.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount()) <= 0) {
                     refreshLocked()
                 }
@@ -205,7 +205,7 @@ class TimerCoordinator(private val context: Context) {
         save(next)
         publish(forcePresentation, forceAlarm, restoreNotification)
         val expired = previous.active
-        if (expired != null && next.active == null && (!nearby.enabled || !previous.mirrored)) {
+        if (expired != null && next.active == null && !previous.activeAlreadyCredited && (!nearby.enabled || !previous.mirrored)) {
             val finishedAt = expired.finishTime(now, elapsedNow, boot)
             notifications.finished(expired, mutableState.value, late = now - finishedAt > 5 * MINUTE)
         }

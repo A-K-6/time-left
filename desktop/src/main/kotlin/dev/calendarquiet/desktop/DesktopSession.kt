@@ -25,7 +25,7 @@ internal class DesktopSession(
     ): CompletableFuture<DesktopState> = CompletableFuture.supplyAsync({
         val now = System.currentTimeMillis()
         val settled = current.tick(now)
-        if (settled != current) commit(settled, false, finished = true)
+        if (settled != current) commit(settled, false, finished = !current.timers.activeAlreadyCredited)
         val changed = action(current, now)
         if (changed != current) commit(changed, incoming, finished = false)
         current
