@@ -24,42 +24,53 @@ private fun stateDirectory(): Path {
 
 fun main() {
     System.setProperty("apple.awt.application.name", "Time Left")
-    SwingUtilities.invokeLater {
-        FlatInterFont.installBasic()
-        FlatInterFont.installSemiBold()
-        FlatLightLaf.setup()
-        UIManager.put("defaultFont", FontUIResource(face(14)))
-        UIManager.put("Component.borderColor", line)
-        UIManager.put("Component.focusColor", green)
-        UIManager.put("Button.default.background", green)
-        UIManager.put("Button.default.foreground", white)
-        UIManager.put("Button.default.focusedBackground", green)
-        UIManager.put("Button.default.hoverBackground", green.darker())
-        UIManager.put("Button.default.pressedBackground", ink)
-        val directory = stateDirectory()
+    val directory = stateDirectory()
+    fun problem() = JOptionPane.showMessageDialog(null,
+        "Time Left couldn’t read its saved data. Check file permissions and back up the folder before restoring it.\n$directory",
+        "Time Left", JOptionPane.ERROR_MESSAGE)
+    val model = try {
+        Files.createDirectories(directory)
+        val channel = FileChannel.open(directory.resolve("app.lock"), CREATE, WRITE)
         try {
-            Files.createDirectories(directory)
-            val channel = FileChannel.open(directory.resolve("app.lock"), CREATE, WRITE)
             if (channel.tryLock() == null) {
                 channel.close()
-                JOptionPane.showMessageDialog(null, "Time Left is already running. Check the taskbar or tray.")
-                return@invokeLater
+                SwingUtilities.invokeLater {
+                    JOptionPane.showMessageDialog(null, "Time Left is already running. Check the taskbar or tray.")
+                }
+                return
             }
-            val store = StateStore(directory)
-            val window = TimerWindow(store, store.load())
-            window.addWindowListener(object : java.awt.event.WindowAdapter() {
-                override fun windowClosed(e: java.awt.event.WindowEvent) { channel.close() }
-            })
+            DesktopModel(StateStore(directory)) { channel.close() }
+        } catch (e: Exception) {
+            channel.close()
+            throw e
+        }
+    } catch (_: Exception) {
+        SwingUtilities.invokeLater { problem() }
+        return
+    }
+    SwingUtilities.invokeLater {
+        try {
+            FlatInterFont.installBasic()
+            FlatInterFont.installSemiBold()
+            FlatLightLaf.setup()
+            UIManager.put("defaultFont", FontUIResource(face(14)))
+            UIManager.put("Component.borderColor", line)
+            UIManager.put("Component.focusColor", green)
+            UIManager.put("Button.default.background", green)
+            UIManager.put("Button.default.foreground", white)
+            UIManager.put("Button.default.focusedBackground", green)
+            UIManager.put("Button.default.hoverBackground", green.darker())
+            UIManager.put("Button.default.pressedBackground", ink)
+            val window = TimerWindow(model)
             if (mac && Desktop.isDesktopSupported()) {
                 Desktop.getDesktop().addAppEventListener(java.awt.desktop.AppReopenedListener {
                     window.showWindow()
                 })
             }
             window.showWindow()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            JOptionPane.showMessageDialog(null, "Could not open Time Left. Check the saved timer in $directory.",
-                "Time Left", JOptionPane.ERROR_MESSAGE)
+        } catch (_: Exception) {
+            model.close()
+            problem()
         }
     }
 }

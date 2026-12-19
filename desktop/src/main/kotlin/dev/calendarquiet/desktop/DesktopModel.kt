@@ -1,0 +1,38 @@
+package dev.calendarquiet.desktop
+
+import dev.calendarquiet.core.Nearby
+import dev.calendarquiet.core.TimerState
+import javax.swing.SwingUtilities
+
+/** Load local files before constructing the window. Only Swing owns the presentation. */
+internal class DesktopModel(
+    store: StateStore,
+    val initial: DesktopState = store.load(),
+    private val release: () -> Unit = {},
+) : AutoCloseable {
+    var onCommit: (DesktopState, DesktopState, Boolean) -> Unit = { _, _, _ -> }
+    var onUpdate: () -> Unit = {}
+    val updates = Updates(store.directory) { onUpdate() }
+    val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", ::receive)
+    val session = DesktopSession(initial, store::save, nearby::record) { before, next, finished ->
+        SwingUtilities.invokeLater { onCommit(before, next, finished) }
+    }
+    val schedule = ScheduleModel(store.directory, initial.calendarPath) { path ->
+        check(!SwingUtilities.isEventDispatchThread())
+        session.change { s, _ -> s.copy(calendarPath = path) }.get().calendarPath == path
+    }
+
+    private fun receive(edit: (TimerState) -> TimerState): TimerState =
+        session.change(incoming = true) { state, _ -> state.copy(timers = edit(state.timers)) }.get().timers
+
+    override fun close() {
+        onCommit = { _, _, _ -> }
+        onUpdate = {}
+        schedule.close()
+        updates.close()
+        // Release the single-instance lock after all accepted writes have finished.
+        session.finish {
+            try { nearby.close() } finally { release() }
+        }
+    }
+}

@@ -217,10 +217,9 @@ class CalendarWindowTest {
         val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
         fun editor() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "New event" }
         try {
-            val deadline = edt {
-                window.button("Start focus").doClick(0)
-                requireNotNull(store.load().timers.active).endsAt
-            }
+            edt { window.button("Start focus").doClick(0) }
+            await { window.rootPane.defaultButton.isEnabled }
+            val deadline = requireNotNull(store.load().timers.active).endsAt
             edt {
                 window.button("Open calendar").doClick(0)
                 window.button("Day").doClick(0)
@@ -243,6 +242,8 @@ class CalendarWindowTest {
             edt { window.descendants().filterIsInstance<JButton>().first { it.text.startsWith("‹  Timer") }.doClick(0) }
             assertEquals(deadline, store.load().timers.active?.endsAt)
             edt { window.button("Reset").doClick(0) }
+            await { window.rootPane.defaultButton.isEnabled }
+            assertNull(store.load().timers.active)
         } finally { edt { window.dispose() } }
         val model = edt { ScheduleModel(store.directory, null) { true }.apply { start() } }
         try {
@@ -551,12 +552,14 @@ class CalendarWindowTest {
         val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
         fun settings() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Settings" }
         try {
+            edt { window.button("Start focus").doClick(0) }
+            await { window.rootPane.defaultButton.isEnabled }
             edt {
-                window.button("Start focus").doClick(0)
                 assertTrue(window.button("Settings").isShowing)
                 window.button("Reset").doClick(0)
-                SwingUtilities.invokeLater { window.button("Settings • Update").doClick(0) }
             }
+            await { window.rootPane.defaultButton.isEnabled }
+            SwingUtilities.invokeLater { window.button("Settings • Update").doClick(0) }
             await { settings() != null }
             edt {
                 val dialog = requireNotNull(settings())

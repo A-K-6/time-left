@@ -1,20 +1,20 @@
 package dev.calendarquiet.desktop
 
-import dev.calendarquiet.core.FocusProgress
 import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.core.FocusProgress
+import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.TimerState
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption.WRITE
-import java.nio.file.attribute.PosixFilePermissions
-import java.time.ZoneId
-import dev.calendarquiet.core.TimerKind
-import dev.calendarquiet.core.TimerState
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.WRITE
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.ZoneId
 import java.util.Properties
 
 // All desktop snapshots replace a private file on the same filesystem.

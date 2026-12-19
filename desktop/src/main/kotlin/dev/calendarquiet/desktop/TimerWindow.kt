@@ -13,10 +13,15 @@ import java.time.format.DateTimeFormatter
 import javax.swing.*
 import javax.swing.border.MatteBorder
 
-internal class TimerWindow(private val store: StateStore, initial: DesktopState) : JFrame("Time Left") {
-    private var state = initial
-    private var mode = initial.timers.active?.kind?.takeIf { it == TimerKind.BREAK }
-        ?: initial.timers.nextSessionKind
+internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left") {
+    constructor(store: StateStore, initial: DesktopState) : this(DesktopModel(store, initial))
+
+    private var state = model.initial
+    private var saving = false
+    private var closed = false
+    private val notice = label("", 13, muted).apply { isVisible = false }
+    private val pendingHint = Timer(120) { showNotice("Saving timer…") }.apply { isRepeats = false }
+    private var mode = state.timers.active?.kind?.takeIf { state.canPause } ?: state.timers.nextSessionKind
     private var switching = false
     private var preset: Int? = null
     private var compact = false
@@ -75,10 +80,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     private val smallTime = label("", 30, strong = true)
     private val smallTitle = label("", 12, muted, true)
     private val smallAction = button("") { primaryAction() }.primary()
-    private val schedule = ScheduleModel(store.directory, state.calendarPath) { path ->
-        change { s, _ -> s.copy(calendarPath = path) }
-        state.calendarPath == path
-    }
+    private val schedule = model.schedule
     private var calendarVisible = false
     private val calendar = CalendarPanel(schedule, { switchCalendar(false) },
         { state.timers.active == null }) { event ->
@@ -92,19 +94,11 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
                 s.start(TimerKind.FOCUS, now, minutes) else s
         } })
     private val settingsButton = button("Settings") { settings() }
-    private val updates = Updates(store.directory) { updateBadge() }
-    private val nearby = dev.calendarquiet.core.Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux") { edit ->
-        val job = java.util.concurrent.FutureTask {
-            val next = edit(state.timers)
-            if (next != state.timers) change(incoming = true) { s, _ -> s.copy(timers = next) }
-            state.timers
-        }
-        SwingUtilities.invokeLater(job)
-        job.get()
-    }
+    private val updates = model.updates
+    private val nearby = model.nearby
     private val full = fullView()
     private val mini = miniView()
-    private val ticker = Timer(1000) { change { s, _ -> s } }.apply { isRepeats = false }
+    private val ticker = Timer(1000) { tick() }.apply { isRepeats = false }
     private var lastVisible = System.currentTimeMillis()
     private val freshness = Timer(15_000) { refreshVisible() }
     private val tray = createTray(::showWindow, ::quit)
@@ -122,6 +116,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         minimumSize = Dimension(790, 620)
         setSize(870, 670)
         setLocationRelativeTo(null)
+        model.onCommit = ::committed
+        model.onUpdate = ::updateBadge
         schedule.onChange = {
             agenda.invalidate()
             calendar.update()
@@ -131,7 +127,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         schedule.start()
         freshness.start()
         if (nearby.enabled) kotlin.concurrent.thread(isDaemon = true) { runCatching { nearby.start() } }
-        change { s, _ -> s }
+        tick()
     }
 
     private fun refreshVisible(activated: Boolean = false) {
@@ -140,7 +136,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         // Swing timers may resume late after suspend, even without a window activation.
         val returning = activated || now - lastVisible !in 0..30_000
         lastVisible = now
-        if (returning) change { s, _ -> s }
+        if (returning) tick()
         if (!compact) schedule.refreshVisible(now, returning)
         updates.refresh(now)
     }
@@ -193,6 +189,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             add(timer, BorderLayout.CENTER)
             sidebar.preferredSize = Dimension(350, 520)
             add(sidebar, BorderLayout.EAST)
+            add(notice, BorderLayout.SOUTH)
         }
     }
 
@@ -247,8 +244,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     }
 
     private fun quit() {
-        if (schedule.working) {
-            JOptionPane.showMessageDialog(this, "Wait for the calendar change to finish before quitting.")
+        if (schedule.working || saving) {
+            JOptionPane.showMessageDialog(this, "Wait for the change to finish saving before quitting.")
             return
         }
         if (state.timers.active != null) {
@@ -262,11 +259,12 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     }
 
     override fun dispose() {
+        if (closed) return
+        closed = true
+        pendingHint.stop()
         ticker.stop()
         freshness.stop()
-        runCatching { nearby.close() }
-        updates.close()
-        schedule.close()
+        model.close()
         tray?.let { SystemTray.getSystemTray().remove(it) }
         super.dispose()
     }
@@ -278,12 +276,17 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         render()
     }
 
-    private fun primaryAction() = change { s, now ->
-        when {
-            switching -> s.reset().start(mode, now, preset ?: s.minutes(mode))
-            s.canPause -> s.togglePause(now)
-            s.timers.active != null -> s.reset()
-            else -> s.start(mode, now, preset ?: s.minutes(mode))
+    private fun primaryAction() {
+        val chosen = mode
+        val length = preset ?: state.minutes(chosen)
+        val replace = switching
+        change { s, now ->
+            when {
+                replace -> s.reset().start(chosen, now, length)
+                s.canPause -> s.togglePause(now)
+                s.timers.active != null -> s.reset()
+                else -> s.start(chosen, now, length)
+            }
         }
     }
 
@@ -291,39 +294,77 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         if (s.timers.active == null && end > now) s.until(kind, title, end, now) else s
     }
 
-    // All transitions, including late ticks after wake, pass through this single EDT commit.
-    private fun change(incoming: Boolean = false, action: (DesktopState, Long) -> DesktopState) {
-        val now = System.currentTimeMillis()
-        val due = state.tick(now)
-        val justFinished = due.timers.completed != null && state.timers.active != null
-        val raw = if (justFinished) due else action(due, now)
-        val next = if (raw.timers != state.timers && (!incoming || justFinished))
-            raw.copy(timers = nearby.record(state.timers, raw.timers)) else raw
-        if (next != state) {
-            try {
-                store.save(next)
-            } catch (e: java.io.IOException) {
-                ticker.stop()
-                JOptionPane.showMessageDialog(this, "Could not save your timer. Check available disk space and file permissions.",
-                    "Time Left", JOptionPane.ERROR_MESSAGE)
-                ticker.initialDelay = 30_000
-                ticker.restart()
-                return
+    private fun tick() {
+        if (state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
+            if (!saving) change { s, _ -> s }
+        } else render()
+    }
+
+    private fun showNotice(message: String) {
+        notice.text = message
+        notice.isVisible = message.isNotEmpty()
+        notice.border = BorderFactory.createEmptyBorder(8, 24, 8, 24)
+        if (compact && message.isNotEmpty()) smallTitle.text = message
+    }
+
+    // Only the timer that was visible when the user acted can be changed.
+    // The writer settles a deadline before applying the command or a peer's state.
+    private fun change(targeted: Boolean = true, action: (DesktopState, Long) -> DesktopState) {
+        if (closed || saving) return
+        val shown = state.timers
+        saving = true
+        showNotice("")
+        pendingHint.restart()
+        enableActions(false)
+        model.session.change { current, now ->
+            if (targeted && (shown.active != current.timers.active ||
+                    shown.completed?.id != current.timers.completed?.id)) current else action(current, now)
+        }.whenComplete { _, error ->
+            SwingUtilities.invokeLater {
+                if (closed) return@invokeLater
+                saving = false
+                pendingHint.stop()
+                enableActions(true)
+                render()
+                if (error == null) showNotice("") else {
+                    showNotice("Timer not saved. Check storage and file permissions, then try again.")
+                    if (state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
+                        ticker.initialDelay = 30_000
+                        ticker.restart()
+                    }
+                }
             }
-            if (justFinished || (incoming && next.timers.completed != null && state.timers.completed != next.timers.completed)) {
-                val finished = requireNotNull(next.timers.completed)
-                mode = if (finished.kind == TimerKind.FOCUS) TimerKind.BREAK else TimerKind.FOCUS
-                if (justFinished && (!nearby.enabled || !state.timers.mirrored) && now - finished.endsAt < MINUTE) notifyFinished(finished.kind, next.sound)
-            }
-            if (state.timers.active != next.timers.active) {
-                switching = false
-                preset = null
-            }
-            state = next
-            updateBadge()
-            day = null
         }
-        render()
+    }
+
+    private fun enableActions(enabled: Boolean) {
+        start.isEnabled = enabled
+        smallAction.isEnabled = enabled
+        reset.isEnabled = enabled
+        extend.isEnabled = enabled && state.canExtend
+        settingsButton.isEnabled = enabled
+        modes.values.forEach { it.isEnabled = enabled }
+        lengths.forEach { it.isEnabled = enabled }
+        otherLength.isEnabled = enabled
+        cancel.isEnabled = enabled
+    }
+
+    private fun committed(before: DesktopState, next: DesktopState, justFinished: Boolean) {
+        if (closed) return
+        val finished = next.timers.completed
+        if (finished != null && before.timers.completed != finished) {
+            mode = next.timers.nextSessionKind
+            if (justFinished && (!nearby.enabled || !before.timers.mirrored) &&
+                System.currentTimeMillis() - finished.endsAt < MINUTE) notifyFinished(finished.kind, next.sound)
+        }
+        if (before.timers.active != next.timers.active) {
+            switching = false
+            preset = null
+        }
+        state = next
+        updateBadge()
+        day = null
+        if (!saving) render()
     }
 
     private fun render() {
@@ -396,8 +437,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         reset.text = if (finished != null) "Done" else "Reset"
         reset.isVisible = state.canPause || finished != null
         extend.isVisible = state.canPause
-        extend.isEnabled = state.canExtend
-        custom.isEnabled = active == null
+        extend.isEnabled = !saving && state.canExtend
+        custom.isEnabled = !saving && active == null
         val today = local(now).toLocalDate()
         if (day != today) {
             day = today
@@ -471,11 +512,12 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             JOptionPane.showMessageDialog(this, "Could not save your update preference. Check file permissions.")
         }
         preset = null
-        change { s, _ ->
-            val timers = s.timers.withDurations(
-                focus = (focus.value as Int).takeUnless { it == initialFocus },
-                shortBreak = (rest.value as Int).takeUnless { it == initialRest })
-            s.copy(timers = timers, sound = sound.isSelected)
+        val selectedFocus = (focus.value as Int).takeUnless { it == initialFocus }
+        val selectedRest = (rest.value as Int).takeUnless { it == initialRest }
+        val soundEnabled = sound.isSelected
+        change(targeted = false) { s, _ ->
+            val timers = s.timers.withDurations(focus = selectedFocus, shortBreak = selectedRest)
+            s.copy(timers = timers, sound = soundEnabled)
         }
     }
 

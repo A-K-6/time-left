@@ -277,8 +277,8 @@ internal class ScheduleModel(
             } catch (_: Exception) {
                 throw CalendarProblem("Choose a readable .ics file up to 16 MB.")
             }
-        }, {
             if (!setFile(path)) throw CalendarProblem("Could not save your calendar choice.")
+        }, {
             file = path
             sync = sync.copy(file = emptyList())
         }, done)

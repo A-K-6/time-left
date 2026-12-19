@@ -18,7 +18,7 @@ internal class DesktopSession(
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "Time Left timer storage") }
     private var current = initial
 
-    fun change(
+    @Synchronized fun change(
         incoming: Boolean = false,
         action: (DesktopState, Long) -> DesktopState,
     ): CompletableFuture<DesktopState> = CompletableFuture.supplyAsync({
@@ -37,6 +37,11 @@ internal class DesktopSession(
         save(next)
         current = next
         published(before, next, finished)
+    }
+
+    @Synchronized fun finish(afterWrites: () -> Unit) {
+        writer.execute(afterWrites)
+        close()
     }
 
     override fun close() = writer.shutdown()
