@@ -14,6 +14,26 @@ class DesktopSessionTest {
     @get:Rule val folder = TemporaryFolder()
     private val now = System.currentTimeMillis()
 
+    @Test fun onlySuccessfulLocalReplicaChangesWakePeersAndTheyCanReadTheCommittedFile() {
+        val disk = StateStore(folder.root.toPath())
+        val wakes = mutableListOf<Int>()
+        DesktopSession(DesktopState(), { next ->
+            if (next.timers.focusMinutes == 48) throw IOException("Disk full")
+            disk.save(next)
+        }, { before, next -> Replica.record(before, next) },
+            changed = { wakes += disk.load().timers.focusMinutes }) { _, _, _ -> }.use { session ->
+            session.change { s, _ -> s.copy(timers = s.timers.copy(focusMinutes = 44)) }.get()
+            session.change { s, _ -> s.copy(sound = !s.sound) }.get()
+            session.change(incoming = true) { s, _ ->
+                s.copy(timers = Replica.record(s.timers, s.timers.copy(focusMinutes = 45)))
+            }.get()
+            assertThrows(ExecutionException::class.java) {
+                session.change { s, _ -> s.copy(timers = s.timers.copy(focusMinutes = 48)) }.get()
+            }
+        }
+        assertEquals(listOf(44), wakes)
+    }
+
     @Test fun queuedMergeWaitsForDiskButDoesNotBlockSwingOrAcknowledgeARejectedSave() {
         val store = StateStore(folder.root.toPath())
         val writing = CountDownLatch(1)

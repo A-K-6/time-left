@@ -165,7 +165,11 @@ class TimerCoordinator(private val context: Context) {
 
     private fun save(state: TimerState) {
         val current = mutableState.value
-        if (state != current) commit(nearby.record(current, state))
+        if (state != current) {
+            val next = nearby.record(current, state)
+            commit(next)
+            if (next.replica != current.replica) nearby.changed()
+        }
     }
 
     // A received edit already carries its peer version. Commit it directly so

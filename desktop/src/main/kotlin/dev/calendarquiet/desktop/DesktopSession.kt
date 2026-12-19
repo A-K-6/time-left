@@ -13,6 +13,7 @@ internal class DesktopSession(
     initial: DesktopState,
     private val save: (DesktopState) -> Unit,
     private val record: (TimerState, TimerState) -> TimerState,
+    private val changed: () -> Unit = {},
     private val published: (before: DesktopState, next: DesktopState, finished: Boolean) -> Unit,
 ) : AutoCloseable {
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "Time Left timer storage") }
@@ -36,6 +37,7 @@ internal class DesktopSession(
             raw.copy(timers = record(before.timers, raw.timers)) else raw
         save(next)
         current = next
+        if (!incoming && before.timers.replica != next.timers.replica) changed()
         published(before, next, finished)
     }
 

@@ -146,7 +146,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                             }
                         }) { Text("Scan QR") }
                     }
-                    OutlinedTextField(input, { input = it.take(512) }, Modifier.fillMaxWidth(), label = { Text("Or paste pairing code") }, maxLines = 4)
+                    OutlinedTextField(input, { input = it.take(128) }, Modifier.fillMaxWidth(), label = { Text("Or paste pairing code") }, maxLines = 4)
                     if (input.isNotBlank()) TextButton(enabled = !busy, onClick = {
                         val codeToUse = input
                         input = ""

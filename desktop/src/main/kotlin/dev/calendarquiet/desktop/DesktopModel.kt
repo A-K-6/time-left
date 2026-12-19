@@ -14,7 +14,7 @@ internal class DesktopModel(
     var onUpdate: () -> Unit = {}
     val updates = Updates(store.directory) { onUpdate() }
     val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", ::receive)
-    val session = DesktopSession(initial, store::save, nearby::record) { before, next, finished ->
+    val session = DesktopSession(initial, store::save, nearby::record, nearby::changed) { before, next, finished ->
         SwingUtilities.invokeLater { onCommit(before, next, finished) }
     }
     val schedule = ScheduleModel(store.directory, initial.calendarPath) { path ->
