@@ -43,6 +43,35 @@ class CalendarWindowTest {
     private fun Container.button(text: String) = descendants().filterIsInstance<AbstractButton>()
         .single { it.isShowing && it.text == text }
 
+    @Test fun nearbyWindowOpensAndAcceptsKeyboardInputWhileTheNetworkLockIsBusy() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val model = DesktopModel(store)
+        val window = edt { TimerWindow(model).apply { showWindow() } }
+        val responsive = java.util.concurrent.CountDownLatch(1)
+        fun dialog() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull {
+            it.isShowing && it.title == "Nearby devices"
+        }
+        try {
+            val opened = synchronized(model.nearby) {
+                SwingUtilities.invokeLater {
+                    SwingUtilities.invokeLater { if (dialog() != null) responsive.countDown() }
+                    window.button("Devices").doClick(0)
+                }
+                responsive.await(2, TimeUnit.SECONDS)
+            }
+            assertTrue("Reading the status blocked Swing", opened)
+            await { dialog()?.descendants()?.filterIsInstance<JButton>()?.any { it.text == "Turn on local sync" } == true }
+            edt {
+                val sheet = requireNotNull(dialog())
+                val key = sheet.rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(KeyStroke.getKeyStroke("ESCAPE"))
+                sheet.rootPane.actionMap.get(key).actionPerformed(java.awt.event.ActionEvent(sheet, 0, "escape"))
+            }
+            await { dialog() == null }
+            assertFalse(Files.exists(store.directory.resolve("nearby.pem")))
+        } finally { edt { dialog()?.dispose(); window.dispose() } }
+    }
+
     @Test fun timerAndCalendarOpenTheSameSetupWithoutConnectingOnOpen() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())

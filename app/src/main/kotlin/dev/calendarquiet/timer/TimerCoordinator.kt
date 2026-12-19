@@ -31,6 +31,8 @@ class TimerCoordinator(private val context: Context) {
     private var presented: PresentationKey? = null
     private val mutableState = MutableStateFlow(store.read())
     val state = mutableState.asStateFlow()
+    private val devices = MutableStateFlow("Devices")
+    val deviceHeading = devices.asStateFlow()
     val nearby = dev.calendarquiet.core.Nearby(context.noBackupFilesDir, "Android") { edit ->
         kotlinx.coroutines.runBlocking {
             mutex.withLock {
@@ -56,6 +58,7 @@ class TimerCoordinator(private val context: Context) {
             }
         }
     }
+    init { nearby.observeHeading { devices.value = it } }
     private val mutableCalendarSelection = MutableStateFlow(store.calendarIds())
     val calendarSelection = mutableCalendarSelection.asStateFlow()
 

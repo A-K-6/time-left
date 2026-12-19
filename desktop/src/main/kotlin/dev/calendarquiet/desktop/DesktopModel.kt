@@ -12,8 +12,10 @@ internal class DesktopModel(
 ) : AutoCloseable {
     var onCommit: (DesktopState, DesktopState, Boolean) -> Unit = { _, _, _ -> }
     var onUpdate: () -> Unit = {}
+    var onDevices: (String) -> Unit = {}
     val updates = Updates(store.directory) { onUpdate() }
     val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", ::receive)
+    init { nearby.observeHeading { text -> SwingUtilities.invokeLater { onDevices(text) } } }
     val session = DesktopSession(initial, store::save, nearby::record, nearby::changed) { before, next, finished ->
         SwingUtilities.invokeLater { onCommit(before, next, finished) }
     }
@@ -28,6 +30,7 @@ internal class DesktopModel(
     override fun close() {
         onCommit = { _, _, _ -> }
         onUpdate = {}
+        onDevices = {}
         schedule.close()
         updates.close()
         // Release the single-instance lock after all accepted writes have finished.

@@ -89,8 +89,9 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
 private fun QuietContent(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int,
     initialRules: List<Rule>, updates: Updates) {
     val automation = context.quietApp.automation
-    checkForUpdates(context, updates)
+    UpdateChecks(context, updates)
     val timerState by context.quietApp.timers.state.collectAsState()
+    val deviceHeading by context.quietApp.timers.deviceHeading.collectAsState()
     val calendarCache = context.quietApp.uiCalendars
     val status by automation.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -216,7 +217,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                     }
                     if (editing != null) TextButton(onClick = { editing = null }) { Text("Back") }
                     else if (page == 3) TextButton(onClick = { page = 2 }) { Text("Back to rules") }
-                    else TextButton(onClick = { showingDevices = true }) { Text("Devices") }
+                    else TextButton(onClick = { showingDevices = true }) { Text(deviceHeading) }
                 }
             }
         },
@@ -231,7 +232,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                             dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = if (update) "Setup, update available" else name,
                             modifier = Modifier.size(22.dp)) },
                         label = { Text(if (update) "Setup •" else name, maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(6.sp, 12.sp)) })
+                            autoSize = TextAutoSize.StepBased(10.sp, 12.sp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
                 }
             }
         }

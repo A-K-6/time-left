@@ -35,7 +35,7 @@ internal class Updates(context: Context) {
 }
 
 @Composable
-internal fun checkForUpdates(context: Context, updates: Updates) {
+internal fun UpdateChecks(context: Context, updates: Updates) {
     val lifecycle = context.uiLifecycle()
     LaunchedEffect(updates, updates.checks.enabled) {
         if (!updates.checks.enabled) return@LaunchedEffect

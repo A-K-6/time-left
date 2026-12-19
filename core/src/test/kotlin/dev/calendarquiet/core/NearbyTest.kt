@@ -7,6 +7,23 @@ import java.net.InetAddress
 class NearbyTest {
     @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
 
+    @Test fun connectionAloneDoesNotImplyAgreementAndDisabledSyncCannotLookLive() {
+        val device = Device("p", "Tablet", online = true)
+        assertEquals("Connected · Synchronizing", device.stateLabel(true))
+        val agreed = device.copy(lastSync = 345)
+        assertEquals("Connected · Up to date", agreed.stateLabel(true))
+        assertEquals("Sync off", agreed.stateLabel(false))
+        val edited = agreed.copy(pending = true)
+        assertEquals("Connected · Synchronizing", edited.stateLabel(true))
+        assertEquals("Offline · Changes pending", edited.copy(online = false).stateLabel(true))
+        assertEquals("Updated just now", agreed.lastUpdate(350))
+        assertEquals("Updated 12 min ago", agreed.lastUpdate(345 + 12 * MINUTE))
+        assertEquals("No confirmed sync yet", device.lastUpdate(350))
+        val status = NearbyStatus(true, "Here", "", listOf(agreed, edited), null, null, "q", false)
+        assertEquals("Devices · 1/2", status.heading)
+        assertEquals("Devices", status.copy(enabled = false).heading)
+    }
+
     @Test fun failedRenameAndRevocationDoNotReportUnsavedTrustChanges() {
         val file = directory.root.resolve("nearby.properties")
         val peer = digest(byteArrayOf(2))

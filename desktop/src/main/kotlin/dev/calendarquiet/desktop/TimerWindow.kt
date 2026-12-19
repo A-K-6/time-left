@@ -96,6 +96,9 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     private val settingsButton = button("Settings") { settings() }
     private val updates = model.updates
     private val nearby = model.nearby
+    private val devices = button("Devices") { showDevices(this, nearby) }.quiet().apply {
+        toolTipText = "Nearby devices · up to date / trusted"
+    }
     private val full = fullView()
     private val mini = miniView()
     private val ticker = Timer(1000) { tick() }.apply { isRepeats = false }
@@ -118,6 +121,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         setLocationRelativeTo(null)
         model.onCommit = ::committed
         model.onUpdate = ::updateBadge
+        model.onDevices = { devices.text = it }
         schedule.onChange = {
             agenda.invalidate()
             calendar.update()
@@ -145,7 +149,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val header = panel("insets 12 26 12 24, fillx, gap 8", "[][grow][][][][]").apply {
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
-            add(button("Devices") { showDevices(this@TimerWindow, nearby) }.quiet())
+            add(devices)
             add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } }.quiet())
             add(button("Mini timer") { setCompact(true) }.quiet())
             add(settingsButton.quiet())

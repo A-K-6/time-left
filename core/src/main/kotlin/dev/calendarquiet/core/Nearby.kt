@@ -7,9 +7,37 @@ import java.util.concurrent.*
 import javax.net.ssl.*
 
 data class Device(val id: String, val name: String, val lastSync: Long = 0, val online: Boolean = false,
-                  val pending: Boolean = false, val detail: String? = null)
+                  val pending: Boolean = false, val detail: String? = null) {
+    val current get() = online && !pending && lastSync > 0
+
+    fun stateLabel(enabled: Boolean) = when {
+        !enabled -> "Sync off"
+        current -> "Connected · Up to date"
+        online -> "Connected · Synchronizing"
+        pending -> "Offline · Changes pending"
+        else -> "Offline"
+    }
+
+    fun lastUpdate(now: Long = System.currentTimeMillis()): String {
+        val age = now - lastSync
+        return when {
+            lastSync == 0L -> "No confirmed sync yet"
+            age in 0 until MINUTE -> "Updated just now"
+            age in MINUTE until HOUR -> "Updated ${age / MINUTE} min ago"
+            else -> "Last sync · " + java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(Date(lastSync))
+        }
+    }
+}
 data class NearbyStatus(val enabled: Boolean, val name: String, val message: String,
-                        val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean)
+                        val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean) {
+    val heading get() = when {
+        !enabled -> "Devices"
+        id == null -> "Devices · Check"
+        devices.isEmpty() -> "Devices"
+        else -> "Devices · ${devices.count { it.current }}/${devices.size}"
+    }
+}
 
 // Both platform adapters run edits on the same serialized path as their timer controls.
 class Nearby(private val directory: File, defaultName: String,
@@ -41,6 +69,25 @@ class Nearby(private val directory: File, defaultName: String,
     private val connected = mutableMapOf<String, SSLSocket>()
     private var message = "Off"
     private var joinMessage = ""
+    private var expired = false
+    private var heading = "Devices"
+    private var headingChanged: ((String) -> Unit)? = null
+
+    // Platform listeners only enqueue a UI update. No polling, disk or private labels on Today.
+    @Synchronized fun observeHeading(listener: (String) -> Unit) {
+        headingChanged = listener
+        heading = status().heading
+        listener(heading)
+    }
+
+    private fun updateHeading() {
+        val announce = headingChanged ?: return
+        val next = status().heading
+        if (next != heading) {
+            heading = next
+            announce(next)
+        }
+    }
 
     private fun save(savedName: String = name, savedEnabled: Boolean = enabled, removing: String? = null) {
         if (loaded.isFailure) throw IOException("Could not read nearby device settings", loaded.exceptionOrNull())
@@ -65,6 +112,7 @@ class Nearby(private val directory: File, defaultName: String,
     @Synchronized fun changed() {
         revision++
         peers.replaceAll { _, device -> device.copy(pending = true) }
+        updateHeading()
         network?.wake()
     }
 
@@ -73,6 +121,9 @@ class Nearby(private val directory: File, defaultName: String,
         return NearbyStatus(enabled, name, when {
             loaded.isFailure -> "Could not read nearby device settings. Sync is off. Check storage and restart."
             !enabled -> "Off"
+            network == null -> "Sync stopped. Retry when local network access is available."
+            expired -> "Pairing expired. Create a new code and try again."
+            request != null -> "Check the device ID before approving."
             joining != null -> joinMessage
             else -> message
         }, peers.values.map { device ->
@@ -97,6 +148,7 @@ class Nearby(private val directory: File, defaultName: String,
     @Synchronized fun enable(value: Boolean, connect: Boolean = true) {
         save(savedEnabled = value)
         enabled = value
+        updateHeading()
         if (!value) close() else if (connect) start()
     }
 
@@ -106,6 +158,7 @@ class Nearby(private val directory: File, defaultName: String,
         val instance = Network()
         port = instance.listeningPort
         network = instance
+        updateHeading()
         instance.begin()
     }
 
@@ -116,6 +169,7 @@ class Nearby(private val directory: File, defaultName: String,
         connected.clear()
         active?.close()
         message = "Stopped"
+        updateHeading()
         if (active != null && enabled) save()
     }
 
@@ -137,6 +191,7 @@ class Nearby(private val directory: File, defaultName: String,
     }
 
     @Synchronized fun cancel() {
+        expired = false
         request = null
         offer = null
         joining = null
@@ -144,7 +199,10 @@ class Nearby(private val directory: File, defaultName: String,
 
     private fun expire() {
         val now = System.nanoTime()
-        if (offer?.expired(now) == true || joining?.expired(now) == true) cancel()
+        if (offer?.expired(now) == true || joining?.expired(now) == true) {
+            cancel()
+            expired = true
+        }
     }
 
     @Synchronized fun approve(id: String) {
@@ -159,6 +217,7 @@ class Nearby(private val directory: File, defaultName: String,
         require(peers.size < 16)
         peers[device.id] = device.copy(pending = true)
         try { save() } catch (e: IOException) { peers.remove(device.id); throw e }
+        updateHeading()
     }
 
     @Synchronized fun revoke(id: String) {
@@ -168,6 +227,7 @@ class Nearby(private val directory: File, defaultName: String,
         endpoints.remove(id)
         connected.remove(id)
         network?.drop(id)
+        updateHeading()
     }
 
     private fun clean(value: String) = value.trim().also {
@@ -259,11 +319,13 @@ class Nearby(private val directory: File, defaultName: String,
                     }
                     val context = identity.context(peer) { false }
                     session(context.socketFactory.createSocket() as SSLSocket, peer, address)
-                } catch (_: IOException) {
+                } catch (error: IOException) {
                     synchronized(this@Nearby) {
                         if (network === this && peer !in connected) {
-                            peers[peer]?.let { peers[peer] = it.copy(detail = "Connection lost. Retrying locally.") }
-                            if (joining?.peer == peer) joinMessage = "Cannot connect. Check Wi-Fi and the code."
+                            val advice = if (error is SSLException) "Check both clocks and the device ID."
+                                else "Check Wi-Fi and local network access."
+                            peers[peer]?.let { peers[peer] = it.copy(detail = "Retrying. $advice") }
+                            if (joining?.peer == peer) joinMessage = "Cannot connect. $advice"
                         }
                     }
                 } finally { dialing.remove(peer) }
@@ -282,7 +344,7 @@ class Nearby(private val directory: File, defaultName: String,
                 synchronized(this@Nearby) {
                     rounds.remove(socket)
                     val peer = sockets.remove(socket)
-                    if (network === this && peer != null) connected.remove(peer, socket)
+                    if (network === this && peer != null && connected.remove(peer, socket)) updateHeading()
                 }
             }
         }
@@ -360,7 +422,7 @@ class Nearby(private val directory: File, defaultName: String,
                     if (endpoints.put(peer, address) != address) save()
                 }
                 peers[peer] = peers.getValue(peer).copy(pending = true, detail = null)
-                connected.put(peer, socket)
+                connected.put(peer, socket).also { updateHeading() }
             }
             previousLink?.close()
             sync(socket, peer, input, output, wakeable)
@@ -404,7 +466,10 @@ class Nearby(private val directory: File, defaultName: String,
                 val localReplica = sendHash.get()
                 val matches = localReplica.hash == remoteHash
                 if (!matches) {
-                    connectedPeer { peers[peer] = peers.getValue(peer).copy(pending = true) }
+                    connectedPeer {
+                        peers[peer] = peers.getValue(peer).copy(pending = true)
+                        updateHeading()
+                    }
                     fun send() {
                         val encoded = connectedPeer { localReplica.encode() }.toByteArray(Charsets.US_ASCII)
                         output.writeInt(encoded.size)
@@ -431,6 +496,7 @@ class Nearby(private val directory: File, defaultName: String,
                     val synced = matches && version == revision
                     val last = if (synced) System.currentTimeMillis() else previous.lastSync
                     peers[peer] = Device(peer, remoteName, last, pending = !synced)
+                    if (previous.pending != !synced) updateHeading()
                     if (previous.name != remoteName || last / MINUTE != previous.lastSync / MINUTE) save()
                     // Confirm a merge immediately. If versions keep disagreeing,
                     // fall back to the heartbeat instead of looping at wire speed.

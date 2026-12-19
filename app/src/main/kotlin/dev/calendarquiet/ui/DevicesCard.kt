@@ -28,8 +28,6 @@ import dev.calendarquiet.core.PairingQr
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.*
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 internal fun DevicesDialog(onClose: () -> Unit) {
@@ -42,6 +40,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var revoking by remember { mutableStateOf<Device?>(null) }
     val visible = rememberUiStarted(context)
+    LaunchedEffect(snapshot?.joining) { if (snapshot?.joining == true) input = "" }
     LaunchedEffect(visible, snapshot?.enabled, busy) {
         while (visible && !busy) {
             snapshot = withContext(Dispatchers.IO) { nearby.status() }
@@ -54,7 +53,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         busy = true
         scope.launch {
             try {
-                error = withContext(Dispatchers.IO) { runCatching(block).isFailure }
+                error = withContext(context.quietApp.nearbyDispatcher) { runCatching(block).isFailure }
                 snapshot = withContext(Dispatchers.IO) { nearby.status() }
             } finally { busy = false }
         }
@@ -77,39 +76,33 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             } finally { photo.delete() }
         }
     }
-    DeviceSheet(snapshot, busy, onClose) { status ->
+    fun close() {
+        val app = context.quietApp
+        app.scope.launch(app.nearbyDispatcher) { nearby.cancel() }
+        onClose()
+    }
+    DeviceSheet(snapshot, busy, ::close) { status ->
         var name by remember(status.name) { mutableStateOf(status.name) }
-        Text("Sync timers, presets, goals and recent progress on your local network. Titles and app usage stay private. Sync uses an ongoing notification.",
+        Text("This device · " + status.name, style = MaterialTheme.typography.titleMedium)
+        if (status.enabled || status.message != "Off") Text(status.message,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!status.enabled) Text("Share one timer, presets, goal and recent progress on your local network. Event titles, focus names and app usage stay private. Sync uses an ongoing notification.",
             style = MaterialTheme.typography.bodyMedium)
-        Text(status.message)
-        OutlinedButton(enabled = !busy, onClick = {
+        val toggle = {
             val enable = !status.enabled
             perform {
                 nearby.enable(enable, connect = false)
                 if (enable) NearbyService.start(context)
                 else context.stopService(Intent(context, NearbyService::class.java))
             }
-        }) { Text(if (status.enabled) "Turn off local sync" else "Turn on local sync") }
+        }
+        if (status.enabled) OutlinedButton(enabled = !busy, onClick = toggle) { Text("Turn off local sync") }
+        else Button(enabled = !busy, onClick = toggle) { Text("Turn on local sync") }
         if (status.enabled && status.id == null) {
             TextButton(enabled = !busy, onClick = { perform { NearbyService.start(context) } }) { Text("Retry") }
         }
-        status.devices.forEach { device ->
-            HorizontalDivider()
-            Text(device.name, style = MaterialTheme.typography.titleMedium)
-            Text(when {
-                !status.enabled -> "Sync off"
-                device.online -> "Connected"
-                else -> "Not connected"
-            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Last sync · " + if (device.lastSync == 0L) "Never" else DateFormat.getDateTimeInstance().format(Date(device.lastSync)),
-                style = MaterialTheme.typography.bodySmall)
-            TextButton(enabled = !busy, onClick = { revoking = device }) { Text("Revoke", color = MaterialTheme.colorScheme.error) }
-        }
         status.id?.let { id ->
             HorizontalDivider()
-            OutlinedTextField(name, { name = it.take(32) }, singleLine = true, label = { Text("Device name") })
-            if (name != status.name) TextButton(enabled = !busy, onClick = { perform { nearby.rename(name) } }) { Text("Save name") }
-            Text("Your device ID · " + id.take(10))
             val code = status.code
             val request = status.request
             when {
@@ -123,17 +116,26 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                     }
                 }
                 code != null -> {
-                    Text("Scan within two minutes on your other device, or copy this code.")
-                    key(code) { PairingImage(code, visible) }
-                    SelectionContainer { Text(code, style = MaterialTheme.typography.bodySmall) }
+                    var legacy by remember(code) { mutableStateOf(false) }
+                    val displayed = if (legacy) code.substringBefore('@') else code
+                    Text("Scan on your other device within two minutes. Keep this code private.")
+                    key(displayed) { PairingImage(displayed, visible) }
+                    SelectionContainer { Text(displayed, style = MaterialTheme.typography.bodySmall) }
+                    if ('@' in code) TextButton(onClick = { legacy = !legacy }) {
+                        Text(if (legacy) "Use direct pairing" else "Show code for older versions")
+                    }
                     TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel pairing") }
                 }
-                status.joining -> TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel request") }
+                status.joining -> {
+                    Text("Your device ID · " + id.take(10), style = MaterialTheme.typography.titleMedium)
+                    TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel request") }
+                }
                 else -> {
-                    Text("Only scan a code you generated on your own device.")
-                    FlowRow {
-                        TextButton(enabled = !busy, onClick = { perform { nearby.invite() } }) { Text("Show QR") }
-                        TextButton(enabled = !busy, onClick = {
+                    Text("Pair another device", style = MaterialTheme.typography.titleMedium)
+                    Text("Use the same private network. Only scan codes from your own devices.", style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(enabled = !busy, onClick = { perform { nearby.invite() } }) { Text("Show QR") }
+                        FilledTonalButton(enabled = !busy, onClick = {
                             scope.launch {
                                 try {
                                     val uri = withContext(Dispatchers.IO) {
@@ -149,14 +151,38 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                     OutlinedTextField(input, { input = it.take(128) }, Modifier.fillMaxWidth(), label = { Text("Or paste pairing code") }, maxLines = 4)
                     if (input.isNotBlank()) TextButton(enabled = !busy, onClick = {
                         val codeToUse = input
-                        input = ""
                         perform { nearby.join(codeToUse) }
                     }) { Text("Request pairing") }
                 }
             }
         }
-        if (error) Text("Couldn’t complete that step. Check your code, camera or network and try again.",
+        if (error) Text("Couldn’t complete that step. Check your code, storage or network, then try again.",
             color = MaterialTheme.colorScheme.error)
+        if (status.devices.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Trusted devices", style = MaterialTheme.typography.titleMedium)
+            status.devices.forEach { device ->
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(device.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(enabled = !busy, onClick = { revoking = device }) {
+                                Text("Revoke", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        Text(device.stateLabel(status.enabled), color = MaterialTheme.colorScheme.primary)
+                        Text(device.lastUpdate(), style = MaterialTheme.typography.bodySmall)
+                        if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+        }
+        if (status.enabled && status.code == null && !status.joining) {
+            HorizontalDivider()
+            OutlinedTextField(name, { name = it.take(32) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Device name") })
+            if (name != status.name) TextButton(enabled = !busy, onClick = { perform { nearby.rename(name) } }) { Text("Save name") }
+            Text("Only the device that started a timer normally gives its completion alert.", style = MaterialTheme.typography.bodySmall)
+        }
     }
     revoking?.let { device ->
         AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.name + "?") },

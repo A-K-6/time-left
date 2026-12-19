@@ -5,92 +5,199 @@ import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
 import java.awt.Dimension
 import java.awt.image.BufferedImage
-import java.text.DateFormat
-import java.util.Date
+import java.io.File
+import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import javax.swing.*
 
-internal fun showDevices(parent: JFrame, nearby: Nearby) {
-    val dialog = JDialog(parent, "Nearby devices", true)
-    val body = panel("insets 16, wrap, gapy 10", "[grow,fill]")
-    val scroll = JScrollPane(body).apply {
-        preferredSize = Dimension(540, 540)
-        verticalScrollBar.unitIncrement = 18
+internal fun showDevices(parent: JFrame, nearby: Nearby) = DeviceWindow(parent, nearby).open()
+
+// Read metadata before allocating pixels. A camera photo can be much larger than the code.
+internal fun invitationFromImage(file: File): String {
+    require(file.isFile && file.length() in 1..16L * 1024 * 1024)
+    val image = requireNotNull(ImageIO.createImageInputStream(file)).use { input ->
+        val reader = ImageIO.getImageReaders(input).next()
+        try {
+            reader.input = input
+            val edge = maxOf(reader.getWidth(0), reader.getHeight(0))
+            require(edge in 1..16384)
+            val sample = (edge + 1599) / 1600
+            reader.read(0, reader.defaultReadParam.apply { setSourceSubsampling(sample, sample, 0, 0) })
+        } finally { reader.dispose() }
     }
-    dialog.contentPane = scroll
-    fun action(title: String, work: () -> Unit) = button(title) {
-        try { work() } catch (_: Exception) {
-            JOptionPane.showMessageDialog(dialog, "Could not complete that step. Check the pairing code, network and file permissions.")
+    val w = image.width
+    val h = image.height
+    return PairingQr.read(image.getRGB(0, 0, w, h, null, 0, w), w, h)
+}
+
+private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog(parent, "Nearby devices", true) {
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Time Left device controls").apply { isDaemon = true } }
+    private val body = panel("insets 12 22 20 22, wrap, gapy 10", "[grow,fill]")
+    private val progress = label("Checking devices…", 13, muted)
+    private var previous: NearbyStatus? = null
+    private var busy = false
+    private var refreshing = false
+    private var legacy = false
+    private var lastCode: String? = null
+    private var lastImage: BufferedImage? = null
+
+    fun open() {
+        defaultCloseOperation = DISPOSE_ON_CLOSE
+        val done = button("Done") { dispose() }.quiet()
+        contentPane = panel("insets 0, fill, wrap, gapy 0", "[grow,fill]", "[][grow,fill][]").apply {
+            isOpaque = true
+            background = white
+            add(label("Nearby devices", 22, strong = true), "gap 22 0 20 0")
+            add(JScrollPane(body).apply {
+                preferredSize = Dimension(540, 462)
+                border = null
+                viewport.background = white
+                horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+                verticalScrollBar.unitIncrement = 18
+            })
+            add(progress, "split 2, growx, gap 22 0 8 12")
+            add(done, "gap 0 22 8 12")
+        }
+        rootPane.registerKeyboardAction({ dispose() }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
+        pack()
+        minimumSize = Dimension(460, 360)
+        setLocationRelativeTo(parent)
+        val timer = Timer(600) { if (previous?.enabled == true && !busy && !refreshing) submit() }
+        submit()
+        timer.start()
+        try { isVisible = true } finally {
+            timer.stop()
+            worker.execute { nearby.cancel() }
+            worker.shutdown()
+            dispose()
         }
     }
-    var previous: NearbyStatus? = null
-    fun refresh() {
-        val status = nearby.status()
-        val key = status.copy(devices = status.devices.map { it.copy(lastSync = it.lastSync / 60000) })
-        if (previous == key) return
-        previous = key
-        body.removeAll()
-        body.add(label("Local sync", 20, strong = true))
-        body.add(label("Share one timer, durations and recent focus progress.", 14))
-        body.add(label("Names of events, focus labels and app usage stay private.", 13, muted))
-        body.add(action(if (status.enabled) "Turn off local sync" else "Turn on local sync") {
-            nearby.enable(!status.enabled)
-        }, "wmin 190, align left")
-        body.add(label(status.message, 13, muted))
-        if (status.enabled && status.id == null) body.add(action("Retry") { nearby.start() })
-        if (status.id != null) {
-            body.add(action(status.name + " · Rename") {
-                JOptionPane.showInputDialog(dialog, "Device name (1–32 characters)", status.name)?.let(nearby::rename)
-            })
-            body.add(label("Your device ID · " + status.id!!.take(10), 13, muted))
-            val code = status.code
-            val pending = status.request
-            if (pending != null) {
-                body.add(label("Pair with " + pending.name + "?", strong = true))
-                body.add(label("Check the ID on that device · " + pending.id.take(10)))
-                body.add(action("Approve") { nearby.approve(pending.id) }, "split 2")
-                body.add(action("Decline") { nearby.cancel() })
-            } else if (code != null) {
-                val image = BufferedImage(240, 240, BufferedImage.TYPE_INT_RGB)
-                image.setRGB(0, 0, 240, 240, PairingQr.pixels(code, 240), 0, 240)
-                body.add(JLabel(ImageIcon(image)))
-                body.add(label("Scan on your other device within two minutes, or copy this code."))
-                body.add(JTextField(code, 28).apply { isEditable = false })
-                body.add(action("Cancel pairing") { nearby.cancel() })
-            } else {
-                body.add(action("Show QR") { nearby.invite() }, "split 3")
-                body.add(action("Read QR image") {
-                    val chooser = JFileChooser()
-                    if (chooser.showOpenDialog(dialog) == JFileChooser.APPROVE_OPTION) {
-                        val image = ImageIO.read(chooser.selectedFile) ?: error("No image")
-                        val w = image.width
-                        val h = image.height
-                        nearby.join(PairingQr.read(image.getRGB(0,0,w,h,null,0,w), w, h))
+
+    private fun submit(work: (() -> Unit)? = null) {
+        if (busy) return
+        if (work != null) {
+            busy = true
+            progress.foreground = muted
+            progress.text = "Working…"
+        }
+        refreshing = true
+        val useLegacy = legacy
+        worker.execute {
+            val result = runCatching { work?.invoke() }
+            val status = nearby.status()
+            val code = status.code?.takeIf { status.request == null }?.let { if (useLegacy) it.substringBefore('@') else it }
+            if (lastCode != code) {
+                lastCode = code
+                lastImage = code?.let { value ->
+                    runCatching {
+                        BufferedImage(220, 220, BufferedImage.TYPE_INT_RGB).apply {
+                            setRGB(0, 0, 220, 220, PairingQr.pixels(value, 220), 0, 220)
+                        }
+                    }.getOrNull()
+                }
+            }
+            val image = lastImage
+            SwingUtilities.invokeLater {
+                if (!isDisplayable) return@invokeLater
+                refreshing = false
+                if (work != null || previous == null) {
+                    busy = false
+                    progress.foreground = if (result.isSuccess) muted else warning
+                    progress.text = when (result.exceptionOrNull()) {
+                        null -> "Local network only"
+                        is java.io.IOException -> "Check storage and network access. Try again."
+                        else -> "Check the code, device name or image and try again."
                     }
-                })
-                body.add(action("Enter code") {
-                    JOptionPane.showInputDialog(dialog, "Paste the code from your other device")?.let(nearby::join)
-                })
-                if (status.joining) body.add(action("Cancel request") { nearby.cancel() })
+                }
+                // Do not steal focus or a code selection on every heartbeat.
+                val key = status.copy(devices = status.devices.map { it.copy(lastSync = it.lastSync / 60000) })
+                if (key != previous || work != null) {
+                    previous = key
+                    render(status, code, image)
+                }
             }
         }
-        for (peer in status.devices) {
+    }
+
+    private fun render(status: NearbyStatus, code: String?, image: BufferedImage?) {
+        fun note(text: String) = body.add(label(text, 13, muted).apply { toolTipText = text }, "wmin 0")
+        fun action(title: String, work: () -> Unit) = button(title) { submit(work) }
+        body.removeAll()
+        body.add(label("This computer · " + status.name, 16, strong = true), "split 2, growx, wmin 0")
+        body.add(button("Rename") {
+            JOptionPane.showInputDialog(this, "Device name (1–32 characters)", status.name)?.let { next ->
+                submit { nearby.rename(next) }
+            }
+        }.quiet())
+        if (!status.enabled) {
+            body.add(label("One timer across your devices", 18, strong = true), "gaptop 10")
+            note("Share timers, presets, goals and recent focus progress.")
+            note("Event titles, focus names and application usage stay private.")
+            note("Only devices you approve can connect. No account is needed.")
+            body.add(action("Turn on local sync") { nearby.enable(true) }.primary(), "align left, h 46!, gaptop 8")
+        } else {
+            body.add(action("Turn off local sync") { nearby.enable(false) }, "align left")
+        }
+        if (status.message != "Off") note(status.message)
+        if (status.enabled && status.id == null) body.add(action("Retry") { nearby.start() })
+        val request = status.request
+        when {
+            request != null -> {
+                body.add(label("Pair with " + request.name + "?", 16, strong = true))
+                note("Compare with the ID on that device · " + request.id.take(10))
+                body.add(action("Approve") { nearby.approve(request.id) }.primary(), "split 2, h 40!")
+                body.add(action("Decline", nearby::cancel))
+            }
+            code != null -> {
+                if (image != null) body.add(JLabel(ImageIcon(image)), "align center")
+                note("Scan within two minutes or copy the code. Keep it private.")
+                body.add(JTextField(code, 28).apply { isEditable = false; accessibleContext.accessibleName = "Pairing code" })
+                body.add(action("Cancel pairing", nearby::cancel), "split 2")
+                if ('@' in status.code.orEmpty()) body.add(button(if (legacy) "Use direct pairing" else "Code for older versions") {
+                    legacy = !legacy
+                    submit {}
+                }.quiet())
+            }
+            status.joining -> {
+                body.add(label("Your device ID · " + status.id.orEmpty().take(10), 16, strong = true))
+                body.add(action("Cancel request", nearby::cancel))
+            }
+            status.id != null -> {
+                body.add(JSeparator())
+                body.add(label("Pair another device", 16, strong = true))
+                note("Use the same private network. Only use codes from your own devices.")
+                body.add(button("Show QR") { legacy = false; submit(nearby::invite) }, "split 3")
+                body.add(button("Read QR image") {
+                    val chooser = JFileChooser()
+                    if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+                        val file = chooser.selectedFile
+                        submit { nearby.join(invitationFromImage(file)) }
+                    }
+                })
+                body.add(button("Enter code") {
+                    JOptionPane.showInputDialog(this, "Paste the code from your other device")?.let { value ->
+                        submit { nearby.join(value) }
+                    }
+                })
+                note("The device that starts a timer normally gives the completion alert.")
+            }
+        }
+        if (status.devices.isNotEmpty()) {
             body.add(JSeparator())
-            body.add(label(peer.name + " · " + if (peer.online) "Connected" else "Offline", strong = true))
-            val last = if (peer.lastSync == 0L) "Never" else DateFormat.getDateTimeInstance().format(Date(peer.lastSync))
-            body.add(label("Last sync · $last", 13, muted), "split 2")
-            body.add(action("Revoke") {
-                if (JOptionPane.showConfirmDialog(dialog, "Stop syncing directly with " + peer.name + "?",
-                        "Revoke device", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) nearby.revoke(peer.id)
-            })
+            body.add(label("Trusted devices", 16, strong = true))
+        }
+        for (peer in status.devices) {
+            body.add(label(peer.name, 15, strong = true), "split 2, growx, wmin 0")
+            body.add(button("Revoke") {
+                if (JOptionPane.showConfirmDialog(this, arrayOf(label("Stop syncing directly with " + peer.name + "?"),
+                        label("Existing copies remain on each device.")), "Revoke device", JOptionPane.YES_NO_OPTION)
+                    == JOptionPane.YES_OPTION) submit { nearby.revoke(peer.id) }
+            }.quiet().apply { foreground = warning })
+            body.add(label(peer.stateLabel(status.enabled), 14, if (peer.current) green else ink, true))
+            note(peer.lastUpdate())
+            if (!peer.online) peer.detail?.let { note(it) }
         }
         body.revalidate()
         body.repaint()
     }
-    refresh()
-    dialog.pack()
-    dialog.setLocationRelativeTo(parent)
-    val timer = Timer(500) { refresh() }
-    timer.start()
-    try { dialog.isVisible = true } finally { timer.stop(); dialog.dispose() }
 }
