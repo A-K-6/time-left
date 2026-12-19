@@ -4,7 +4,9 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Mac calendar preview · 0.4.2
+## Mac calendar preview · 0.4.3
+
+Quit Time Left before installing 0.4.3 over 0.4.2. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
 **Time Left** is the main Mac app. The preview installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
@@ -41,7 +43,7 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ### Google Calendar on Mac
 
-In the 0.4.2 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.
+In the 0.4.3 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.
 
 1. Choose **Open Apple Calendar**. In the Calendar menu, choose **Add Account → Google**. Sign in and enable Calendars. Confirm that your Google events appear in Apple Calendar. [Google’s setup guide](https://support.google.com/calendar/answer/99358?co=GENIE.Platform%3DDesktop&hl=en)
 2. Return to Time Left and choose **Use Apple Calendar**. Allow full calendar access when prompted. If access was denied, check **System Settings → Privacy & Security → Calendars**, then refresh in Time Left.
@@ -64,12 +66,13 @@ Use the sidebar to select sources for the timeline and free-time suggestions. De
 Choose **Open calendar** next to the timer. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
 
 - Click an empty time slot for a 30-minute event or drag to choose a duration. Choose a calendar, enter a title, check the times and press **Save**.
-- Click an event to select it. Double-click or press **Enter** to edit it. Drag to move it, drag the bottom edge to resize it, or hold Option / Alt while dragging to make a copy. Saving a Google event changes it in Google Calendar. Changes to meetings you organize can notify guests. Edits to repeating events apply to the selected occurrence.
+- Click an event to select it. Double-click or press **Enter** to edit it. Drag a timed event to move it or drag either edge to resize it. **Shift-click** local events to move them together.
+- Press **Option** on Mac or **Alt** on Linux before or during a drag to make a copy. Check the preview for the time and calendar. **Esc** cancels the drag. Local drops save immediately unless there is a conflict. External drops ask for confirmation, then refresh automatically.
 - Check or uncheck calendars to control both the grid and timer suggestions. Use **Event list** for crowded days. **Time this event** starts a countdown for a meeting already underway.
 - Press **?** or **⌘ K** on Mac (**Ctrl K** on Linux) to search commands. Use **↑ / ↓** to pick a command and **Enter** to run it.
 - **C** or **N** creates an event. **D / W** switches day and week, **T** goes to today, **← / →** changes views, **J / K** steps by week, and **L** opens the event list.
 - **[ / ]** selects the previous or next event. **E** or **Enter** opens it. **⌘ D** duplicates the title and time without copying guests. **Delete** asks before removing a writable event. **Esc** clears selection, then returns to the timer.
-- **⌘ ↑ / ↓** proposes moving an editable timed event by 15 minutes. Add **Shift** to adjust its end instead. Review the change and press **⌘ Enter** or **⌘ S** to save. **Esc** cancels the draft. Use **Ctrl** in place of **⌘** on Linux.
+- **⌘ ↑ / ↓** moves a timed event by 15 minutes. Add **Shift** to adjust its end instead. **⌘ ← / →** moves it by one day. **⌘ Shift D** copies it to the next day. **⌘ Z** undoes a local change. Use **Ctrl** in place of **⌘** on Linux.
 
 **On this device** saves events locally. **Open .ics** links one read-only file up to 16 MiB and 20,000 occurrences per scan. Use **Manage .ics** to replace or remove the link. The original file stays in place. The app reloads sources at launch and on **Refresh**. It also checks for changes when you return and periodically while visible.
 

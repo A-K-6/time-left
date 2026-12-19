@@ -531,7 +531,7 @@ class CalendarWindowTest {
         val path = folder.root.toPath()
         val updates = Updates(path) {}
         assertFalse(updates.checks.enabled)
-        assertEquals("0.4.2", updates.version)
+        assertEquals("0.4.3", updates.version)
         updates.setEnabled(true)
         assertTrue(Updates(path) {}.checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.5.0"}""")
