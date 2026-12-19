@@ -443,7 +443,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             confirmButton = { TextButton(onClick = { perform { timers.clear(id) }; confirmStop = null }) { Text("Stop timer") } },
             dismissButton = { TextButton(onClick = { confirmStop = null }) { Text("Keep going") } })
     }
-    if (fullScreen) CountdownFullScreen(active, boot, foreground, busy, revision,
+    if (fullScreen) CountdownFullScreen(active, boot, foreground, busy, revision, lifecycle,
         onClose = { fullScreenId = null }, onPauseResume = { perform { timers.pauseOrResume(active.id) } },
         onExtend = { perform { timers.extend(active.id, 1) } }, onStop = { perform { timers.clear(active.id) } },
         onExpired = { perform { timers.refresh() } })
@@ -452,12 +452,14 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }) }
 }
 
+// Use the deadline's second boundaries on both surfaces. A platform Chronometer
+// can tick on its own phase and trail the dial by a displayed second.
 @Composable
-private fun ActiveTimerDial(timer: Countdown, boot: Int, lifecycle: androidx.lifecycle.Lifecycle, visible: Boolean,
-    diameter: Dp, date: LocalDate, onExpired: () -> Unit) {
-    val left = remember(timer) { mutableLongStateOf(timer.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot).coerceAtLeast(0)) }
+internal fun rememberRemaining(timer: Countdown, boot: Int, lifecycle: androidx.lifecycle.Lifecycle,
+    visible: Boolean, onExpired: () -> Unit): LongState {
+    val left = remember(timer, boot) { mutableLongStateOf(timer.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot).coerceAtLeast(0)) }
     val expired by rememberUpdatedState(onExpired)
-    LaunchedEffect(timer, visible) {
+    LaunchedEffect(timer, boot, visible, lifecycle) {
         if (!visible || timer.isPaused) return@LaunchedEffect
         lifecycle.withVisibleUi {
             while (true) {
@@ -467,6 +469,13 @@ private fun ActiveTimerDial(timer: Countdown, boot: Int, lifecycle: androidx.lif
             }
         }
     }
+    return left
+}
+
+@Composable
+private fun ActiveTimerDial(timer: Countdown, boot: Int, lifecycle: androidx.lifecycle.Lifecycle, visible: Boolean,
+    diameter: Dp, date: LocalDate, onExpired: () -> Unit) {
+    val left = rememberRemaining(timer, boot, lifecycle, visible, onExpired)
     FocusDial({ left.longValue }, timer.durationMillis, if (timer.isPaused) "PAUSED" else "TIME REMAINING",
         if (timer.isPaused) "Your time is saved" else "Until ${dayTime(timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot), date)}",
         timer.kind == TimerKind.BREAK || timer.kind == TimerKind.LONG_BREAK, diameter)
@@ -521,7 +530,7 @@ private fun FocusDial(left: () -> Long, total: Long, label: String, caption: Str
 }
 
 @Composable
-private fun CountdownDigits(left: () -> Long, ink: androidx.compose.ui.graphics.Color, width: Dp) {
+internal fun CountdownDigits(left: () -> Long, ink: androidx.compose.ui.graphics.Color, width: Dp) {
     val clock = formatCountdown(left())
     // Fit tabular digits without repeating a text auto-size search every second.
     val size = with(LocalDensity.current) { (width / (clock.length * .55f)).toSp() }

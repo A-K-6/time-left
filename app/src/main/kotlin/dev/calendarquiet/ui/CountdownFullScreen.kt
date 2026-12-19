@@ -1,10 +1,6 @@
 package dev.calendarquiet.ui
 
-import android.graphics.Typeface
 import android.os.SystemClock
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.Chronometer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +13,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -26,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.MINUTE
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -35,13 +29,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.HOUR
-import dev.calendarquiet.core.countdownChronometerBase
-import dev.calendarquiet.core.formatCountdown
 import java.time.LocalDate
 
 @Composable
 internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolean, busy: Boolean, environmentRevision: Int,
-    onClose: () -> Unit, onPauseResume: () -> Unit, onExtend: () -> Unit, onStop: () -> Unit, onExpired: () -> Unit) {
+    lifecycle: androidx.lifecycle.Lifecycle, onClose: () -> Unit, onPauseResume: () -> Unit, onExtend: () -> Unit, onStop: () -> Unit, onExpired: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         var keepAwake by rememberSaveable { mutableStateOf(false) }
@@ -69,7 +61,6 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
                 val wide = maxWidth >= 480.dp * scale
                 val columns = if (timer.durationMillis >= HOUR) 4.8f else 3.1f
                 val clockHeight = minOf(maxWidth / columns, maxHeight * .3f).coerceIn(32.dp, 128.dp)
-                val clockSp = with(LocalDensity.current) { clockHeight.toSp().value }
                 val screenSwitch: @Composable () -> Unit = {
                     Row(Modifier.toggleable(keepAwake, role = Role.Switch, onValueChange = { keepAwake = it })
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
@@ -91,8 +82,10 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
                     }
                     Spacer(Modifier.weight(1f))
                     Text(timer.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    NativeCountdown(timer, boot, foreground, environmentRevision, clockSp,
-                        Modifier.fillMaxWidth().height(clockHeight * 1.35f), onExpired)
+                    val left = rememberRemaining(timer, boot, lifecycle, foreground, onExpired)
+                    Box(Modifier.fillMaxWidth().height(clockHeight * 1.35f), contentAlignment = Alignment.Center) {
+                        CountdownDigits({ left.longValue }, Color(0xFFF1F5ED), clockHeight * 2.75f)
+                    }
                     Text(if (timer.isPaused) "Remaining time saved" else "Ends $endLabel",
                         color = muted, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.weight(1f))
@@ -120,43 +113,4 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
             confirmButton = { TextButton(onClick = { confirmStop = false; onStop() }) { Text("End timer") } },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Keep going") } })
     }
-}
-
-private data class ClockBinding(val timer: Countdown, val boot: Int, val foreground: Boolean, val environmentRevision: Int)
-
-/** Android owns the one-second text ticks; no Compose loop, service or wake lock. */
-@Composable
-private fun NativeCountdown(timer: Countdown, boot: Int, foreground: Boolean, environmentRevision: Int, sizeSp: Float, modifier: Modifier,
-    onExpired: () -> Unit) {
-    val expired by rememberUpdatedState(onExpired)
-    AndroidView(factory = { context ->
-        Chronometer(context).apply {
-            gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(Color(0xFFF1F5ED).toArgb())
-            fontFeatureSettings = "tnum"
-            setSingleLine(true)
-        }
-    }, modifier = modifier, onRelease = { it.stop(); it.onChronometerTickListener = null }, update = { clock ->
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-        val binding = ClockBinding(timer, boot, foreground, environmentRevision)
-        if (clock.tag != binding) {
-            clock.tag = binding
-            clock.onChronometerTickListener = null
-            clock.stop()
-            val remaining = timer.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot).coerceAtLeast(0)
-            clock.isCountDown = true
-            clock.base = countdownChronometerBase(remaining, SystemClock.elapsedRealtime(), android.os.Build.VERSION.SDK_INT >= 36)
-            if (timer.isPaused || remaining == 0L) clock.text = formatCountdown(remaining)
-            var delivered = false
-            clock.setOnChronometerTickListener {
-                if (timer.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot) <= 0) {
-                    clock.stop()
-                    clock.text = formatCountdown(0)
-                    if (!delivered) { delivered = true; expired() }
-                }
-            }
-            if (foreground && !timer.isPaused && remaining > 0) clock.start()
-        }
-    })
 }
