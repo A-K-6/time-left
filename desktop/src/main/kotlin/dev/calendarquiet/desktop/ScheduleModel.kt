@@ -12,6 +12,7 @@ import javax.swing.Timer
 
 private data class LocalBook(
     val appointments: List<Appointment> = emptyList(),
+    val useDevice: Boolean = false,
     val choices: Map<String, Boolean> = emptyMap(),
 )
 
@@ -20,11 +21,13 @@ private data class SyncResult(
     val events: List<Appointment>,
     val file: List<Appointment>,
     val issue: String?,
+    val device: DeviceData = DeviceData(),
 )
 
 internal class ScheduleModel(
     directory: Path,
     initialFile: String?,
+    private val deviceReader: (List<DateRange>, List<String>) -> DeviceData = ::readDeviceCalendars,
     private val setFile: (String?) -> Boolean,
 ) {
     private val json = Gson()
@@ -49,12 +52,14 @@ internal class ScheduleModel(
     var working = false
         private set
     val loading get() = loader != null
+    val usingDevice get() = book.useDevice
     val connected get() = google != null
     val hasFile get() = file != null
     val issue get() = sync.issue
     val sources get() = buildList {
-        addAll(sync.sources)
         add(localSource)
+        addAll(sync.device.sources)
+        addAll(sync.sources)
         file?.let { add(CalendarSource(FILE, Path.of(it).fileName.toString(), 0x9062CE, false)) }
     }
     fun visible(source: CalendarSource) = book.choices[source.id] ?: source.selected
@@ -80,7 +85,7 @@ internal class ScheduleModel(
 
     private fun changed() {
         val visible = sources.filter(::visible).map { it.id }.toSet()
-        events = (sync.events + sync.file + book.appointments).filter { it.calendar in visible }
+        events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
         val now = System.currentTimeMillis()
         timerEvents = events.filter { it.end > now && it.start < now + 8 * 24 * HOUR }
             .mapIndexed { i, item -> item.forTimer(i) }
@@ -89,7 +94,7 @@ internal class ScheduleModel(
 
     fun visit(date: LocalDate) {
         current = date
-        if (connected || hasFile) {
+        if (connected || hasFile || usingDevice) {
             if (cached?.contains(DateRange(date.minusDays(6), date.plusDays(7))) != true || loading) debounce.restart()
             else debounce.stop()
         }
@@ -101,6 +106,7 @@ internal class ScheduleModel(
         loader?.cancel(true)
         val client = google
         val path = file
+        val device = usingDevice
         val choices = book.choices
         val range = DateRange(current.minusDays(20), current.plusDays(21))
         val today = LocalDate.now()
@@ -111,7 +117,7 @@ internal class ScheduleModel(
             else -> listOf(DateRange(minOf(range.first, today), maxOf(range.end, upcoming.end)))
         }
         val previous = sync
-        if (client == null && path == null) {
+        if (client == null && path == null && !device) {
             loader = null
             sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
             changed()
@@ -130,7 +136,16 @@ internal class ScheduleModel(
                     message = "Could not read the .ics file."
                     emptyList()
                 }
-                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message)
+                val local = if (!device) DeviceData() else try {
+                    val hidden = choices.filter { (id, show) -> id.startsWith(SYSTEM) && !show }
+                        .keys.map { it.removePrefix(SYSTEM) }
+                    deviceReader(ranges, hidden)
+                } catch (_: Exception) {
+                    message = if (mac) "Check Calendar access for Time Left in System Settings, then refresh."
+                        else "Check Evolution Data Server, python3-gi and gir1.2-ecal-2.0, then refresh."
+                    DeviceData()
+                }
+                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local)
                 return try {
                     val calendars = client.calendars()
                     val requests = calendars.filter { choices[it.id] ?: it.selected }.map { source ->
@@ -140,9 +155,9 @@ internal class ScheduleModel(
                     }
                     val data = readers.invokeAll(requests).flatMap { it.get() }
                         .distinctBy { it.calendar to it.id }
-                    SyncResult(calendars, data, imported, message)
+                    SyncResult(calendars, data, imported, message, local)
                 } catch (e: Exception) {
-                    previous.copy(file = imported, issue = ((e.cause ?: e) as? CalendarProblem)?.message
+                    previous.copy(file = imported, device = local, issue = message ?: ((e.cause ?: e) as? CalendarProblem)?.message
                         ?: "Google unavailable. Refresh to retry.")
                 }
             }
@@ -198,7 +213,7 @@ internal class ScheduleModel(
         private set
 
     fun disconnect(done: (String?) -> Unit) = write({
-        val local = book.copy(choices = book.choices.filterKeys { it == LOCAL || it == FILE })
+        val local = book.copy(choices = book.choices.filterKeys { it == LOCAL || it == FILE || it.startsWith(SYSTEM) })
         savePrivate(storage, json.toJson(local))
         Files.deleteIfExists(account)
         local
@@ -225,6 +240,15 @@ internal class ScheduleModel(
         }, done)
     }
 
+    fun useDevice(enabled: Boolean, done: (String?) -> Unit) {
+        val next = book.copy(useDevice = enabled, choices = if (enabled) book.choices
+            else book.choices.filterKeys { !it.startsWith(SYSTEM) })
+        write({ savePrivate(storage, json.toJson(next)) }, {
+            book = next
+            sync = sync.copy(device = DeviceData(), issue = null)
+        }, done)
+    }
+
     fun toggle(source: CalendarSource, done: (String?) -> Unit) {
         val next = book.copy(choices = book.choices + (source.id to !visible(source)))
         write({ savePrivate(storage, json.toJson(next)) }, { book = next }, done)
@@ -233,7 +257,7 @@ internal class ScheduleModel(
     fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {
         val item = requireNotNull(next ?: old)
         val source = sources.firstOrNull { it.id == item.calendar }
-        if (source == null || !source.writable || old?.editable == false ||
+        if (item.calendar.startsWith(SYSTEM) || source == null || !source.writable || old?.editable == false ||
             (old != null && (old.calendar != item.calendar || old.id != item.id))) return done("This event is read-only.")
         fun replace(items: List<Appointment>, value: Appointment?) =
             items.filterNot { it.id == item.id && it.calendar == item.calendar } + listOfNotNull(value)

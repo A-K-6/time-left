@@ -13,7 +13,7 @@ import javax.swing.*
 import javax.swing.plaf.FontUIResource
 import kotlin.concurrent.thread
 
-private val mac = System.getProperty("os.name").startsWith("Mac")
+internal val mac = System.getProperty("os.name").startsWith("Mac")
 
 private fun stateDirectory(): Path {
     val home = Path.of(System.getProperty("user.home"))

@@ -41,8 +41,16 @@ class TimerCoordinator(private val context: Context) {
         startDurationLocked(kind, minutes, rememberDuration, title)
     }
 
-    private fun startDurationLocked(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true, title: String? = null) {
-        check(mutableState.value.active == null) { "A timer is already running." }
+    suspend fun switchDuration(id: String, kind: TimerKind, minutes: Int) = mutex.withLock {
+        refreshLocked()
+        val active = mutableState.value.active ?: return@withLock
+        if (active.id != id || !active.canPause || active.kind == kind) return@withLock
+        startDurationLocked(kind, minutes, rememberDuration = false, replacing = id)
+    }
+
+    private fun startDurationLocked(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true,
+                                    title: String? = null, replacing: String? = null) {
+        check(mutableState.value.active?.id == replacing) { "A timer is already running." }
         val timer = Countdown.duration(kind, minutes, System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount(), title)
         val previous = mutableState.value
         save(previous.copy(active = timer, completed = null,

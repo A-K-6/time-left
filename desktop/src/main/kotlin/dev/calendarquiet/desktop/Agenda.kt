@@ -15,6 +15,7 @@ internal class Agenda(
     private val model: ScheduleModel,
     private val state: () -> DesktopState,
     private val showCalendar: () -> Unit,
+    private val useDevice: () -> Unit,
     private val until: (TimerKind, String, Long) -> Unit,
     private val shortFocus: (Long) -> Unit,
 ) {
@@ -61,13 +62,19 @@ internal class Agenda(
         gap = minutes
         list.removeAll()
         fun note(text: String) = list.add(label(text, 13, muted), "wmin 0")
-        model.issue?.let { note(it) }
+        model.issue?.let { problem ->
+            list.add(button("Calendar unavailable · Details") {
+                JOptionPane.showMessageDialog(view, problem, "Calendar", JOptionPane.WARNING_MESSAGE)
+            }, "wmin 0")
+        }
         if (suggestions.next == null && suggestions.current.isEmpty()) {
             if (model.loading) note("Updating calendars…")
-            else if (model.issue == null) {
-                note("No busy events in the next 7 days.")
-                if (!model.connected) note("Open calendar to connect Google.")
-            }
+            else if (!model.usingDevice && !model.hasFile && !model.connected) {
+                note("See your next event and free time.")
+                list.add(button("Use device calendars") { useDevice() }.apply {
+                    isEnabled = !this@Agenda.model.working
+                })
+            } else if (model.issue == null) note("No busy events in the next 7 days.")
         } else {
             fun eventAction(text: String, action: () -> Unit) {
                 list.add(button(text) { action() }.apply { isEnabled = canStart }, "wmin 0")

@@ -130,6 +130,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
                 }
             }
         }
+        item { DeviceUsage(context, selected, revision) }
         item {
             OutlinedCard(onClick = { goalDialog = true }) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

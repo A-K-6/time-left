@@ -145,6 +145,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         TimerSuggestions.from(events.filter { it.end > now && it.start < now + 7 * 24 * HOUR }, now, selected)
     }
     val active = state.active
+    var switchTo by remember(active?.id) { mutableStateOf<TimerKind?>(null) }
     val canStart = active == null && !busy
 
     LaunchedEffect(state.completed?.id) {
@@ -159,10 +160,10 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (active != null) "IN THE MOMENT" else if (state.completed != null) "A MOMENT WELL SPENT" else "MAKE ROOM",
+                    Text(if (active != null) "CURRENT SESSION" else if (state.completed != null) "SESSION COMPLETE" else "TIMER",
                         style = MaterialTheme.typography.labelSmall, letterSpacing = 1.8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
-                    Text(active?.title ?: if (state.completed?.kind == TimerKind.FOCUS) "Well done." else "Make time.",
+                    Text(active?.title ?: if (state.completed?.kind == TimerKind.FOCUS) "Focus complete" else "Choose a session",
                         style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { showSoundSettings = true }) {
@@ -179,7 +180,10 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                 Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Short break", TimerKind.LONG_BREAK to "Long break").forEach { (kind, label) ->
                         val selectedPhase = selectedKind == kind
-                        TextButton(onClick = { chosenKind = kind }, enabled = active == null && !busy,
+                        TextButton(onClick = {
+                            if (active == null) chosenKind = kind
+                            else if (!selectedPhase) switchTo = kind
+                        }, enabled = !busy,
                             modifier = Modifier.weight(1f).semantics { this.selected = selectedPhase }, shape = RoundedCornerShape(11.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             colors = ButtonDefaults.textButtonColors(containerColor = if (selectedPhase) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
                                 contentColor = if (selectedPhase) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -259,7 +263,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         if (active == null) item {
-            Text("A DIFFERENT PACE", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("QUICK FOCUS", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(15, 25, 50).forEach { minutes ->
@@ -364,6 +368,33 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     if (showPomodoroSettings) PomodoroSettingsDialog(state, onDismiss = { showPomodoroSettings = false }) { focus, short, long, every ->
         perform { timers.saveSettings(focus, short, long, every) }
         showPomodoroSettings = false
+    }
+    switchTo?.let { kind ->
+        if (active != null) {
+            val label = when (kind) {
+                TimerKind.BREAK -> "short break"
+                TimerKind.LONG_BREAK -> "long break"
+                else -> "focus"
+            }
+            var length by remember(kind) { mutableStateOf(state.minutesFor(kind).toString()) }
+            val minutes = length.toIntOrNull()
+            AlertDialog(onDismissRequest = { switchTo = null }, title = { Text("Switch to $label?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Switching ends this session without counting it. Your usual duration stays the same.")
+                        OutlinedTextField(length, { length = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Minutes (1–180)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy && minutes != null && minutes in 1..180, onClick = {
+                        if (minutes != null) perform { timers.switchDuration(active.id, kind, minutes) }
+                        switchTo = null
+                    }) { Text("Switch and start") }
+                },
+                dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } })
+        }
     }
     confirmStop?.let { id ->
         AlertDialog(onDismissRequest = { confirmStop = null }, title = { Text("Stop this timer?") },

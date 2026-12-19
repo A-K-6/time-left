@@ -88,6 +88,7 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
     private val digits = label("", 68, ink, true)
     private val detail = label("", 14, muted)
     private var fraction = 1.0
+    private var accent = green
 
     init {
         isOpaque = false
@@ -97,7 +98,13 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
         detail.horizontalAlignment = SwingConstants.CENTER
     }
 
-    fun display(heading: String, time: String, hint: String, progress: Double) {
+    fun display(heading: String, time: String, hint: String, progress: Double, onBreak: Boolean) {
+        val color = if (onBreak) Color(0xA45424) else green
+        if (accent != color) {
+            accent = color
+            caption.foreground = accent
+            repaint()
+        }
         caption.text = heading
         digits.text = time
         val size = when {
@@ -126,14 +133,14 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
         g.color = white
         val circle = Ellipse2D.Double(-r, -r, diameter, diameter)
         g.fill(circle)
-        g.stroke = BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.stroke = BasicStroke(9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
         g.color = line
         g.draw(circle)
-        g.color = green
+        g.color = accent
         g.draw(Arc2D.Double(-r, -r, diameter, diameter, 90.0, -360 * fraction, Arc2D.OPEN))
         val angle = 2 * PI * fraction
-        g.color = Color(0xB9F0AE)
-        g.fill(Ellipse2D.Double(r * sin(angle) - 4, -r * cos(angle) - 4, 8.0, 8.0))
+        g.color = white
+        g.fill(Ellipse2D.Double(r * sin(angle) - 2.5, -r * cos(angle) - 2.5, 5.0, 5.0))
         g.stroke = BasicStroke(1.6f)
         for (i in 0 until 60) {
             val major = i % 5 == 0

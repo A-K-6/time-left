@@ -93,6 +93,36 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun deviceCalendarsRequireOptInAndDoNotPersistEventDetails() {
+        val path = folder.root.toPath()
+        val now = System.currentTimeMillis()
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val event = Appointment(source.id, "Private meeting", now, now + 600000, editable = false)
+        val model = edt {
+            ScheduleModel(path, null, { _, hidden ->
+                DeviceData(listOf(source), if ("work" in hidden) emptyList() else listOf(event))
+            }) { true }.apply { start() }
+        }
+        try {
+            edt {
+                assertFalse(model.usingDevice)
+                assertTrue(model.events.isEmpty())
+                model.useDevice(true) {}
+            }
+            await { !model.working && !model.loading && model.events.size == 1 }
+            edt {
+                assertEquals(event.title, model.timerEvents.single().title)
+                model.edit(event, null) { assertEquals("This event is read-only.", it) }
+                model.toggle(source) {}
+            }
+            await { !model.working && !model.loading && model.events.isEmpty() }
+            edt { model.useDevice(false) {} }
+            await { !model.working && !model.usingDevice }
+            edt { assertEquals(listOf(LOCAL), model.sources.map { it.id }) }
+            assertFalse(Files.readString(path.resolve("calendar.json")).contains(event.title))
+        } finally { edt { model.close() } }
+    }
+
     @Test fun brokenFileCannotReplaceActiveSource() {
         val file = folder.newFile("wrong.ics").toPath()
         Files.writeString(file, "bad file")

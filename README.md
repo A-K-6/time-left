@@ -14,6 +14,12 @@ In the desktop preview, choose **Open calendar** to plan your day or week. Click
 
 Developed by [Aeen Karimian](https://github.com/A-K-6). The project is available under the [MIT License](LICENSE).
 
+## In development
+
+The downloads above are the published builds. The [desktop 0.3.0 source](desktop/README.md) makes **Time Left** the main Mac app, adds device calendars and brings focus and screen-time history together. Android 0.7.0 reads the existing system calendar and can show recent screen and app activity in **Progress → Device usage → View**. Select a day in the focus chart to change the report. Usage Access is optional and can be revoked in Android Settings. Android keeps recent events for a limited time, so reports may be partial. No background usage tracker runs.
+
+On all three platforms, switch directly between Focus and Break, including when paused. Confirm the new duration to replace the current countdown. Cancel to leave it alone. Interrupted sessions do not earn a completion.
+
 ## Android timers
 
 The following sections cover the Android app, built with Kotlin and Compose Material 3. It keeps the original `dev.calendarquiet` package for compatible upgrades. The earlier Calendar Quiet tools remain available. See the [Android privacy policy](app/src/main/res/raw/privacy_policy.txt) for how the app uses calendar and notification access.

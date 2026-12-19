@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published desktop or macOS tag
+        description: Published desktop or macOS tag, or source to build this ref
         required: true
       sha256:
-        description: Expected SHA-256 of time-left-macos.zip
+        description: Expected ZIP SHA-256, or full commit SHA for a source build
         required: true
 
 permissions:
@@ -16,26 +16,33 @@ permissions:
 jobs:
   package:
     runs-on: macos-15
-    timeout-minutes: 6
+    timeout-minutes: 15
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build a single installer from the published ZIP
+      - name: Build and verify a single Mac installer
         id: build
         env:
           TAG: ${{ inputs.tag }}
           SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^(desktop|macos)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
-          mkdir -p artifacts/desktop
-          zip=artifacts/desktop/time-left-macos.zip
-          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/time-left-macos.zip" -o "$zip"
-          printf '%s  %s\n' "$SHA256" "$zip" | shasum -a 256 -c -
+          if [[ "$TAG" == source ]]; then
+            [[ "$SHA256" == "$GITHUB_SHA" ]]
+            export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+            test -x "$JAVA_HOME/bin/java"
+            desktop/package.sh macos
+          else
+            [[ "$TAG" =~ ^(desktop|macos)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+            mkdir -p artifacts/desktop
+            zip=artifacts/desktop/time-left-macos.zip
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/time-left-macos.zip" -o "$zip"
+            printf '%s  %s\n' "$SHA256" "$zip" | shasum -a 256 -c -
+          fi
           desktop/packaging/macos-installer.sh
           echo "digest=$(shasum -a 256 artifacts/desktop/time-left-macos.pkg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -64,10 +71,17 @@ jobs:
           set -euo pipefail
           uname -m
           printf '%s  time-left-macos.pkg\n' "$SHA256" | shasum -a 256 -c -
-          app="/Applications/Time Left Desktop.app"
+          app="/Applications/Time Left.app"
           test ! -e "$app"
+          test ! -e "/Applications/Time Left Desktop.app"
           sudo -n installer -pkg time-left-macos.pkg -target /
           pkgutil --pkg-info dev.calendarquiet.desktop.pkg
+          if [[ -d "$app" ]]; then
+            test -x "$app/Contents/MacOS/Calendars"
+            codesign --verify "$app/Contents/MacOS/Calendars"
+          else
+            app="/Applications/Time Left Desktop.app"
+          fi
           test -x "$app/Contents/MacOS/TimeLeft"
           open -n "$app"
           swift - <<'SWIFT'

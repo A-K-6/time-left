@@ -2,7 +2,11 @@
 
 Packaged desktop builds include a Java runtime. You can run them without an Android SDK or a phone connection.
 
-## Open the app
+## Current source build · 0.3.0
+
+**Time Left** is the main Mac app. The 0.3.0 build installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
+
+## Published downloads · 0.2.0
 
 ### Mac
 
@@ -18,7 +22,10 @@ For manual installation, [download the ZIP](https://github.com/A-K-6/time-left/r
 
 On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left_0.2.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
-## Use the timer
+## Use the timer in 0.3.0
+
+Choose a preset or **Custom** for one session. To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Switching does not mark the interrupted timer complete.
+
 
 Choose **Focus** or **Break**, then press **Start**. Quick durations apply once. **Settings** saves your usual lengths (1–180 minutes) and sound preference. **Pause**, **Resume** and **+1 min** apply to duration timers. Resetting or dismissing a timer earns no completion. Finishing a focus adds one session to its local finish day. The next session waits for you to start it.
 
@@ -26,7 +33,16 @@ Choose **Focus** or **Break**, then press **Start**. Quick durations apply once.
 
 All timers use a saved wall-clock deadline, including during sleep. Changing the system clock can affect the remaining duration. A paused timer keeps its remaining time instead. Quitting stops alerts. Reopening reconciles expired timers once without starting another session. Completion alerts at least a minute late are suppressed. Alerts use the system beep if enabled, and request a desktop notification via `notify-send` on Linux or `osascript` on macOS. Notification settings, available utilities, sound settings and the desktop environment affect delivery.
 
+## History
+
+**History** shows saved focus completions by day for the last 30 days. **Read screen time** on GNOME reads existing active-session intervals from the local GNOME Shell history. It cannot attribute that time to individual apps. On Mac, **Read app usage** reads existing local app-duration records when the OS permits. The underlying macOS database is undocumented and may be unavailable or incomplete. These estimates can differ from Screen Time. Check System Settings → Screen Time for Apple’s own report. Time Left does not request Full Disk Access, monitor foreground apps or save copies of OS usage data.
+
 ## Use the calendar
+
+**Use device calendars** reads events from Apple Calendar on macOS or Evolution Data Server on Linux. On Mac, grant calendar access when prompted. On Debian or Ubuntu, the portable build needs `evolution-data-server`, `python3-gi` and `gir1.2-ecal-2.0` for this option. The Debian package includes them as dependencies. On other desktops you can still link an exported calendar with **Other calendars → Open .ics**.
+
+Use the sidebar to select sources for the timeline and free-time suggestions. Device events are read-only and loaded into memory. Starting an event timer saves its title with the timer. **Disconnect device** forgets the selection. New events default to **On this device** when selected. The calendar provider manages account sync. If the same account is also connected directly through Google, deselect one copy to avoid duplicate events.
+
 
 Choose **Open calendar** next to the timer. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
 
@@ -43,13 +59,13 @@ Timer suggestions look seven days ahead and skip all-day, cancelled, free and de
 
 This optional setup uses your own Google Cloud project. Use the same project throughout. Time Left connects directly to Google and supports one Google account with multiple calendars per computer.
 
-1. Choose **Open calendar → Connect Google**. In [Google Cloud](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), select or create a project and enable the Google Calendar API.
+1. Choose **Open calendar → Other calendars → Connect Google**. In [Google Cloud](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), select or create a project and enable the Google Calendar API.
 2. [Configure Google Auth](https://developers.google.com/workspace/guides/configure-oauth-consent). Enter the app name and contact details. If using an external app in Testing, add the Google account you will sign in with under [Audience → Test users](https://console.cloud.google.com/auth/audience). Under Data Access, select the Calendar scopes `calendar.calendarlist.readonly` and `calendar.events`.
 3. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Desktop app**. Download its JSON file and keep it private.
 4. In Time Left, click **Choose JSON…**, select that file and approve the two calendar permissions in your browser. The browser redirects to a temporary address on your own computer. Return to the app and check the calendars you want.
 5. For a first check, create a private event without guests on a writable Google calendar and verify it appears in Google Calendar. Click **Refresh** to pick up changes made elsewhere.
 
-Use **Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
+Use **Other calendars → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
 
 ## Local data and privacy
 
@@ -74,7 +90,7 @@ desktop/package.sh linux
 desktop/package.sh macos
 ```
 
-The scripts put packages under `artifacts/desktop/`. The Linux build uses the host JDK's `jpackage` and creates a portable archive for the host CPU. It also produces a Debian package when `dpkg-deb` and `fakeroot` are available. The macOS build uses Bash, curl, shasum, tar and zip on Linux or macOS. It verifies pinned Eclipse Temurin 17 runtime downloads for both Mac architectures. It does not sign or publish the app.
+The scripts put packages under `artifacts/desktop/`. The Linux build uses the host JDK's `jpackage` and creates a portable archive for the host CPU. It also produces a Debian package when `dpkg-deb` and `fakeroot` are available. Build the Mac ZIP on macOS with the Xcode command line tools and the macOS 14 SDK or later. The build compiles a universal Swift EventKit helper, which is available in packaged builds. It verifies pinned Eclipse Temurin 17 runtime downloads for both Mac architectures. The helper is ad-hoc signed. The app has no Developer ID signature or notarization.
 
 To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after `desktop/package.sh macos`. It packages the app in `artifacts/desktop/time-left-macos.zip` using Apple’s `pkgbuild` and `productbuild` tools.
 
@@ -83,3 +99,5 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 Download the installer and its `time-left-macos.pkg.sha256` file from the [Mac release](https://github.com/A-K-6/time-left/releases/tag/desktop-v0.2.0). In the directory containing both files, run `shasum -a 256 -c time-left-macos.pkg.sha256`. To verify the ZIP, use `shasum -a 256 -c SHA256SUMS.txt` with the ZIP and its checksum file in the same directory.
 
 Maintainers can run **Check macOS release** in GitHub Actions with the published tag and the expected SHA-256 of the ZIP. It verifies the public ZIP and builds one installer. Apple silicon and Intel runners each verify the installer checksum, install into Applications and confirm that Time Left opens a window. The tested package is available in the `macos-installer` workflow artifact. These checks do not cover browser quarantine, notifications or audio.
+
+For a preview before publishing, run the same workflow on the review branch with tag `source` and the full commit SHA in the checksum field. The workflow verifies the commit, builds the universal app from source on macOS, packages it and runs the same installation checks.

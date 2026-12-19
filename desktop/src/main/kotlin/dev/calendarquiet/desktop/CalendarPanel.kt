@@ -44,8 +44,31 @@ internal class CalendarPanel(
     private val status = label("", 12, muted)
     private val day = compactButton("Day") { navigate(chosen, 1) }
     private val week = compactButton("Week") { navigate(chosen, 7) }
-    private val connect = compactButton("Connect Google", ::googleSettings)
-    private val link = compactButton("Open .ics", ::fileSettings)
+    private val device = compactButton("Use device calendars", ::deviceSettings)
+
+    fun deviceSettings() {
+        if (model.usingDevice) {
+            if (JOptionPane.showConfirmDialog(this, "Hide device calendars and forget their selection?",
+                    "Device calendars", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
+                model.useDevice(false, ::problem)
+        } else {
+            val provider = if (mac) "Apple Calendar" else "GNOME / Evolution"
+            if (JOptionPane.showConfirmDialog(if (isShowing) this else null,
+                    "Read events from $provider for your schedule and free time?\n" +
+                    "Time Left won’t edit these calendars or save copies of their events.",
+                    "Device calendars", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
+                model.useDevice(true, ::problem)
+        }
+    }
+    private val more = compactButton("Other calendars…") {
+        val actions = arrayOf(if (model.hasFile) "Manage .ics" else "Open .ics",
+            if (model.connected) "Google settings" else "Connect Google", "Cancel")
+        when (JOptionPane.showOptionDialog(this, "Choose a calendar source", "Other calendars",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions.last())) {
+            0 -> fileSettings()
+            1 -> googleSettings()
+        }
+    }
     private val refresh = compactButton("Refresh") { model.refresh() }
     private val create = compactButton("+ Event", ::newEvent).primary()
     private var initialized = false
@@ -78,8 +101,8 @@ internal class CalendarPanel(
                 horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
             }, "wmin 0, hmin 45")
             add(status, "wmin 0, h 21!")
-            add(connect, "h 35!")
-            add(link)
+            add(device, "h 35!")
+            add(more)
         }
         val controls = panel("insets 15 16 15 16, fillx, gap 6", "[grow,fill][][][][][][]").apply {
             border = MatteBorder(0, 0, 1, 0, line)
@@ -212,16 +235,17 @@ internal class CalendarPanel(
         calendars.revalidate()
         calendars.repaint()
         refresh.isEnabled = !model.working && !model.loading
-        link.isEnabled = !model.working
-        connect.isEnabled = !model.working
-        connect.text = if (model.connected) "Google settings" else "Connect Google"
-        link.text = if (model.hasFile) "Manage .ics" else "Open .ics"
+        more.isEnabled = !model.working
+        device.isEnabled = !model.working
+        device.text = if (model.usingDevice) "Disconnect device" else "Use device calendars"
         create.isEnabled = !model.working
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
             model.loading -> "Refreshing…"
             model.issue != null -> "Refresh failed · See details"
+            model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
+            model.usingDevice -> "Device calendars linked"
             model.connected -> "Connected to Google"
             else -> "Saved on this device"
         }

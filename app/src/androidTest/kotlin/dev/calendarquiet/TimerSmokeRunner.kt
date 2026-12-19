@@ -41,10 +41,31 @@ class TimerSmokeRunner : Instrumentation() {
         try {
             sounds.edit().putBoolean("on_start", false).putBoolean("on_finish", true).commit()
             runBlocking {
+                val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+                if (ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+                        android.os.Process.myUid(), context.packageName) == android.app.AppOpsManager.MODE_ALLOWED) {
+                    val report = dev.calendarquiet.ui.readUsage(context, java.time.LocalDate.now())
+                    check(report.apps.all { it.second > 0 })
+                    check(report.apps.isNotEmpty() || (report.screen ?: 0) > 0)
+                    messages.append("PASS: existing Android usage events produce a local report\n"); passed++
+                }
                 var timers = context.quietApp.timers
                 timers.clear()
                 timers.saveSettings(25, 5, 15, 4)
                 val originalHistory = timers.state.value.focusFinishedAt
+                timers.startDuration(TimerKind.BREAK, 5)
+                val oldBreak = timers.state.value.active!!.id
+                timers.pauseOrResume(oldBreak)
+                timers.switchDuration(oldBreak, TimerKind.FOCUS, 17)
+                val switched = timers.state.value.active!!
+                check(switched.kind == TimerKind.FOCUS && !switched.isPaused && switched.durationMillis == 17 * 60000L)
+                timers.switchDuration(oldBreak, TimerKind.BREAK, 3)
+                check(timers.state.value.active == switched)
+                timers.switchDuration(switched.id, TimerKind.BREAK, 3)
+                check(timers.state.value.active!!.kind == TimerKind.BREAK && timers.state.value.focusMinutes == 25)
+                check(timers.state.value.focusFinishedAt == originalHistory)
+                timers.clear()
+                messages.append("PASS: direct switches reject stale requests and preserve history and defaults\n"); passed++
                 val initialRevision = timers.state.value.revision
                 timers.handleAction(TimerReceiver.START_FOCUS, initialRevision)
                 val first = timers.state.value.active!!

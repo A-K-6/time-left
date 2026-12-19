@@ -9,7 +9,7 @@ esac
 if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 ./gradlew :desktop:installDist
 lib="$PWD/desktop/build/install/time-left/lib"
-out="$PWD/artifacts/desktop"
+out="${TIME_LEFT_OUTPUT:-$PWD/artifacts/desktop}"
 build=$(mktemp -d "$PWD/desktop/build/package.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$out"
@@ -17,23 +17,29 @@ java -Djava.awt.headless=true -cp "$lib/*" desktop/packaging/Icons.java "$build"
 
 if [[ $platform == linux ]]; then
     [[ $(uname -s) == Linux ]] || { echo "Run the Linux build on Linux." >&2; exit 1; }
-    jpackage --type app-image --dest "$build" --name "Time Left" --app-version 0.2.0 \
+    jpackage --type app-image --dest "$build" --name "Time Left" --app-version 0.3.0 \
         --input "$lib" --main-jar desktop.jar --main-class dev.calendarquiet.desktop.MainKt \
         --icon "$build/TimeLeft.png" --add-modules java.desktop,jdk.unsupported,jdk.localedata,jdk.charsets,java.net.http,jdk.httpserver,jdk.crypto.ec
     tar -C "$build" -czf "$out/time-left-linux-$(uname -m).tar.gz" "Time Left"
     if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
         jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$out" \
-            --app-version 0.2.0 --linux-shortcut --linux-package-name time-left \
+            --app-version 0.3.0 --linux-shortcut --linux-package-deps "python3-gi, gir1.2-ecal-2.0, evolution-data-server" --linux-package-name time-left \
             --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
             --description "Focus, break and calendar countdowns"
     fi
 else
-    # Bundle both Mac runtimes without executing target-platform code on the build host.
+    # EventKit requires the macOS SDK. Bundle a helper for both architectures.
+    [[ $(uname -s) == Darwin ]] || { echo "Build on macOS with Xcode command line tools." >&2; exit 1; }
     cache="$PWD/desktop/build/runtimes"
-    contents="$build/Time Left Desktop.app/Contents"
+    contents="$build/Time Left.app/Contents"
     mkdir -p "$cache" "$contents"/{MacOS,Resources,app}
     cp desktop/packaging/Info.plist "$contents/"
     install -m 755 desktop/packaging/TimeLeft "$contents/MacOS/"
+    for cpu in arm64 x86_64; do
+        xcrun swiftc -O -target "$cpu-apple-macos12.0" desktop/native/Calendars.swift -o "$build/Calendars-$cpu"
+    done
+    xcrun lipo -create "$build/Calendars-arm64" "$build/Calendars-x86_64" -output "$contents/MacOS/Calendars"
+    codesign --force --sign - "$contents/MacOS/Calendars"
     cp "$build/TimeLeft.icns" "$contents/Resources/"
     cp "$lib"/*.jar "$contents/app/"
     for arch in aarch64 x64; do
@@ -52,7 +58,7 @@ else
         tar -xzf "$cache/$file" -C "$runtime" --strip-components=1
         test -x "$runtime/Contents/Home/bin/java"
     done
-    (cd "$build" && zip -qry time-left-macos.zip "Time Left Desktop.app")
+    (cd "$build" && zip -qry time-left-macos.zip "Time Left.app")
     mv "$build/time-left-macos.zip" "$out/"
 fi
 echo "Packages written to $out"
