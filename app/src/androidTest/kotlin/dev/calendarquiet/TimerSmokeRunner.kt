@@ -101,7 +101,10 @@ class TimerSmokeRunner : Instrumentation() {
                 check(notificationManager.activeNotifications.first { it.id == 700 }.postTime == originalPostTime)
                 delay(20)
                 timers.refresh(forcePresentation = true)
-                check(notificationManager.activeNotifications.first { it.id == 700 }.postTime > originalPostTime)
+                // notify() returns before NotificationManager has necessarily replaced the record.
+                kotlinx.coroutines.withTimeout(1500) {
+                    while (notificationManager.activeNotifications.none { it.id == 700 && it.postTime > originalPostTime }) delay(20)
+                }
                 notificationManager.cancel(700)
                 repeat(30) { if (notificationManager.activeNotifications.any { it.id == 700 }) delay(20) }
                 check(notificationManager.activeNotifications.none { it.id == 700 })
