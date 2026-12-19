@@ -1,39 +1,78 @@
 package dev.calendarquiet.core
 
 import java.net.*
+import java.nio.ByteBuffer
 import java.util.Collections
 
+internal fun InetSocketAddress.literal() = "${address.hostAddress}:$port"
+
+// Never pass user or cache input to a hostname resolver.
+internal fun endpoint(value: String): InetSocketAddress? {
+    if (value.length !in 12..21) return null
+    val octets = value.substringBefore(':').split('.')
+    if (octets.size != 4) return null
+    val ip = InetAddress.getByAddress(ByteArray(4) { i ->
+        octets[i].toIntOrNull()?.takeIf { it in 0..255 }?.toByte() ?: return null
+    })
+    val port = value.substringAfter(':').toIntOrNull() ?: return null
+    if (!ip.isSiteLocalAddress || port !in 1024..65535) return null
+    return InetSocketAddress(ip, port).takeIf { it.literal() == value }
+}
+
+internal fun onSubnet(local: InetAddress, prefix: Int, ip: InetAddress): Boolean {
+    if (local !is Inet4Address || ip !is Inet4Address || !local.isSiteLocalAddress ||
+        !ip.isSiteLocalAddress || prefix !in 1..32) return false
+    val mask = -1 shl (32 - prefix)
+    val address = ByteBuffer.wrap(ip.address).int
+    if ((address and mask) != (ByteBuffer.wrap(local.address).int and mask)) return false
+    val host = address and mask.inv()
+    return prefix >= 31 || (host != 0 && host != mask.inv())
+}
+
+private fun interfaces() = Collections.list(NetworkInterface.getNetworkInterfaces()).filter {
+    it.isUp && !it.isLoopback && !it.isPointToPoint
+}.associateWith { network ->
+    network.interfaceAddresses.filter { it.address is Inet4Address &&
+        it.address.isSiteLocalAddress && it.networkPrefixLength in 1..32 }
+}.filterValues { it.isNotEmpty() }
+
 // Announcements are untrusted hints. No device name, token or timer is broadcast.
-// Accept only IPv4 peers on an attached private subnet, never addresses from payloads.
 internal class Discovery(private val id: String, private val port: Int,
                          private val found: (String, InetSocketAddress) -> Unit) : AutoCloseable {
-    private val group = InetSocketAddress(InetAddress.getByName("239.255.42.78"), 42878)
-    private val socket = MulticastSocket(null).apply {
-        reuseAddress = true
-        bind(InetSocketAddress(group.port))
-        timeToLive = 1
-        soTimeout = 1000
-    }
-    @Volatile private var routes = emptyList<InterfaceAddress>()
+    private val group = InetSocketAddress(InetAddress.getByAddress(byteArrayOf(239.toByte(), 255.toByte(), 42, 78)), 42878)
+    private val socket = runCatching {
+        val udp = MulticastSocket(null)
+        try {
+            udp.reuseAddress = true
+            udp.bind(InetSocketAddress(group.port))
+            udp.timeToLive = 1
+            udp
+        } catch (e: Exception) { udp.close(); throw e }
+    }.getOrNull()
     private var joined = emptySet<NetworkInterface>()
-    fun local(ip: InetAddress): Boolean = ip is Inet4Address && ip.isSiteLocalAddress && routes.any {
-        val prefix = it.networkPrefixLength.toInt()
-        (0 until prefix).all { bit ->
-            val mask = 128 shr (bit % 8)
-            ((it.address.address[bit / 8].toInt() xor ip.address[bit / 8].toInt()) and mask) == 0
-        }
+    @Volatile private var routes = emptyList<InterfaceAddress>()
+
+    fun hint() = interfaces().minByOrNull { it.key.index }?.value?.firstOrNull()?.let {
+        InetSocketAddress(it.address, port)
+    }
+    fun local(ip: InetAddress) = routes.any { onSubnet(it.address, it.networkPrefixLength.toInt(), ip) }
+    fun attached(ip: InetAddress) = interfaces().values.flatten().any {
+        onSubnet(it.address, it.networkPrefixLength.toInt(), ip)
     }
 
-    fun announce(): Boolean {
-        val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces()).filter {
-            it.isUp && !it.isLoopback && !it.isPointToPoint && it.supportsMulticast()
-        }.associateWith { network ->
-            network.interfaceAddresses.filter { it.address is Inet4Address &&
-                it.address.isSiteLocalAddress && it.networkPrefixLength in 1..32 }
-        }.filterValues { it.isNotEmpty() }
-        routes = interfaces.values.flatten()
-        (joined - interfaces.keys).forEach { runCatching { socket.leaveGroup(group, it) } }
-        joined = interfaces.keys.filter { it in joined || runCatching { socket.joinGroup(group, it) }.isSuccess }.toSet()
+    fun announce(): String {
+        val available = runCatching { interfaces() }.getOrDefault(emptyMap())
+        routes = available.values.flatten()
+        if (routes.isEmpty()) {
+            joined.forEach { runCatching { socket?.leaveGroup(group, it) } }
+            joined = emptySet()
+            return "Waiting for a private network"
+        }
+        val direct = "Discovery unavailable. Use a new code for a direct connection."
+        val socket = socket ?: return direct
+        val networks = available.keys.filter { it.supportsMulticast() }
+        (joined - networks.toSet()).forEach { runCatching { socket.leaveGroup(group, it) } }
+        joined = networks.filter { it in joined || runCatching { socket.joinGroup(group, it) }.isSuccess }.toSet()
         val message = "TL1 $id $port".toByteArray()
         var sent = false
         for (network in joined) runCatching {
@@ -41,13 +80,14 @@ internal class Discovery(private val id: String, private val port: Int,
             socket.send(DatagramPacket(message, message.size, group))
             sent = true
         }
-        return sent
+        return if (sent) "Listening on the local network" else direct
     }
 
     fun listen() {
+        val socket = socket ?: return
         while (!socket.isClosed) {
             val packet = DatagramPacket(ByteArray(96), 96)
-            try { socket.receive(packet) } catch (_: SocketTimeoutException) { continue }
+            socket.receive(packet)
             if (!local(packet.address)) continue
             val parts = String(packet.data, 0, packet.length, Charsets.US_ASCII).split(' ')
             if (parts.size != 3 || parts[0] != "TL1" || parts[1] == id || parts[1].length != 43) continue
@@ -56,5 +96,5 @@ internal class Discovery(private val id: String, private val port: Int,
         }
     }
 
-    override fun close() = socket.close()
+    override fun close() { socket?.close() }
 }

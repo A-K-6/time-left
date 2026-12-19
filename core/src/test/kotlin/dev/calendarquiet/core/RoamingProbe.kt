@@ -12,11 +12,13 @@ object RoamingProbe {
         var state = TimerState()
         val lock = Any()
         fun read() = synchronized(lock) { state }
-        fun edit(change: (TimerState) -> TimerState) = synchronized(lock) {
-            state = Replica.record(state, change(state))
-        }
+
         val app = Nearby(File("/tmp/device").apply { mkdirs() }, role) { update ->
             synchronized(lock) { state = update(state); state }
+        }
+        fun edit(change: (TimerState) -> TimerState) = synchronized(lock) {
+            state = Replica.record(state, change(state))
+            app.changed()
         }
         fun await(label: String, condition: () -> Boolean) {
             repeat(450) {
@@ -41,7 +43,10 @@ object RoamingProbe {
                 }
                 await("office edit") { read().breakMinutes == 11 && read().active?.isPaused == false }
                 done("to-home")
-                await("back on home LAN") { app.status().devices.count { it.online } == 3 }
+                await("back on home LAN") {
+                    app.status().devices.filter { it.online }.map { it.name }.toSet() == setOf("home", "mac", "tablet")
+                }
+                done("returned")
                 await("complete") { signal("end").exists() }
             } else {
                 app.invite()

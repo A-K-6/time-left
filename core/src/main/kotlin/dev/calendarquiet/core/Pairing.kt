@@ -5,6 +5,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.common.HybridBinarizer
 import okhttp3.tls.HeldCertificate
 import java.io.File
+import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
 import java.security.KeyStore
@@ -12,6 +13,7 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.*
 
@@ -68,5 +70,26 @@ internal class Identity(directory: File) {
                 verify(chain) { it == expected }
         }
         return SSLContext.getInstance("TLS").apply { init(keys, arrayOf(pins), null) }
+    }
+}
+
+// The optional address never travels in the TLS pairing token. Older scanners
+// can paste the part before '@', or issue a plain TL1 invitation themselves.
+internal class Invitation private constructor(val code: String, val token: String, val peer: String,
+                                              val endpoint: InetSocketAddress?, private val created: Long) {
+    fun expired(now: Long) = now - created >= TimeUnit.MINUTES.toNanos(2)
+
+    companion object {
+        fun parse(text: String, now: Long = System.nanoTime()): Invitation {
+            require(text.length <= 128)
+            val code = text.trim()
+            val token = code.substringBefore('@')
+            val parts = token.split(':')
+            require(parts.size == 3 && parts[0] == "TL1" && parts[1].length == 43 &&
+                Base64.getUrlDecoder().decode(parts[1]).size == 32 &&
+                UUID.fromString(parts[2]).toString() == parts[2])
+            val address = if (token == code) null else requireNotNull(endpoint(code.substringAfter('@')))
+            return Invitation(code, token, parts[1], address, now)
+        }
     }
 }
