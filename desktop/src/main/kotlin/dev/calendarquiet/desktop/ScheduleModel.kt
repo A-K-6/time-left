@@ -46,7 +46,7 @@ internal class ScheduleModel(
         Thread(task, "calendar-reader").apply { isDaemon = true }
     }
     private val debounce = Timer(180) { refresh() }.apply { isRepeats = false }
-    private val periodic = Timer((5 * MINUTE).toInt()) { if (!working && !loading) refresh() }
+    private var lastRefresh = 0L
     private val localSource = CalendarSource(LOCAL, "On this device", 0x13785E, true)
     var onChange: () -> Unit = {}
     var working = false
@@ -71,12 +71,10 @@ internal class ScheduleModel(
     fun start() {
         changed()
         refresh()
-        periodic.start()
     }
 
     fun close() {
         debounce.stop()
-        periodic.stop()
         loader?.cancel(true)
         writer?.cancel(true)
         readers.shutdownNow()
@@ -100,8 +98,19 @@ internal class ScheduleModel(
         }
     }
 
+    fun refreshVisible(now: Long, returning: Boolean) {
+        if (working || loading || debounce.isRunning) return
+        val interval = when {
+            returning -> 15_000L
+            connected -> 5 * MINUTE
+            else -> MINUTE
+        }
+        if (now - lastRefresh !in 0 until interval) refresh()
+    }
+
     fun refresh() {
         if (working) return
+        lastRefresh = System.currentTimeMillis()
         debounce.stop()
         loader?.cancel(true)
         val client = google

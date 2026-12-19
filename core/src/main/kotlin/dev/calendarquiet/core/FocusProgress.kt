@@ -18,6 +18,14 @@ data class FocusProgress(
         return copy(days = days + (day to count))
     }
 
+    internal fun moveCompletion(previous: Long, corrected: Long, zone: ZoneId): FocusProgress {
+        val oldDay = Instant.ofEpochMilli(previous).atZone(zone).toLocalDate()
+        if (oldDay == Instant.ofEpochMilli(corrected).atZone(zone).toLocalDate()) return this
+        val count = days[oldDay] ?: return this
+        val remaining = if (count == 1) days - oldDay else days + (oldDay to count - 1)
+        return copy(days = remaining).record(corrected, zone)
+    }
+
     fun summary(today: LocalDate): FocusSummary {
         var run = 0
         var best = 0

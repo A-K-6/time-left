@@ -51,6 +51,8 @@ private data class Access(val calendar: Boolean, val reminders: Boolean, val sno
 @Composable
 fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int = 0) {
     val automation = context.quietApp.automation
+    val updates = rememberUpdates(context)
+    val timerState by context.quietApp.timers.state.collectAsState()
     val calendarCache = context.quietApp.uiCalendars
     val status by automation.status.collectAsState()
     val scope = rememberCoroutineScope()
@@ -134,6 +136,14 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
     fun chooseCalendars() { choosingCalendars = true }
     fun refreshCalendars() { calendarCache.invalidate(); calendarRevision++ }
 
+    // Some calendar providers do not notify observers after a sync.
+    LaunchedEffect(access.calendar, calendarRevision) {
+        if (access.calendar) lifecycle.withVisibleUi {
+            kotlinx.coroutines.delay(5 * dev.calendarquiet.core.MINUTE)
+            refreshCalendars()
+        }
+    }
+
     fun editRules(transform: (List<Rule>) -> List<Rule>, close: Boolean = false) {
         busy = true
         scope.launch {
@@ -160,7 +170,6 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
                     if (editing != null) TextButton(onClick = { editing = null }) { Text("Back") }
                     else if (page == 3) TextButton(onClick = { page = 2 }) { Text("Back to rules") }
                     else {
-                        val timerState by context.quietApp.timers.state.collectAsState()
                         val count = timerState.completedToday(System.currentTimeMillis())
                         Text("$count ${if (count == 1) "focus" else "focuses"} today", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,12 +180,13 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
         bottomBar = {
             if (editing == null) NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 listOf(0 to "Timer", 1 to "Calendar", 5 to "Progress", 2 to "Rules", 4 to "Setup").forEachIndexed { index, (destination, name) ->
+                    val update = destination == 4 && timerState.active == null && updates.offer != null
                     NavigationBarItem(selected = page == destination || (destination == 2 && page == 3), onClick = { page = destination },
                         colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
                         icon = { Icon(painterResource(listOf(dev.calendarquiet.R.drawable.ic_timer, dev.calendarquiet.R.drawable.ic_calendar_outline,
                             dev.calendarquiet.R.drawable.ic_progress_outline, dev.calendarquiet.R.drawable.ic_rules_outline,
-                            dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = name,
-                            modifier = Modifier.size(22.dp)) }, label = { Text(name, fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                            dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = if (update) "Setup, update available" else name,
+                            modifier = Modifier.size(22.dp)) }, label = { Text(if (update) "Setup •" else name, fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
                 }
             }
         }
@@ -216,7 +226,7 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
                 access.snooze, access.reminders, calendars, Modifier.padding(padding), onRequestAccess = { requestAccess("calendar") },
                 onEditRule = { editing = it }, onOpenTimer = { page = 0 },
                 onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
-            else -> SetupPage(access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, Modifier.padding(padding),
+            else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, Modifier.padding(padding),
                 ::requestAccess, ::chooseCalendars, onPrivacyPolicy = { showingPrivacyPolicy = true })
         }
     }
@@ -359,12 +369,14 @@ private fun SchedulePage(status: AutomationStatus, enabled: Boolean, exact: Bool
 }
 
 @Composable
-private fun SetupPage(access: Access, legacySoundCleanupNeeded: Boolean, calendars: List<CalendarSource>, calendarLoading: Boolean, calendarError: String?,
+private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded: Boolean, calendars: List<CalendarSource>, calendarLoading: Boolean, calendarError: String?,
     modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onPrivacyPolicy: () -> Unit) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Enable what you need", style = MaterialTheme.typography.titleLarge)
-        Text("Events come from calendars synced to this phone. Your rules and settings stay on this device.")
+        Text("Events come from calendars synced to this phone. Quiet rules and app usage stay on this device.")
         TextButton(onClick = onPrivacyPolicy) { Text(stringResource(R.string.privacy_policy_title)) }
+        UpdateCard(updates)
+        DevicesCard()
         AccessCard("Calendar access", "Required to read event titles, descriptions and times.", access.calendar) { requestAccess("calendar") }
         if (legacySoundCleanupNeeded) {
             OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

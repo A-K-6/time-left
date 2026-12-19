@@ -4,6 +4,8 @@ import com.google.gson.JsonParser
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.UsageHistory
 import java.awt.Dimension
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
@@ -59,10 +61,15 @@ private fun screenTime(day: LocalDate): List<Pair<String, Long>> {
     } }
 }
 
-internal fun showHistory(parent: JFrame, completions: List<Long>) {
-    val today = LocalDate.now()
-    val dates = (0L..29L).map { today.minusDays(it) }
-    val picker = JComboBox(dates.map { it.format(DateTimeFormatter.ofPattern("EEE, d MMM")) }.toTypedArray())
+internal fun showHistory(
+    parent: JFrame,
+    usage: (LocalDate) -> List<Pair<String, Long>> = ::screenTime,
+    completions: () -> List<Long>,
+) {
+    var today = LocalDate.now()
+    var dates = (0L..29L).map { today.minusDays(it) }
+    fun labels() = dates.map { it.format(DateTimeFormatter.ofPattern("EEE, d MMM")) }.toTypedArray()
+    val picker = JComboBox(labels())
     val count = label("", 20, strong = true)
     val times = JTextArea(2, 25).apply {
         isEditable = false
@@ -74,25 +81,22 @@ internal fun showHistory(parent: JFrame, completions: List<Long>) {
     val rows = panel("insets 0, wrap 2, gap 8, fillx", "[grow,fill][]")
     val read = button(if (mac) "Read app usage" else "Read screen time") {}
     fun selected() = dates[picker.selectedIndex]
+    var optedIn = false
+    var worker: SwingWorker<List<Pair<String, Long>>, Unit>? = null
     fun update() {
-        val sessions = completions.filter { local(it).toLocalDate() == selected() }
+        val sessions = completions().filter { local(it).toLocalDate() == selected() }
         count.text = if (sessions.size == 1) "1 completed focus" else "${sessions.size} completed focuses"
         times.text = if (sessions.isEmpty()) "No saved sessions for this day."
             else "Finished at " + sessions.joinToString("   ", transform = ::time)
-        rows.removeAll()
-        rows.revalidate()
-        rows.repaint()
-    }
-    picker.addActionListener { update() }
-    update()
-    read.addActionListener {
+        if (!optedIn || worker != null) return
         val day = selected()
         read.isEnabled = false
-        picker.isEnabled = false
-        object : SwingWorker<List<Pair<String, Long>>, Unit>() {
-            override fun doInBackground() = screenTime(day)
+        worker = object : SwingWorker<List<Pair<String, Long>>, Unit>() {
+            override fun doInBackground() = usage(day)
             override fun done() {
-                picker.isEnabled = true
+                if (isCancelled || worker !== this) return
+                worker = null
+                if (day != selected()) return update()
                 read.isEnabled = true
                 rows.removeAll()
                 val values = runCatching { get() }.getOrNull()
@@ -105,8 +109,20 @@ internal fun showHistory(parent: JFrame, completions: List<Long>) {
                 rows.revalidate()
                 rows.repaint()
             }
-        }.execute()
+        }.also { it.execute() }
     }
+    picker.addActionListener {
+        rows.removeAll()
+        rows.revalidate()
+        rows.repaint()
+        update()
+    }
+    read.addActionListener {
+        optedIn = true
+        read.text = "Refresh · updates every minute while open"
+        update()
+    }
+    update()
     val view = panel("insets 10, wrap, gapy 10, fillx", "[grow,fill]").apply {
         add(picker)
         add(count)
@@ -117,5 +133,29 @@ internal fun showHistory(parent: JFrame, completions: List<Long>) {
         add(read)
         add(JScrollPane(rows).apply { border = null; preferredSize = Dimension(390, 175) })
     }
-    JOptionPane.showMessageDialog(parent, view, "Time history", JOptionPane.PLAIN_MESSAGE)
+    val dialog = JOptionPane(view, JOptionPane.PLAIN_MESSAGE).createDialog(parent, "Time history")
+    fun refresh() {
+        if (!dialog.isShowing || parent.extendedState and JFrame.ICONIFIED != 0) return
+        val now = LocalDate.now()
+        if (today != now) {
+            val day = if (selected() == today) now else selected()
+            today = now
+            dates = (0L..29L).map { today.minusDays(it) }
+            picker.model = DefaultComboBoxModel(labels())
+            picker.selectedIndex = dates.indexOf(day).coerceAtLeast(0)
+        }
+        update()
+    }
+    val timer = Timer(MINUTE.toInt()) { refresh() }
+    dialog.addWindowListener(object : WindowAdapter() {
+        override fun windowActivated(e: WindowEvent) = refresh()
+    })
+    timer.start()
+    try {
+        dialog.isVisible = true
+    } finally {
+        timer.stop()
+        worker?.cancel(true)
+        dialog.dispose()
+    }
 }

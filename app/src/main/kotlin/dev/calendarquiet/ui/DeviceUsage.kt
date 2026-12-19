@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.UsageHistory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -65,14 +66,22 @@ private fun duration(ms: Long): String {
 internal fun DeviceUsage(context: Context, date: LocalDate, revision: Int) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val foreground = rememberUiStarted(context)
-    val allowed = remember(foreground, revision, expanded) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val allowed = remember(foreground, revision, expanded, refresh) {
         expanded && foreground && context.getSystemService(AppOpsManager::class.java)
             .checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
             AppOpsManager.MODE_ALLOWED
     }
-    val report by produceState<Result<Report>?>(null, date, revision, allowed) {
-        value = null
-        if (allowed) value = withContext(Dispatchers.IO) { runCatching { readUsage(context, date) } }
+    var report by remember(date, revision, allowed) { mutableStateOf<Result<Report>?>(null) }
+    LaunchedEffect(date, revision, allowed, refresh) {
+        if (!allowed) return@LaunchedEffect
+        context.uiLifecycle().withVisibleUi {
+            report = withContext(Dispatchers.IO) { runCatching { readUsage(context, date) } }
+            if (date == LocalDate.now()) {
+                delay(MINUTE)
+                refresh++
+            }
+        }
     }
     var unavailable by remember { mutableStateOf(false) }
     OutlinedCard {

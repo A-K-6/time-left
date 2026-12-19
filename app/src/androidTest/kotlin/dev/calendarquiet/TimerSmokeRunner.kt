@@ -222,13 +222,17 @@ class TimerSmokeRunner : Instrumentation() {
                 check(finish.actions.single().title.toString() == "Start short break")
                 messages.append("PASS: due timer completes once and finish notification offers next break\n"); passed++
                 timers.saveDailyGoal(7)
+                timers.saveSettings(null, null, null, null)
                 check(timers.state.value.revision == settled.revision)
                 val restoredProgress = TimerStore(context).read().progress!!
                 check(restoredProgress.dailyGoal == 7 && restoredProgress.summary(java.time.LocalDate.now()).xp == 10L)
                 // These fixture coordinators are deliberately separate from the app singleton.
                 // Dispatch the revision retained by the already-rendered next-session action.
                 timers.handleAction(TimerReceiver.START_NEXT, settled.revision)
-                check(TimerStore(context).read().active?.kind == TimerKind.BREAK) { "Goal edit invalidated the existing next-session action" }
+                val started = TimerStore(context).read().active
+                check(started?.kind == TimerKind.BREAK) { "Goal edit invalidated the existing next-session action" }
+                timers.handleAction(TimerReceiver.START_NEXT, settled.revision)
+                check(TimerStore(context).read().active == started)
                 check(TimerStore(context).read().progress!!.summary(java.time.LocalDate.now()).xp == 10L)
                 messages.append("PASS: progress persists once; goal edits preserve earned XP and existing next-session actions\n"); passed++
                 timers.clear()

@@ -13,5 +13,6 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Time Left reads events to show your schedule and find free time. It does not edit your Mac calendars.</string>
     <key>NSCalendarsUsageDescription</key><string>Time Left reads events to show your schedule and find free time.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Time Left discovers and syncs timers with devices you approve on this network.</string>
 </dict>
 </plist>

@@ -46,10 +46,8 @@ class MainActivity : ComponentActivity() {
     companion object { const val OPEN_TIMER = "dev.calendarquiet.OPEN_TIMER" }
 
     override fun onStart() {
-        // No background observer is kept alive. Always refresh after leaving the app,
-        // including edits/sync changes made while it was stopped.
-        quietApp.uiCalendars.invalidate()
         super.onStart()
+        if (quietApp.timers.nearby.enabled) runCatching { NearbyService.start(this) }
         registerReceiver(clockChanges, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -63,7 +61,13 @@ class MainActivity : ComponentActivity() {
         quietApp.uiCalendars.invalidate()
     }
 
-    override fun onResume() { super.onResume(); revision++; refresh() }
+    override fun onResume() {
+        // The provider may miss a change while paused, even if the activity never stopped.
+        quietApp.uiCalendars.invalidate()
+        super.onResume()
+        revision++
+        refresh()
+    }
     private fun refresh() {
         quietApp.scope.launch { quietApp.automation.reconcile(fromUi = true) }
         quietApp.scope.launch { quietApp.timers.refresh(restoreNotification = true) }

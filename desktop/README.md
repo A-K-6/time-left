@@ -2,6 +2,8 @@
 
 Packaged desktop builds include a Java runtime. You can run them without an Android SDK or a phone connection.
 
+For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). The feature is off by default in development builds.
+
 ## Current source build · 0.3.0
 
 **Time Left** is the main Mac app. The 0.3.0 build installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
@@ -99,8 +101,12 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 
 ## Check a Mac release
 
-Download the installer and its `time-left-macos.pkg.sha256` file from the [Mac release](https://github.com/A-K-6/time-left/releases/tag/desktop-v0.2.0). In the directory containing both files, run `shasum -a 256 -c time-left-macos.pkg.sha256`. To verify the ZIP, use `shasum -a 256 -c SHA256SUMS.txt` with the ZIP and its checksum file in the same directory.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.7.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
-Maintainers can run **Check macOS release** in GitHub Actions with the published tag and the expected SHA-256 of the ZIP. It verifies the public ZIP and builds one installer. Apple silicon and Intel runners each verify the installer checksum, install into Applications and confirm that Time Left opens a window. The tested package is available in the `macos-installer` workflow artifact. These checks do not cover browser quarantine, notifications or audio.
+```sh
+grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -
+```
 
-For a preview before publishing, run the same workflow on the review branch with tag `source` and the full commit SHA in the checksum field. The workflow verifies the commit, builds the universal app from source on macOS, packages it and runs the same installation checks.
+Before a new desktop release, update `desktop/src/main/resources/time-left-version.txt` and increment the build number in `desktop/packaging/Info.plist` (`CFBundleVersion`). The installer checks the build number on upgrade.
+
+For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. Only legacy `desktop-v*` or `macos-v*` releases containing the ZIP can use tag and ZIP checksum mode. The workflow tests installation and launch on Apple silicon and Intel. Download the installer from the `macos-installer` artifact. Browser quarantine, notifications and audio still need device checks.

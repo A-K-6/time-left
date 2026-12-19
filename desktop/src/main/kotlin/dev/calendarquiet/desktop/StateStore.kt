@@ -22,7 +22,12 @@ internal class StateStore(val directory: Path) {
                 read("startedAt").toLong(), read("endsAt").toLong(), pausedRemaining = read("paused")?.toLong())
         }
         val completed = read("completed").toBoolean()
+        val replica = dev.calendarquiet.core.Replica.restore(read("replica"))
         val timers = TimerState(
+            replica = replica,
+            mirrored = replica != null && read("mirrored").toBoolean(),
+            longBreakMinutes = read("longBreak")?.toIntOrNull() ?: 15,
+            longBreakEvery = read("every")?.toIntOrNull() ?: 4,
             active = timer.takeUnless { completed },
             completed = timer.takeIf { completed },
             focusFinishedAt = read("history").orEmpty().split(',').mapNotNull { it.toLongOrNull() },
@@ -35,6 +40,10 @@ internal class StateStore(val directory: Path) {
     fun save(state: DesktopState) {
         val timers = state.timers
         val values = Properties().apply {
+            timers.replica?.let { setProperty("replica", it.encode()) }
+            setProperty("mirrored", timers.mirrored.toString())
+            setProperty("longBreak", timers.longBreakMinutes.toString())
+            setProperty("every", timers.longBreakEvery.toString())
             setProperty("focus", timers.focusMinutes.toString())
             setProperty("break", timers.breakMinutes.toString())
             setProperty("sound", state.sound.toString())

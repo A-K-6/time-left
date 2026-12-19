@@ -15,13 +15,15 @@ class TimerStore(context: Context) {
     fun read(): TimerState = runCatching {
         val json = JSONObject(prefs.getString("state", "{}") ?: "{}")
         val history = json.optJSONArray("focusFinishedAt") ?: JSONArray()
+        val replica = dev.calendarquiet.core.Replica.restore(json.optString("replica").ifEmpty { null })
         TimerState(json.optJSONObject("active")?.toCountdown(), json.optJSONObject("completed")?.toCountdown(),
             List(history.length()) { history.getLong(it) },
             json.optInt("focusMinutes", 25).coerceIn(1, 180), json.optInt("breakMinutes", 5).coerceIn(1, 180),
             json.optInt("longBreakMinutes", 15).coerceIn(1, 180),
             json.optInt("longBreakEvery", 4).coerceIn(1, 12),
             json.optInt("focusesInCycle", 0).coerceIn(0, 12), json.optLong("revision", 0),
-            json.optJSONObject("progress")?.let { readProgress(it) })
+            json.optJSONObject("progress")?.let { readProgress(it) },
+            replica, replica != null && json.optBoolean("mirrored"))
     }.getOrDefault(TimerState())
 
     fun write(state: TimerState) {
@@ -29,6 +31,8 @@ class TimerStore(context: Context) {
             .put("focusFinishedAt", JSONArray(state.focusFinishedAt))
             .put("longBreakMinutes", state.longBreakMinutes).put("longBreakEvery", state.longBreakEvery)
             .put("focusesInCycle", state.focusesInCycle).put("revision", state.revision)
+        state.replica?.let { json.put("replica", it.encode()) }
+        json.put("mirrored", state.mirrored)
         state.progress?.let { progress ->
             val days = JSONObject()
             progress.days.toSortedMap().forEach { (day, count) -> days.put(day.toString(), count) }

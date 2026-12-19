@@ -89,14 +89,28 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             if (s.timers.active == null && minutes in 1 until s.timers.focusMinutes)
                 s.start(TimerKind.FOCUS, now, minutes) else s
         } })
+    private val settingsButton = button("Settings") { settings() }
+    private val updates = Updates(store.directory) { updateBadge() }
+    private val nearby = dev.calendarquiet.core.Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux") { edit ->
+        val job = java.util.concurrent.FutureTask {
+            val next = edit(state.timers)
+            if (next != state.timers) change(incoming = true) { s, _ -> s.copy(timers = next) }
+            state.timers
+        }
+        SwingUtilities.invokeLater(job)
+        job.get()
+    }
     private val full = fullView()
     private val mini = miniView()
     private val ticker = Timer(1000) { change { s, _ -> s } }.apply { isRepeats = false }
+    private var lastVisible = System.currentTimeMillis()
+    private val freshness = Timer(15_000) { refreshVisible() }
     private val tray = createTray(::showWindow, ::quit)
 
     init {
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
         addWindowListener(object : WindowAdapter() {
+            override fun windowActivated(e: WindowEvent) = refreshVisible(activated = true)
             override fun windowClosing(e: WindowEvent) {
                 if (state.timers.active != null && tray != null) isVisible = false else quit()
             }
@@ -111,17 +125,31 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             calendar.update()
             render()
         }
+        updateBadge()
         schedule.start()
+        freshness.start()
+        if (nearby.enabled) kotlin.concurrent.thread(isDaemon = true) { runCatching { nearby.start() } }
         change { s, _ -> s }
+    }
+
+    private fun refreshVisible(activated: Boolean = false) {
+        if (!isShowing || extendedState and ICONIFIED != 0) return
+        val now = System.currentTimeMillis()
+        // Swing timers may resume late after suspend, even without a window activation.
+        val returning = activated || now - lastVisible !in 0..30_000
+        lastVisible = now
+        if (returning) change { s, _ -> s }
+        if (!compact) schedule.refreshVisible(now, returning)
+        updates.refresh(now)
     }
 
     private fun fullView(): JPanel {
         val header = panel("insets 14 26 14 24, fillx, gap 10", "[][grow][][][]").apply {
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
-            add(button("History") { showHistory(this@TimerWindow, state.timers.focusFinishedAt) })
+            add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } })
             add(button("Mini timer") { setCompact(true) })
-            add(button("Settings") { settings() })
+            add(settingsButton)
             border = MatteBorder(0, 0, 1, 0, line)
         }
         val timer = panel("insets 26 36 30 36, wrap 1, fill, gapy 14",
@@ -183,6 +211,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             setSize(maxOf(width, minOf(1180, area.width)), maxOf(height, minOf(780, area.height)))
             setLocationRelativeTo(null)
             calendar.open()
+            schedule.refreshVisible(System.currentTimeMillis(), returning = true)
         } else bounds = fullBounds
         render()
         revalidate()
@@ -192,6 +221,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     private fun setCompact(value: Boolean) {
         if (switching) cancelSwitch()
         compact = value
+        if (!value) schedule.refreshVisible(System.currentTimeMillis(), returning = true)
         if (value) fullBounds = bounds
         extendedState = NORMAL
         contentPane = if (value) mini else full
@@ -226,6 +256,9 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
 
     override fun dispose() {
         ticker.stop()
+        freshness.stop()
+        runCatching { nearby.close() }
+        updates.close()
         schedule.close()
         tray?.let { SystemTray.getSystemTray().remove(it) }
         super.dispose()
@@ -252,11 +285,13 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     }
 
     // All transitions, including late ticks after wake, pass through this single EDT commit.
-    private fun change(action: (DesktopState, Long) -> DesktopState) {
+    private fun change(incoming: Boolean = false, action: (DesktopState, Long) -> DesktopState) {
         val now = System.currentTimeMillis()
         val due = state.tick(now)
         val justFinished = due.timers.completed != null && state.timers.active != null
-        val next = if (justFinished) due else action(due, now)
+        val raw = if (justFinished) due else action(due, now)
+        val next = if (raw.timers != state.timers && (!incoming || justFinished))
+            raw.copy(timers = nearby.record(state.timers, raw.timers)) else raw
         if (next != state) {
             try {
                 store.save(next)
@@ -268,16 +303,17 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
                 ticker.restart()
                 return
             }
-            if (justFinished) {
-                val finished = requireNotNull(due.timers.completed)
+            if (justFinished || (incoming && next.timers.completed != null && state.timers.completed != next.timers.completed)) {
+                val finished = requireNotNull(next.timers.completed)
                 mode = if (finished.kind == TimerKind.FOCUS) TimerKind.BREAK else TimerKind.FOCUS
-                if (now - finished.endsAt < MINUTE) notifyFinished(finished.kind, next.sound)
+                if (justFinished && (!nearby.enabled || !state.timers.mirrored) && now - finished.endsAt < MINUTE) notifyFinished(finished.kind, next.sound)
             }
             if (state.timers.active != next.timers.active) {
                 switching = false
                 preset = null
             }
             state = next
+            updateBadge()
             day = null
         }
         render()
@@ -382,10 +418,17 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         isSelected = selected
     }
 
+    private fun updateBadge() {
+        settingsButton.text = if (state.timers.active == null && updates.offer != null) "Settings • Update" else "Settings"
+    }
+
     private fun settings() {
+        val initialFocus = state.timers.focusMinutes
+        val initialRest = state.timers.breakMinutes
         val focus = number(state.timers.focusMinutes, 1, 180)
         val rest = number(state.timers.breakMinutes, 1, 180)
         val sound = JCheckBox("Play a sound at completion", state.sound)
+        val automatic = JCheckBox("Check GitHub daily while open", updates.checks.enabled)
         val fields = panel("insets 8, wrap 2, gap 16 12", "[][90!,fill]").apply {
             add(label("Session lengths (1–180 minutes)", 13, muted), "span 2")
             add(label("Focus minutes"))
@@ -393,11 +436,39 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             add(label("Break minutes"))
             add(rest)
             add(sound, "span 2")
+            add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby) }, "span 2")
+            add(JSeparator(), "span 2, growx")
+            add(label("Time Left " + updates.version, strong = true), "span 2")
+            add(automatic, "span 2")
+            add(label("GitHub sees your IP address. No personal records are sent.", 13, muted), "span 2")
+            add(label("You choose when to download and install.", 13, muted), "span 2")
+            val checks = updates.checks
+            if (checks.failed) add(label("Couldn’t check GitHub. We’ll retry later.", 13, muted), "span 2")
+            val offer = updates.offer
+            if (offer != null) {
+                add(button("View " + offer.version + " on GitHub") {
+                    runCatching { openBrowser(java.net.URI(offer.page)) }.onFailure {
+                        JOptionPane.showMessageDialog(this, offer.page)
+                    }
+                }, "span 2")
+            } else if (checks.enabled && !checks.failed) {
+                add(label(if (checks.latest == null) "Checking…" else "Up to date", 13, muted), "span 2")
+            }
         }
         if (!confirm("Settings", fields, focus, rest)) return
+        try {
+            updates.setEnabled(automatic.isSelected)
+            updates.refresh(System.currentTimeMillis())
+        } catch (_: java.io.IOException) {
+            JOptionPane.showMessageDialog(this, "Could not save your update preference. Check file permissions.")
+        }
         preset = null
-        change { s, _ -> s.copy(timers = s.timers.copy(focusMinutes = focus.value as Int,
-            breakMinutes = rest.value as Int), sound = sound.isSelected) }
+        change { s, _ ->
+            val timers = s.timers.withDurations(
+                focus = (focus.value as Int).takeUnless { it == initialFocus },
+                shortBreak = (rest.value as Int).takeUnless { it == initialRest })
+            s.copy(timers = timers, sound = sound.isSelected)
+        }
     }
 
     private fun chooseTime() {

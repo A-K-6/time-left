@@ -148,6 +148,110 @@ class CalendarWindowTest {
         } finally { edt { window.dispose() } }
     }
 
+    @Test fun returningUpdatesDeviceEventsWithoutMovingTheRunningDeadline() {
+        val path = folder.root.toPath()
+        val now = System.currentTimeMillis()
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val meeting = Appointment(source.id, "Review", now, now + 600_000, editable = false)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val model = edt {
+            ScheduleModel(path, null, { _, _ ->
+                val event = if (calls.incrementAndGet() == 1) meeting else meeting.copy(end = meeting.end + 600_000)
+                DeviceData(listOf(source), listOf(event))
+            }) { true }.apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.working && !model.loading && model.timerEvents.isNotEmpty() }
+            val timer = edt {
+                val event = model.timerEvents.single()
+                model.refreshVisible(System.currentTimeMillis(), returning = true)
+                assertFalse(model.loading)
+                val later = System.currentTimeMillis() + 30_000
+                model.refreshVisible(later, returning = false)
+                assertFalse(model.loading)
+                model.refreshVisible(later, returning = true)
+                assertTrue(model.loading)
+                model.refreshVisible(later, returning = true)
+                DesktopState().until(dev.calendarquiet.core.TimerKind.EVENT, event.title, event.end, now)
+            }
+            await { !model.loading }
+            assertEquals(2, calls.get())
+            assertEquals(meeting.end + 600_000, edt { model.timerEvents.single().end })
+            assertEquals(meeting.end, timer.tick(now + 30_000).timers.active?.endsAt)
+        } finally { edt { model.close() } }
+    }
+
+    @Test fun usageIsReadOnlyAfterOptInAndRefreshesWithDateAndActivation() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val days = java.util.concurrent.CopyOnWriteArrayList<java.time.LocalDate>()
+        val parent = edt { JFrame().apply { isVisible = true } }
+        fun dialog() = parent.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing }
+        try {
+            SwingUtilities.invokeLater {
+                showHistory(parent, { date -> days.add(date); listOf("Activity" to 60_000L) }) { emptyList() }
+            }
+            await { dialog() != null }
+            val history = edt { requireNotNull(dialog()) }
+            val read = edt { history.button(if (mac) "Read app usage" else "Read screen time") }
+            assertTrue(days.isEmpty())
+            edt { read.doClick(0) }
+            await { read.isEnabled }
+            assertEquals(listOf(java.time.LocalDate.now()), days)
+            edt { history.descendants().filterIsInstance<JComboBox<*>>().single().selectedIndex = 1 }
+            await { read.isEnabled }
+            edt {
+                val event = java.awt.event.WindowEvent(history, java.awt.event.WindowEvent.WINDOW_ACTIVATED)
+                history.windowListeners.forEach { it.windowActivated(event) }
+            }
+            await { read.isEnabled }
+            assertEquals(3, days.size)
+            assertEquals(days[0].minusDays(1), days[1])
+            assertEquals(days[1], days[2])
+        } finally { edt { dialog()?.dispose(); parent.dispose() } }
+    }
+
+    @Test fun cachedOfferSurvivesRestartAndOptOutClearsIt() {
+        val path = folder.root.toPath()
+        val updates = Updates(path) {}
+        assertFalse(updates.checks.enabled)
+        assertEquals("0.3.0", updates.version)
+        updates.setEnabled(true)
+        assertTrue(Updates(path) {}.checks.enabled)
+        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.8.0","releaseVersion":"0.4.0"}""")
+        val restored = Updates(path) {}
+        assertEquals("0.4.0", restored.offer?.version)
+        restored.setEnabled(false)
+        assertFalse(Updates(path) {}.checks.enabled)
+        assertNull(restored.offer)
+    }
+
+    @Test fun releaseBadgeWaitsForIdleAndSettingsCanDisableChecks() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val now = System.currentTimeMillis()
+        Files.writeString(store.directory.resolve("updates.json"),
+            """{"updates":"true","checkedAt":"$now","releaseTag":"v99.0.0","releaseVersion":"99.0.0"}""")
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun settings() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Settings" }
+        try {
+            edt {
+                window.button("Start focus").doClick(0)
+                assertTrue(window.button("Settings").isShowing)
+                window.button("Reset").doClick(0)
+                SwingUtilities.invokeLater { window.button("Settings • Update").doClick(0) }
+            }
+            await { settings() != null }
+            edt {
+                val dialog = requireNotNull(settings())
+                assertTrue(dialog.button("View 99.0.0 on GitHub").isShowing)
+                dialog.button("Check GitHub daily while open").doClick(0)
+                dialog.button("OK").doClick(0)
+            }
+            await { settings() == null && !Files.exists(store.directory.resolve("updates.json")) }
+            assertTrue(edt { window.button("Settings").isShowing })
+        } finally { edt { settings()?.dispose(); window.dispose() } }
+    }
+
     @Test fun brokenFileCannotReplaceActiveSource() {
         val file = folder.newFile("wrong.ics").toPath()
         Files.writeString(file, "bad file")

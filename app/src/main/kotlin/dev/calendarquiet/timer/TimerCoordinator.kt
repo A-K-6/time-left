@@ -22,12 +22,38 @@ class TimerCoordinator(private val context: Context) {
     private val notifications = TimerNotifications(context)
     private val mutex = Mutex()
     private data class AlarmKey(val type: Int, val at: Long, val exact: Boolean)
-    private data class PresentationKey(val state: TimerState, val notificationsEnabled: Boolean, val zone: String, val day: Long)
+    private data class PresentationKey(val revision: Long, val today: Int, val cycle: Int, val every: Int,
+                                       val notificationsEnabled: Boolean, val zone: String, val day: Long)
     private var alarmInitialized = false
     private var installedAlarm: AlarmKey? = null
     private var presented: PresentationKey? = null
     private val mutableState = MutableStateFlow(store.read())
     val state = mutableState.asStateFlow()
+    val nearby = dev.calendarquiet.core.Nearby(context.noBackupFilesDir, "Android") { edit ->
+        kotlinx.coroutines.runBlocking {
+            mutex.withLock {
+                // Settle a local deadline before merging the same completion
+                // arriving from a faster peer, so the origin can still alert.
+                val activeBefore = mutableState.value.active
+                if (activeBefore != null && !activeBefore.isPaused &&
+                    activeBefore.remaining(System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount()) <= 0) {
+                    refreshLocked()
+                }
+                val current = mutableState.value
+                val next = edit(current)
+                if (next != current) {
+                    val active = next.active
+                    val local = if (active == null || !active.canPause || active.isPaused ||
+                        active == current.active) active else active.copy(
+                            elapsedDeadline = SystemClock.elapsedRealtime() + active.endsAt - System.currentTimeMillis(),
+                            bootCount = bootCount())
+                    commit(next.copy(active = local))
+                    refreshLocked()
+                }
+                mutableState.value
+            }
+        }
+    }
     private val mutableCalendarSelection = MutableStateFlow(store.calendarIds())
     val calendarSelection = mutableCalendarSelection.asStateFlow()
 
@@ -57,7 +83,6 @@ class TimerCoordinator(private val context: Context) {
             focusMinutes = if (rememberDuration && kind == TimerKind.FOCUS) minutes else previous.focusMinutes,
             breakMinutes = if (rememberDuration && kind == TimerKind.BREAK) minutes else previous.breakMinutes,
             longBreakMinutes = if (rememberDuration && kind == TimerKind.LONG_BREAK) minutes else previous.longBreakMinutes))
-        notifications.clearFinished()
         publish()
         notifications.started(timer)
     }
@@ -68,14 +93,11 @@ class TimerCoordinator(private val context: Context) {
         check(mutableState.value.active == null) { "A timer is already running." }
         val timer = Countdown(kind = kind, title = title.ifBlank { "Timer" }, startedAt = System.currentTimeMillis(), endsAt = endsAt)
         save(mutableState.value.copy(active = timer, completed = null))
-        notifications.clearFinished()
         publish()
     }
 
-    suspend fun saveSettings(focus: Int, shortBreak: Int, longBreak: Int, every: Int) = mutex.withLock {
-        require(focus in 1..180 && shortBreak in 1..180 && longBreak in 1..180 && every in 1..12)
-        save(mutableState.value.copy(focusMinutes = focus, breakMinutes = shortBreak,
-            longBreakMinutes = longBreak, longBreakEvery = every))
+    suspend fun saveSettings(focus: Int?, shortBreak: Int?, longBreak: Int?, every: Int?) = mutex.withLock {
+        save(mutableState.value.withDurations(focus, shortBreak, longBreak, every))
         publish()
     }
 
@@ -84,7 +106,7 @@ class TimerCoordinator(private val context: Context) {
         refreshLocked()
         val progress = mutableState.value.progress!!
         if (progress.dailyGoal != goal) {
-            saveProgressOnly(mutableState.value.copy(progress = progress.copy(dailyGoal = goal)))
+            save(mutableState.value.copy(progress = progress.copy(dailyGoal = goal)))
         }
     }
 
@@ -117,7 +139,6 @@ class TimerCoordinator(private val context: Context) {
 
     private fun clearLocked() {
         save(mutableState.value.copy(active = null, completed = null))
-        notifications.clearFinished()
         publish()
     }
 
@@ -143,16 +164,20 @@ class TimerCoordinator(private val context: Context) {
     }
 
     private fun save(state: TimerState) {
-        val next = state.copy(revision = mutableState.value.revision + 1)
-        store.write(next)
-        mutableState.value = next
+        val current = mutableState.value
+        if (state != current) commit(nearby.record(current, state))
     }
 
-    private fun saveProgressOnly(state: TimerState) {
-        // Metadata must not invalidate existing timer/next-session action tokens.
-        store.write(state)
-        mutableState.value = state
-        presented = presented?.copy(state = state)
+    // A received edit already carries its peer version. Commit it directly so
+    // receiving a change never creates a competing local edit.
+    private fun commit(state: TimerState) {
+        val current = mutableState.value
+        val next = state.withActionRevisionFrom(current)
+        store.write(next)
+        mutableState.value = next
+        if (next.revision != current.revision && (current.completed != null || next.active?.id != current.active?.id)) {
+            notifications.clearFinished()
+        }
     }
 
     private fun refreshLocked(forcePresentation: Boolean = false, forceAlarm: Boolean = false, restoreNotification: Boolean = false) {
@@ -163,12 +188,10 @@ class TimerCoordinator(private val context: Context) {
         val rebased = previous.copy(active = previous.active?.rebaseWallClock(now, elapsedNow, boot),
             progress = previous.progress ?: FocusProgress.importHistory(previous.focusFinishedAt, now, java.time.ZoneId.systemDefault()))
         val next = rebased.completeDue(now, elapsedNow, boot)
-        if (next != previous) {
-            if (next.copy(progress = previous.progress) == previous) saveProgressOnly(next) else save(next)
-        }
+        save(next)
         publish(forcePresentation, forceAlarm, restoreNotification)
         val expired = previous.active
-        if (expired != null && next.active == null) {
+        if (expired != null && next.active == null && (!nearby.enabled || !previous.mirrored)) {
             val finishedAt = expired.finishTime(now, elapsedNow, boot)
             notifications.finished(expired, mutableState.value, late = now - finishedAt > 5 * MINUTE)
         }
@@ -204,7 +227,9 @@ class TimerCoordinator(private val context: Context) {
             alarmInitialized = true
         }
         val zone = java.time.ZoneId.systemDefault()
-        val presentation = PresentationKey(state, notifications.enabled(), zone.id,
+        // The widget shows these counts independently of its action tokens.
+        val presentation = PresentationKey(state.revision, state.completedToday(System.currentTimeMillis(), zone),
+            state.focusesInCycle, state.longBreakEvery, notifications.enabled(), zone.id,
             java.time.LocalDate.now(zone).toEpochDay())
         if (forcePresentation || presentation != presented ||
             (restoreNotification && timer != null && presentation.notificationsEnabled && !notifications.hasRunning())) {

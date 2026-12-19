@@ -57,10 +57,13 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
     val state by timers.state.collectAsState()
     val lifecycle = context.uiLifecycle()
     var today by remember { mutableStateOf(LocalDate.now()) }
+    var selectedIso by rememberSaveable { mutableStateOf(today.toString()) }
     LaunchedEffect(revision) {
         lifecycle.withVisibleUi {
             while (true) {
-                today = LocalDate.now()
+                val now = LocalDate.now()
+                if (selectedIso == today.toString()) selectedIso = now.toString()
+                today = now
                 val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 delay((midnight - System.currentTimeMillis()).coerceAtLeast(1000))
             }
@@ -70,7 +73,6 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         state.progress ?: FocusProgress.importHistory(state.focusFinishedAt, System.currentTimeMillis(), ZoneId.systemDefault())
     }
     val summary = remember(progress, today) { progress.summary(today) }
-    var selectedIso by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     val selected = LocalDate.parse(selectedIso).coerceIn(today.minusDays(364), today)
     var goalDialog by remember { mutableStateOf(false) }
     var rulesDialog by remember { mutableStateOf(false) }

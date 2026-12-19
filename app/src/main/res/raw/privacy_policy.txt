@@ -13,7 +13,17 @@ Widgets and alerts
 If you add a widget, Time Left sends the widget host generic timer labels, countdown timing, and timer controls. Widget labels omit calendar titles and custom focus labels. Android notifications can show detailed timer labels and calendar reminder titles. Android’s notification and lock screen settings control when that information is visible.
 
 Local storage and sharing
-Time Left stores your rules, calendar selections, timer history and labels, focus progress, settings, and the state needed for automation in private app storage. Recent completion records are periodically pruned. Focus totals, preferences, and rules remain until you remove them or clear the app’s storage. Android backups and device transfer are disabled for this app. Time Left has no account, analytics, ads, or server and does not send this data off your device.
+Time Left stores your rules, calendar selections, timer history and labels, focus progress, settings, and the state needed for automation in private app storage. Recent completion records are periodically pruned. Focus totals, preferences, and rules remain until you remove them or clear the app’s storage. Android backups and device transfer are disabled for this app. Time Left has no account, analytics, ads or hosted sync service. Local sync and GitHub update checks are separate and off by default.
+
+Optional nearby devices
+When enabled, Time Left runs a foreground service and announces a stable device identifier and port on local networks. Other people on that network can see these announcements. Only pair your own devices. The camera app can take a picture of the other device’s QR code. Time Left decodes the temporary image locally and removes it after processing. Keep the code private.
+
+Approved devices exchange names, timer IDs, timing, type and state, session lengths, break cycle settings, daily goal and recent focus completion times over encrypted connections. A paired device can forward changes to its other approved peers on another network later. Event titles, custom labels, usage records, calendar selection, quiet rules and sound settings stay local. Paired devices store their identity key, trust list and last sync times locally.
+
+Turn sync off under Setup to stop networking. Revoke a device on each of its direct peers to remove access. This cannot erase records already received. Recent shared completions cover up to 30 days or 1,000 sessions. Your own progress totals can outlast this window.
+
+Optional update checks
+If you enable App updates in Setup, Time Left requests public release information from GitHub while the app is open. GitHub receives your IP address and a generic Time Left request header. GitHub does not receive calendar, usage, notification or timer data. The result and check time are saved locally. Turn checks off in Setup to clear them. Opening a release uses your browser. Downloads and installation are up to you.
 
 Your controls
 You can turn off quiet rules in the app and revoke calendar or notification access in Android Settings. Revoking calendar access stops new snoozes. Already snoozed notifications keep their scheduled return time. Clearing Time Left’s storage in Android Settings or uninstalling the app removes its locally saved data.

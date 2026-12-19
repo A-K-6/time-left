@@ -11,3 +11,9 @@ Kotlin: https://github.com/JetBrains/kotlin
 Kotlin coroutines: https://github.com/Kotlin/kotlinx.coroutines
 JetBrains Annotations: https://github.com/JetBrains/java-annotations
 Guava ListenableFuture: https://github.com/google/guava
+
+Other Apache License 2.0 libraries:
+Gson: https://github.com/google/gson
+ZXing Core: https://github.com/zxing/zxing
+OkHttp and OkHttp TLS: https://github.com/square/okhttp
+Okio: https://github.com/square/okio

@@ -93,6 +93,8 @@ data class TimerState(
     val focusesInCycle: Int = 0,
     val revision: Long = 0,
     val progress: FocusProgress? = null,
+    val replica: Replica? = null,
+    val mirrored: Boolean = false,
 ) {
     val nextBreakKind: TimerKind get() = if (focusesInCycle >= longBreakEvery) TimerKind.LONG_BREAK else TimerKind.BREAK
     val nextSessionKind: TimerKind get() = if (completed?.kind == TimerKind.FOCUS) nextBreakKind else TimerKind.FOCUS
@@ -102,11 +104,33 @@ data class TimerState(
         else -> breakMinutes
     }
 
+    // A settings dialog may stay open while a peer updates another field.
+    fun withDurations(focus: Int? = null, shortBreak: Int? = null, longBreak: Int? = null,
+                      every: Int? = null): TimerState {
+        val next = copy(focusMinutes = focus ?: focusMinutes, breakMinutes = shortBreak ?: breakMinutes,
+            longBreakMinutes = longBreak ?: longBreakMinutes, longBreakEvery = every ?: longBreakEvery)
+        require(next.focusMinutes in 1..180 && next.breakMinutes in 1..180 &&
+            next.longBreakMinutes in 1..180 && next.longBreakEvery in 1..12)
+        return next
+    }
+
+    // Only invalidate outstanding controls when the action or its target changes.
+    fun withActionRevisionFrom(previous: TimerState): TimerState {
+        val changed = active != previous.active || completed?.id != previous.completed?.id ||
+            nextSessionKind != previous.nextSessionKind || nextBreakKind != previous.nextBreakKind ||
+            focusMinutes != previous.focusMinutes || breakMinutes != previous.breakMinutes ||
+            longBreakMinutes != previous.longBreakMinutes
+        return copy(revision = if (changed) previous.revision + 1 else previous.revision)
+    }
+
     fun completeDue(now: Long, elapsedNow: Long, boot: Int, zone: ZoneId = ZoneId.systemDefault()): TimerState {
         val timer = active ?: return this
         if (timer.isPaused || timer.remaining(now, elapsedNow, boot) > 0) return this
         val finishedAt = timer.finishTime(now, elapsedNow, boot)
-        return copy(active = null, completed = timer,
+        // The shared receipt and local history must use the same instant, even
+        // for subsecond clock corrections ignored while the timer was running.
+        val finished = timer.copy(startedAt = finishedAt - timer.durationMillis, endsAt = finishedAt)
+        return copy(active = null, completed = finished,
             progress = if (timer.kind == TimerKind.FOCUS)
                 (progress ?: FocusProgress.importHistory(focusFinishedAt, now, zone)).record(finishedAt, zone) else progress,
             focusesInCycle = when (timer.kind) {

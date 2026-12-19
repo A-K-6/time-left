@@ -113,7 +113,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
 
     // Calendar suggestions need minute/event boundaries, not one-second page updates.
     // The active dial has its own small ticker; paused/idle pages do not tick.
-    LaunchedEffect(events) {
+    LaunchedEffect(events, revision, calendarRevision) {
         lifecycle.withVisibleUi {
             while (true) {
                 val at = System.currentTimeMillis()
@@ -487,25 +487,26 @@ private fun CountdownDigits(left: () -> Long, ink: androidx.compose.ui.graphics.
 }
 
 @Composable
-private fun PomodoroSettingsDialog(state: TimerState, onDismiss: () -> Unit, onSave: (Int, Int, Int, Int) -> Unit) {
-    var focus by rememberSaveable { mutableStateOf(state.focusMinutes.toString()) }
-    var short by rememberSaveable { mutableStateOf(state.breakMinutes.toString()) }
-    var long by rememberSaveable { mutableStateOf(state.longBreakMinutes.toString()) }
-    var every by rememberSaveable { mutableStateOf(state.longBreakEvery.toString()) }
-    val f = focus.toIntOrNull(); val s = short.toIntOrNull(); val l = long.toIntOrNull(); val e = every.toIntOrNull()
-    val valid = f != null && f in 1..180 && s != null && s in 1..180 && l != null && l in 1..180 && e != null && e in 1..12
+private fun PomodoroSettingsDialog(state: TimerState, onDismiss: () -> Unit, onSave: (Int?, Int?, Int?, Int?) -> Unit) {
+    var focus by rememberSaveable { mutableStateOf<String?>(null) }
+    var short by rememberSaveable { mutableStateOf<String?>(null) }
+    var long by rememberSaveable { mutableStateOf<String?>(null) }
+    var every by rememberSaveable { mutableStateOf<String?>(null) }
+    fun validEdit(text: String?, max: Int) = text == null || text.toIntOrNull()?.let { it in 1..max } == true
+    val valid = validEdit(focus, 180) && validEdit(short, 180) && validEdit(long, 180) && validEdit(every, 12)
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Your Pomodoro rhythm") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Saved for the app and both widgets. A running session keeps its current length.")
-            listOf(Triple("Focus · minutes", focus, { v: String -> focus = v.take(3) }),
-                Triple("Short break · minutes", short, { v: String -> short = v.take(3) }),
-                Triple("Long break · minutes", long, { v: String -> long = v.take(3) }),
-                Triple("Long break every · focuses", every, { v: String -> every = v.take(2) })).forEach { (label, value, change) ->
+            listOf(Triple("Focus · minutes", focus ?: state.focusMinutes.toString(), { v: String -> focus = v.take(3) }),
+                Triple("Short break · minutes", short ?: state.breakMinutes.toString(), { v: String -> short = v.take(3) }),
+                Triple("Long break · minutes", long ?: state.longBreakMinutes.toString(), { v: String -> long = v.take(3) }),
+                Triple("Long break every · focuses", every ?: state.longBreakEvery.toString(), { v: String -> every = v.take(2) })).forEach { (label, value, change) ->
                 OutlinedTextField(value, change, label = { Text(label) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
             Text("Sessions: 1–180 minutes. Long break: every 1–12 focuses. Nothing starts automatically.")
         }
-    }, confirmButton = { TextButton(onClick = { if (valid) onSave(f!!, s!!, l!!, e!!) }, enabled = valid) { Text("Save") } },
+    }, confirmButton = { TextButton(onClick = { if (valid) onSave(
+        focus?.toInt(), short?.toInt(), long?.toInt(), every?.toInt()) }, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
