@@ -31,3 +31,9 @@ See [Android app signing](https://developer.android.com/studio/publish/app-signi
 - Prepare the store listing, screenshots, contact information and content rating. Use synthetic calendar data for screenshots. Upload the signed bundle to a Play testing track and check installation, upgrade, permission disclosures, alarms, notification snoozing and widgets on actual devices.
 - Verify the legal registration location is supported for the store account and review which account details are published. [Supported Google Play locations](https://support.google.com/googleplay/android-developer/answer/9306917) · [Developer account details](https://support.google.com/googleplay/android-developer/answer/13628312)
 - Personal Play developer accounts created after November 13, 2023 need a closed test with at least 12 opted-in testers for 14 consecutive days before applying for production access. [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465)
+
+## Website and downloads
+
+Keep the platform versions, filenames and upgrade notes in the root README and `site/index.html` aligned with the published GitHub release. Check each link anonymously and confirm the tag points to the source used to build the packages.
+
+GitHub Pages serves the root of `gh-pages`. To publish the committed website from the repository root on main, run `git subtree push --prefix=site https://github.com/A-K-6/time-left.git gh-pages`. Check [the public page](https://a-k-6.github.io/time-left/) after deployment.
