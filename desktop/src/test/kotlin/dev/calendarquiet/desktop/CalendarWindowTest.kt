@@ -214,12 +214,12 @@ class CalendarWindowTest {
         val path = folder.root.toPath()
         val updates = Updates(path) {}
         assertFalse(updates.checks.enabled)
-        assertEquals("0.3.0", updates.version)
+        assertEquals("0.4.0", updates.version)
         updates.setEnabled(true)
         assertTrue(Updates(path) {}.checks.enabled)
-        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.8.0","releaseVersion":"0.4.0"}""")
+        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.5.0"}""")
         val restored = Updates(path) {}
-        assertEquals("0.4.0", restored.offer?.version)
+        assertEquals("0.5.0", restored.offer?.version)
         restored.setEnabled(false)
         assertFalse(Updates(path) {}.checks.enabled)
         assertNull(restored.offer)

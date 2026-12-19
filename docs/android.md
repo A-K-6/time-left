@@ -71,7 +71,7 @@ v0.4.0 improves countdown presentation and reduces unnecessary work. See [perfor
 4. Edit the starter Focus rule or add a rule. Select calendars, timing, reminder text and apps to snooze.
 5. Put the marker in an event, turn automation on, and inspect **Rules → View quiet schedule**. Enabling automation also applies rules to events already underway.
 
-Calendar Quiet reads calendar data already synced to Android. It has no Google OAuth client, backend, Internet permission, analytics, accessibility service or busy polling loop. Sync freshness depends on the calendar account's own sync settings.
+Calendar Quiet reads calendar data already synced to Android. The Internet permission supports optional [nearby sync](nearby-devices.md) and daily release checks on GitHub. Both are off by default in **Setup**. Time Left has no Google OAuth client on Android, hosted sync service or analytics. Sync freshness depends on the calendar account's own sync settings.
 
 ## Background behavior
 

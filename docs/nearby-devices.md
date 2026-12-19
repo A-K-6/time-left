@@ -1,6 +1,6 @@
 # Nearby devices · local V1
 
-This is a development build. Public release v0.7.0 does not include local sync.
+Available from Android 0.8.0 and desktop 0.4.0. Local sync is off by default.
 
 ## Pair once
 

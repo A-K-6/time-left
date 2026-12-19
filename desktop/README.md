@@ -1,32 +1,28 @@
 # Time Left for macOS and Linux
 
-> This guide covers desktop 0.2.0 on this branch. For the current installers, see [Downloads](../README.md#download) and the [0.3.0 guide](https://github.com/A-K-6/time-left/blob/v0.7.0/desktop/README.md).
-
 Packaged desktop builds include a Java runtime. You can run them without an Android SDK or a phone connection.
 
-For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). The feature is off by default in development builds.
+For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Current source build · 0.3.0
+## Current source build · 0.4.0
 
-**Time Left** is the main Mac app. The 0.3.0 build installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
+**Time Left** is the main Mac app. The 0.4.0 build installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Published downloads · 0.2.0
+## Downloads
 
 ### Mac
 
-1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-macos.pkg) for Apple silicon and Intel.
+1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-macos.pkg) for Apple silicon and Intel.
 2. Quit any running copy of Time Left. Double-click `time-left-macos.pkg` and follow the installer.
-3. Open **Time Left Desktop** in **Applications**.
+3. Open **Time Left** in **Applications**.
 
 This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
 
-For manual installation, [download the ZIP](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-macos.zip), unzip it and drag `Time Left Desktop.app` to Applications.
-
 ### Linux
 
-On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left_0.2.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/desktop-v0.2.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left_0.4.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
-## Use the timer in 0.3.0
+## Use the timer in 0.4.0
 
 Choose a preset or **Custom** for one session. To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Switching does not mark the interrupted timer complete.
 
@@ -58,7 +54,7 @@ Choose **Open calendar** next to the timer. Click a date in the small month or u
 - **[ / ]** selects the previous or next event. **E** or **Enter** opens it. **⌘ D** duplicates the title and time without copying guests. **Delete** asks before removing a writable event. **Esc** clears selection, then returns to the timer.
 - **⌘ ↑ / ↓** proposes moving an editable timed event by 15 minutes. Add **Shift** to adjust its end instead. Review the change and press **⌘ Enter** or **⌘ S** to save. **Esc** cancels the draft. Use **Ctrl** in place of **⌘** on Linux.
 
-**On this device** saves events locally. **Open .ics** links one read-only file up to 16 MiB and 20,000 occurrences per scan. Use **Manage .ics** to replace or remove the link. The original file stays in place. The app refreshes connected sources on launch, on **Refresh** and about every five minutes.
+**On this device** saves events locally. **Open .ics** links one read-only file up to 16 MiB and 20,000 occurrences per scan. Use **Manage .ics** to replace or remove the link. The original file stays in place. The app reloads sources at launch and on **Refresh**. It also checks for changes when you return and periodically while visible.
 
 Timer suggestions look seven days ahead and skip all-day, cancelled, free and declined Google events. An exported file may lack your RSVP. A running timer keeps its original deadline if an event changes. **Count down to a time** works without a calendar.
 
@@ -76,7 +72,7 @@ Use **Other calendars → Google settings → Reconnect** if sign-in expires. Yo
 
 ## Local data and privacy
 
-`timer.properties` stores preferences, the calendar file path, recent focus completions and the active or last completed timer, including its title. `calendar.json` holds local events and calendar visibility settings. `google-account.json` stores the OAuth client and refresh token in a file readable and writable only by your user account. These files are unencrypted. Keep them private. Google events are loaded into memory and the app excludes event titles from desktop notification commands.
+`timer.properties` stores preferences, the calendar file path, recent focus completions and the active or last completed timer, including its title. `calendar.json` holds local events and calendar visibility settings. `google-account.json` stores the OAuth client and refresh token in a file readable and writable only by your user account. Optional local pairing stores the device private key in `nearby.pem` and approved peers in `nearby.properties`. These files are unencrypted. Keep them private. Google events are loaded into memory and the app excludes event titles from desktop notification commands.
 
 - macOS uses `~/Library/Application Support/Time Left/`.
 - Linux uses `$XDG_STATE_HOME/time-left/` or `~/.local/state/time-left/`.
@@ -103,7 +99,7 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.7.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.8.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -
