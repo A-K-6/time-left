@@ -33,7 +33,7 @@ class TimerCoordinator(private val context: Context) {
     val state = mutableState.asStateFlow()
     private val devices = MutableStateFlow("Devices")
     val deviceHeading = devices.asStateFlow()
-    val nearby = dev.calendarquiet.core.Nearby(context.noBackupFilesDir, "Android") { edit ->
+    val nearby = dev.calendarquiet.core.Nearby(context.noBackupFilesDir, "Android", mutableState.value.replica) { edit ->
         kotlinx.coroutines.runBlocking {
             mutex.withLock {
                 // Settle a local deadline before merging the same completion

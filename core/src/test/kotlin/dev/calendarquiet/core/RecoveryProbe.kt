@@ -20,7 +20,7 @@ object RecoveryProbe {
         val lock = Any()
         var state = TimerState()
         fun read() = synchronized(lock) { state }
-        fun open() = Nearby(local, role) { edit ->
+        fun open() = Nearby(local, role, read().replica) { edit ->
             synchronized(lock) { state = edit(state); state }
         }
         var app = open()
@@ -83,6 +83,11 @@ object RecoveryProbe {
                     app.changed()
                 }
                 barrier("$i-pending")
+                if (!host) {
+                    // Reconstruct from the last trusted file without a graceful close.
+                    app = open()
+                    check(app.status().devices.single().pending)
+                }
                 val begin = System.nanoTime()
                 if (!host) app.start()
                 await("reconnection $i") {

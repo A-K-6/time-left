@@ -40,7 +40,7 @@ data class NearbyStatus(val enabled: Boolean, val name: String, val message: Str
 }
 
 // Both platform adapters run edits on the same serialized path as their timer controls.
-class Nearby(private val directory: File, defaultName: String,
+class Nearby(private val directory: File, defaultName: String, initial: Replica? = null,
              private val transact: ((TimerState) -> TimerState) -> TimerState) : AutoCloseable {
     private val file = directory.resolve("nearby.properties")
     // Never use partially loaded approvals, or overwrite a file we could not read.
@@ -50,10 +50,16 @@ class Nearby(private val directory: File, defaultName: String,
     private val prefs = loaded.getOrDefault(Properties())
     private val identity by lazy { Identity(directory) }
     @Volatile private var name = prefs.getProperty("name", defaultName.take(32))
+    // The timer is the source of truth. A process kill can prevent close() from
+    // persisting a pending bit, but cannot change the last hash the peer confirmed.
+    private val agreements = mutableMapOf<String, String>()
     private val peers = prefs.stringPropertyNames().filter { it.startsWith("peer.") }.associate {
         val id = it.drop(5)
+        val confirmed = prefs.getProperty("agreed.$id")
+        if (confirmed != null) agreements[id] = confirmed
         id to Device(id, prefs.getProperty(it), prefs.getProperty("last.$id")?.toLongOrNull() ?: 0,
-            pending = prefs.getProperty("pending.$id").toBoolean())
+            pending = if (confirmed != null && initial != null) confirmed != initial.hash
+                else prefs.getProperty("pending.$id").toBoolean())
     }.toMutableMap()
     private val endpoints = peers.keys.mapNotNull { peer ->
         prefs.getProperty("endpoint.$peer")?.let(::endpoint)?.let { peer to it }
@@ -98,6 +104,7 @@ class Nearby(private val directory: File, defaultName: String,
         peers.values.forEach {
             if (it.id == removing) return@forEach
             data.setProperty("peer." + it.id, it.name)
+            agreements[it.id]?.let { hash -> data.setProperty("agreed." + it.id, hash) }
             endpoints[it.id]?.let { address -> data.setProperty("endpoint." + it.id, address.literal()) }
             if (it.pending) data.setProperty("pending." + it.id, "true")
             data.setProperty("last." + it.id, it.lastSync.toString())
@@ -224,6 +231,7 @@ class Nearby(private val directory: File, defaultName: String,
         save(removing = id)
         cancel()
         peers.remove(id)
+        agreements.remove(id)
         endpoints.remove(id)
         connected.remove(id)
         network?.drop(id)
@@ -496,8 +504,9 @@ class Nearby(private val directory: File, defaultName: String,
                     val synced = matches && version == revision
                     val last = if (synced) System.currentTimeMillis() else previous.lastSync
                     peers[peer] = Device(peer, remoteName, last, pending = !synced)
-                    if (previous.pending != !synced) updateHeading()
-                    if (previous.name != remoteName || last / MINUTE != previous.lastSync / MINUTE) save()
+                    if (previous.pending == synced) updateHeading()
+                    val newlyConfirmed = synced && agreements.put(peer, remoteHash) != remoteHash
+                    if (newlyConfirmed || previous.name != remoteName || last / MINUTE != previous.lastSync / MINUTE) save()
                     // Confirm a merge immediately. If versions keep disagreeing,
                     // fall back to the heartbeat instead of looping at wire speed.
                     agreed = if (!matches && !retrying) -1 else version

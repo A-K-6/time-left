@@ -14,7 +14,7 @@ internal class DesktopModel(
     var onUpdate: () -> Unit = {}
     var onDevices: (String) -> Unit = {}
     val updates = Updates(store.directory) { onUpdate() }
-    val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", ::receive)
+    val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", initial.timers.replica, ::receive)
     init { nearby.observeHeading { text -> SwingUtilities.invokeLater { onDevices(text) } } }
     val session = DesktopSession(initial, store::save, nearby::record, nearby::changed) { before, next, finished ->
         SwingUtilities.invokeLater { onCommit(before, next, finished) }

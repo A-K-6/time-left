@@ -7,6 +7,20 @@ import java.net.InetAddress
 class NearbyTest {
     @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
 
+    @Test fun anOfflineEditSurvivesProcessDeathBeforeTheDeviceListWasSaved() {
+        val peer = digest(byteArrayOf(2))
+        val initial = Replica.record(TimerState(), TimerState(focusMinutes = 34))
+        val saved = initial.replica!!
+        val edited = Replica.record(initial, initial.withDurations(focus = 39)).replica!!
+        directory.root.resolve("nearby.properties").writeText(
+            "peer.$peer=Phone\nlast.$peer=1234\nagreed.$peer=${saved.hash}\n")
+        fun restored(replica: Replica) = Nearby(directory.root, "Laptop", replica) { error("Offline") }
+            .status().devices.single()
+        assertFalse(restored(saved).pending)
+        assertTrue(restored(edited).pending)
+        assertEquals(1234L, restored(edited).lastSync)
+    }
+
     @Test fun connectionAloneDoesNotImplyAgreementAndDisabledSyncCannotLookLive() {
         val device = Device("p", "Tablet", online = true)
         assertEquals("Connected · Synchronizing", device.stateLabel(true))
