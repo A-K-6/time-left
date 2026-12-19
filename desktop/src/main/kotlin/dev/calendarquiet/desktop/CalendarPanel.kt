@@ -108,7 +108,9 @@ internal class CalendarPanel(
             add(duplicate)
             add(remove)
             add(compactButton("Shortcuts", commands::show))
-            add(compactButton("Event list") { listEvents() })
+            add(compactButton("Event list") { listEvents() }.apply {
+                toolTipText = if (mac) "Find events (⌘F)" else "Find events (Ctrl+F)"
+            })
         }
         add(sidebar, BorderLayout.WEST)
         add(JPanel(BorderLayout()).apply {
@@ -133,6 +135,8 @@ internal class CalendarPanel(
             bind(KeyEvent.VK_D, "Day view") { navigate(chosen, 1) }
             bind(KeyEvent.VK_W, "Week view") { navigate(chosen, 7) }
             bind(KeyEvent.VK_L, "Event list", action = ::listEvents)
+            bind(KeyEvent.VK_F, "Find events", mod, ::listEvents)
+            bind(KeyEvent.VK_1, "Back to timer", mod, back)
             bind(KeyEvent.VK_CLOSE_BRACKET, "Select next event") { cycle(1) }
             bind(KeyEvent.VK_OPEN_BRACKET, "Select previous event") { cycle(-1) }
             bind(KeyEvent.VK_ENTER, "Open selected event", action = ::openSelection)
@@ -398,13 +402,10 @@ internal class CalendarPanel(
     private fun listEvents() {
         val entries = visibleEvents()
         if (entries.isEmpty()) return JOptionPane.showMessageDialog(this, "No events in this view.")
-        val list = JList(entries.map {
-            local(it.start).format(DateTimeFormatter.ofPattern("EEE d MMM")) +
-                (if (it.allDay) "   All day" else "   " + time(it.start)) + "     " + it.title
-        }.toTypedArray()).apply { selectedIndex = 0; fixedCellHeight = 32 }
-        val answer = JOptionPane.showOptionDialog(this, JScrollPane(list).apply { preferredSize = Dimension(440, 265) },
-            "Events", JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, arrayOf("Open", "Cancel"), "Open")
-        if (answer == 0) entries.getOrNull(list.selectedIndex)?.let { edit(it, it) }
+        commands.events(entries, model.sources) {
+            if (it !in visibleEvents()) problem("Calendar changed. Search again to open this event.")
+            else { select(it); timeline.reveal(it); edit(it, it) }
+        }
     }
 
     private fun problem(text: String?) {

@@ -408,6 +408,51 @@ class CalendarWindowTest {
         } finally { edt { window.dispose() } }
     }
 
+    @Test fun eventSearchFiltersVisibleTitlesAndSourcesAndOpensReadOnlyDetails() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val source = CalendarSource(SYSTEM + "lab", "Design group", 0x684687, false)
+        val start = java.time.LocalDate.now().midnight() + 10 * 3600000L
+        val event = Appointment(source.id, "طرح Review", start, start + 3600000, editable = false)
+        val model = edt {
+            ScheduleModel(folder.root.toPath(), null, { _, _ -> DeviceData(listOf(source), listOf(event)) }) { true }
+        }
+        val window = edt {
+            val panel = CalendarPanel(model, {}, { true }, {})
+            JFrame().apply {
+                contentPane = panel
+                setSize(1100, 750)
+                isVisible = true
+                model.onChange = panel::update
+                model.start()
+                panel.open()
+                model.useDevice(true) {}
+            }
+        }
+        fun dialog(title: String) = window.ownedWindows.filterIsInstance<JDialog>()
+            .firstOrNull { it.isShowing && it.title == title }
+        try {
+            await { !model.loading && !model.working && event in model.events }
+            edt { SwingUtilities.invokeLater { window.button("Event list").doClick(0) } }
+            await { dialog("Events") != null }
+            edt {
+                val search = requireNotNull(dialog("Events"))
+                val input = search.descendants().filterIsInstance<JTextField>().single()
+                val results = search.descendants().filterIsInstance<JList<*>>().single()
+                input.text = "absent"
+                assertEquals(0, results.model.size)
+                input.postActionEvent()
+                assertTrue(search.isShowing)
+                input.text = "DESIGN"
+                assertEquals(1, results.model.size)
+                input.text = "طرح rev"
+                assertEquals(1, results.model.size)
+                input.postActionEvent()
+            }
+            await { dialog("Event details") != null }
+            edt { requireNotNull(dialog("Event details")).button("Close").doClick(0) }
+        } finally { edt { window.dispose(); model.close() } }
+    }
+
     @Test fun returningUpdatesDeviceEventsWithoutMovingTheRunningDeadline() {
         val path = folder.root.toPath()
         val now = System.currentTimeMillis()

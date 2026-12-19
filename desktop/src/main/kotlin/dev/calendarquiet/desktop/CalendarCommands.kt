@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.event.*
 import javax.swing.*
@@ -21,16 +22,53 @@ internal class CalendarCommands(private val owner: JPanel) {
         })
     }
 
-    fun show() {
-        val search = JTextField().apply {
-            putClientProperty("JTextField.placeholderText", "Find a command or shortcut")
-            getAccessibleContext().accessibleName = "Find a command"
+    fun show() = picker("Calendar commands", "Find a command or shortcut", commands, false)
+
+    fun events(entries: List<Appointment>, sources: List<CalendarSource>, open: (Appointment) -> Unit) {
+        val byId = sources.associateBy { it.id }
+        val choices = entries.map { event ->
+            val source = byId[event.calendar]
+            val access = if (event.editable && source?.writable == true) "" else "Read only   ·   "
+            Command(event.title.ifBlank { "Busy" }, access + event.period() + "   ·   " +
+                (source?.name ?: "Unavailable")) { open(event) }
         }
-        val list = JList<String>().apply { fixedCellHeight = 30; selectionMode = ListSelectionModel.SINGLE_SELECTION }
-        var matches = commands.toList()
+        picker("Events", "Find an event or calendar in this view", choices, true)
+    }
+
+    private fun picker(title: String, prompt: String, choices: List<Command>, events: Boolean) {
+        val search = JTextField().apply {
+            putClientProperty("JTextField.placeholderText", prompt)
+            getAccessibleContext().accessibleName = prompt
+        }
+        val list = JList<Command>().apply {
+            fixedCellHeight = if (events) 56 else 32
+            fixedCellWidth = if (events) 480 else 390
+            selectionMode = ListSelectionModel.SINGLE_SELECTION
+            val name = label("")
+            val hint = label("", 12, muted)
+            val row = JPanel(BorderLayout(8, 2)).apply {
+                border = BorderFactory.createEmptyBorder(5, 10, 5, 10)
+                add(name, BorderLayout.CENTER)
+                add(hint, if (events) BorderLayout.SOUTH else BorderLayout.EAST)
+            }
+            cellRenderer = ListCellRenderer { _, value, _, selected, _ ->
+                row.background = if (selected) mint else white
+                name.text = value.name
+                name.font = textFace(value.name, 14, events)
+                hint.text = value.hint
+                hint.font = textFace(value.hint, 12)
+                row.accessibleContext.accessibleName = value.name + ", " + value.hint
+                row
+            }
+        }
+        val count = label("", 12, muted)
+        val open = button(if (events) "Open" else "Run") { search.postActionEvent() }.primary()
         fun filter() {
-            matches = commands.filter { it.name.contains(search.text, true) || it.hint.contains(search.text, true) }
-            list.setListData(matches.map { it.name + "     " + it.hint }.toTypedArray())
+            val query = search.text.trim()
+            val matches = choices.filter { it.name.contains(query, true) || it.hint.contains(query, true) }
+            list.setListData(matches.toTypedArray())
+            open.isEnabled = matches.isNotEmpty()
+            count.text = if (matches.isEmpty()) "No matches" else "${matches.size} of ${choices.size}"
             if (matches.isNotEmpty()) list.selectedIndex = 0
         }
         filter()
@@ -41,13 +79,24 @@ internal class CalendarCommands(private val owner: JPanel) {
         })
         val content = panel("insets 6, wrap, gapy 8, fill", "[grow,fill]").apply {
             add(search, "h 36!")
-            add(JScrollPane(list).apply { preferredSize = Dimension(390, 280) })
+            add(JScrollPane(list).apply { preferredSize = Dimension(list.fixedCellWidth + 24, 288) })
+            add(count, "split 3, growx")
+            add(button("Cancel") { SwingUtilities.getWindowAncestor(this).dispose() }.quiet())
+            add(open)
         }
-        val pane = object : JOptionPane(content, PLAIN_MESSAGE, OK_CANCEL_OPTION) {
-            override fun selectInitialValue() { search.requestFocusInWindow() }
+        val dialog = JDialog(SwingUtilities.getWindowAncestor(owner), title, java.awt.Dialog.ModalityType.APPLICATION_MODAL)
+        dialog.contentPane = content.apply { border = BorderFactory.createEmptyBorder(8, 8, 8, 8) }
+        dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        dialog.rootPane.defaultButton = open
+        dialog.rootPane.registerKeyboardAction({ dialog.dispose() }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW)
+        dialog.pack()
+        dialog.setLocationRelativeTo(owner)
+        var chosen: Command? = null
+        fun accept() {
+            chosen = list.selectedValue ?: return
+            dialog.dispose()
         }
-        val dialog = pane.createDialog(owner, "Calendar commands")
-        fun accept() { if (list.selectedIndex >= 0) pane.value = JOptionPane.OK_OPTION }
         search.addActionListener { accept() }
         search.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
@@ -56,21 +105,24 @@ internal class CalendarCommands(private val owner: JPanel) {
                     KeyEvent.VK_DOWN -> 1
                     else -> return
                 }
-                if (matches.isNotEmpty()) {
-                    list.selectedIndex = (list.selectedIndex + delta).mod(matches.size)
+                if (list.model.size > 0) {
+                    list.selectedIndex = (list.selectedIndex + delta).mod(list.model.size)
                     list.ensureIndexIsVisible(list.selectedIndex)
                 }
                 e.consume()
             }
         })
         list.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) accept() }
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2 && list.getCellBounds(list.selectedIndex, list.selectedIndex)?.contains(e.point) == true)
+                    accept()
+            }
         })
         dialog.addWindowListener(object : WindowAdapter() {
             override fun windowOpened(e: WindowEvent) { search.requestFocusInWindow() }
         })
         dialog.isVisible = true
         dialog.dispose()
-        if (pane.value == JOptionPane.OK_OPTION) matches.getOrNull(list.selectedIndex)?.action?.invoke()
+        chosen?.action?.invoke()
     }
 }
