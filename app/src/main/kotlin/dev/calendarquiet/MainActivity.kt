@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (quietApp.timers.nearby.enabled) runCatching { NearbyService.start(this) }
         registerReceiver(clockChanges, android.content.IntentFilter().apply {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -70,7 +69,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun refresh() {
         quietApp.scope.launch { quietApp.automation.reconcile(fromUi = true) }
-        quietApp.scope.launch { quietApp.timers.refresh(restoreNotification = true) }
+        quietApp.scope.launch { quietApp.refreshTimerSurfaces(restore = true) }
     }
 
     private fun requestAccess(kind: String) {

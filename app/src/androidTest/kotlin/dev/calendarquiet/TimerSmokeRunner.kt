@@ -219,6 +219,17 @@ class TimerSmokeRunner : Instrumentation() {
                 check(timers.state.value.progress == imported.progress && timers.state.value.revision == migrationRevision)
                 messages.append("PASS: v0.2.2 settings and history migrate without reset\n"); passed++
 
+                for (damaged in listOf("{", """{"focusMinutes":37,"replica":"invalid"}""",
+                        """{"progress":{"trackedFrom":"2026-04-14","days":{"damaged":4}}}""",
+                        """{"focusFinishedAt":"not an array"}""", """{"active":{"id":"incomplete"}}""")) {
+                    check(prefs.edit().putString("state", damaged).commit())
+                    check(runCatching { TimerCoordinator(context).refresh() }.isFailure)
+                    check(prefs.getString("state", null) == damaged)
+                }
+                TimerStore(context).write(imported)
+                check(TimerCoordinator(context).state.value == imported)
+                messages.append("PASS: damaged timer, history and receipts block replacement until repaired\n"); passed++
+
                 TimerStore(context).write(TimerState(revision = 2000))
                 timers = TimerCoordinator(context)
                 timers.startDuration(TimerKind.FOCUS, 1)

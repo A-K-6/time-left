@@ -10,11 +10,6 @@ class NearbyService : Service() {
     private var multicast: WifiManager.MulticastLock? = null
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val nearby = quietApp.timers.nearby
-        if (!nearby.enabled) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         val channel = "local_devices"
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(channel, "Nearby devices", NotificationManager.IMPORTANCE_LOW))
@@ -27,14 +22,19 @@ class NearbyService : Service() {
             multicast = applicationContext.getSystemService(WifiManager::class.java)
                 ?.createMulticastLock("TimeLeft:Nearby")?.apply { acquire() }
         }
-        quietApp.scope.launch {
-            runCatching { nearby.start() }.onFailure { stopSelf(startId) }
+        quietApp.scope.launch(quietApp.nearbyDispatcher) {
+            runCatching {
+                val nearby = quietApp.timers.nearby
+                if (nearby.enabled) nearby.start() else stopSelf(startId)
+            }.onFailure { stopSelf(startId) }
         }
         return START_STICKY
     }
     override fun onDestroy() {
         multicast?.let { if (it.isHeld) it.release() }
-        runCatching { quietApp.timers.nearby.close() }
+        quietApp.scope.launch(quietApp.nearbyDispatcher) {
+            runCatching { quietApp.timers.nearby.close() }
+        }
         super.onDestroy()
     }
     companion object {

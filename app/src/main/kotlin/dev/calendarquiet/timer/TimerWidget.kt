@@ -24,7 +24,7 @@ open class TimerWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         context.quietApp.scope.launch {
-            try { context.quietApp.timers.refresh(forcePresentation = true) }
+            try { context.quietApp.refreshTimerSurfaces(force = true) }
             finally { pending.finish() }
         }
     }

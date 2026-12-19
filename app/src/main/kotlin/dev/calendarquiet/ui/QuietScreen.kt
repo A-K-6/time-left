@@ -50,15 +50,53 @@ private data class Access(val calendar: Boolean, val reminders: Boolean, val sno
 
 @Composable
 fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int = 0) {
+    val app = context.quietApp
+    var attempt by remember { mutableIntStateOf(0) }
+    val startup by produceState<Result<Pair<List<Rule>, Updates>>?>(null, app, attempt) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                app.timers.refresh()
+                app.automation.store.rules() to Updates(app)
+            }
+        }
+    }
+    val ready = startup?.getOrNull()
+    if (ready == null) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+                Text("Time Left", style = MaterialTheme.typography.headlineMedium)
+                if (startup == null) LinearProgressIndicator()
+                else {
+                    Text("Couldn’t open your saved data. Check available storage and try again. Keep the app installed to preserve your history.")
+                    Button(onClick = { attempt++ }) { Text("Retry") }
+                }
+            }
+        }
+        return
+    }
+    val lifecycle = context.uiLifecycle()
+    LaunchedEffect(lifecycle) {
+        lifecycle.withVisibleUi {
+            if (app.timers.nearby.enabled) runCatching { dev.calendarquiet.NearbyService.start(context) }
+        }
+    }
+    QuietContent(context, revision, onRequestAccess, openTimerRequest, ready.first, ready.second)
+}
+
+@Composable
+private fun QuietContent(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int,
+    initialRules: List<Rule>, updates: Updates) {
     val automation = context.quietApp.automation
-    val updates = rememberUpdates(context)
+    checkForUpdates(context, updates)
     val timerState by context.quietApp.timers.state.collectAsState()
     val calendarCache = context.quietApp.uiCalendars
     val status by automation.status.collectAsState()
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var rules by remember { mutableStateOf(automation.store.rules()) }
+    var rules by remember { mutableStateOf(initialRules) }
     var enabled by remember { mutableStateOf(automation.store.enabled) }
     var editing by remember { mutableStateOf<Rule?>(null) }
     var calendars by remember { mutableStateOf(calendarCache.peekSources().orEmpty()) }
@@ -155,8 +193,10 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
         busy = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { automation.updateRules(transform) }
-                rules = automation.store.rules()
+                rules = withContext(Dispatchers.IO) {
+                    automation.updateRules(transform)
+                    automation.store.rules()
+                }
                 if (close) editing = null
             } catch (exception: Exception) { error = exception.message ?: "Could not save the rule." }
             finally { busy = false }

@@ -35,8 +35,7 @@ internal class Updates(context: Context) {
 }
 
 @Composable
-internal fun rememberUpdates(context: Context): Updates {
-    val updates = remember(context) { Updates(context.applicationContext) }
+internal fun checkForUpdates(context: Context, updates: Updates) {
     val lifecycle = context.uiLifecycle()
     LaunchedEffect(updates, updates.checks.enabled) {
         if (!updates.checks.enabled) return@LaunchedEffect
@@ -52,7 +51,6 @@ internal fun rememberUpdates(context: Context): Updates {
             }
         }
     }
-    return updates
 }
 
 @Composable

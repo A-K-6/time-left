@@ -12,19 +12,30 @@ import org.json.JSONObject
 class TimerStore(context: Context) {
     private val prefs = context.getSharedPreferences("timers", Context.MODE_PRIVATE)
 
-    fun read(): TimerState = runCatching {
-        val json = JSONObject(prefs.getString("state", "{}") ?: "{}")
-        val history = json.optJSONArray("focusFinishedAt") ?: JSONArray()
-        val replica = dev.calendarquiet.core.Replica.restore(json.optString("replica").ifEmpty { null })
-        TimerState(json.optJSONObject("active")?.toCountdown(), json.optJSONObject("completed")?.toCountdown(),
-            List(history.length()) { history.getLong(it) },
-            json.optInt("focusMinutes", 25).coerceIn(1, 180), json.optInt("breakMinutes", 5).coerceIn(1, 180),
-            json.optInt("longBreakMinutes", 15).coerceIn(1, 180),
-            json.optInt("longBreakEvery", 4).coerceIn(1, 12),
-            json.optInt("focusesInCycle", 0).coerceIn(0, 12), json.optLong("revision", 0),
-            json.optJSONObject("progress")?.let { readProgress(it) },
-            replica, replica != null && json.optBoolean("mirrored"))
-    }.getOrDefault(TimerState())
+    // Missing keys belong to older releases. A present but unreadable value
+    // must not become an empty history on the next background refresh.
+    fun read(): TimerState {
+        try {
+            val json = JSONObject(prefs.getString("state", null) ?: return TimerState())
+            fun obj(key: String) = if (json.isNull(key)) null else json.getJSONObject(key)
+            fun int(key: String, default: Int, range: IntRange) =
+                if (!json.has(key)) default else json.getInt(key).also { require(it in range) }
+            val history = if (json.has("focusFinishedAt")) json.getJSONArray("focusFinishedAt") else JSONArray()
+            val replica = if (json.isNull("replica")) null
+                else requireNotNull(dev.calendarquiet.core.Replica.restore(json.getString("replica")))
+            val active = obj("active")?.toCountdown()
+            val completed = obj("completed")?.toCountdown()
+            require(active == null || completed == null)
+            return TimerState(active, completed, List(history.length()) { history.getLong(it) },
+                int("focusMinutes", 25, 1..180), int("breakMinutes", 5, 1..180),
+                int("longBreakMinutes", 15, 1..180), int("longBreakEvery", 4, 1..12),
+                int("focusesInCycle", 0, 0..12), json.optLong("revision", 0),
+                obj("progress")?.let { readProgress(it) }, replica, replica != null && json.optBoolean("mirrored"))
+        } catch (_: Exception) {
+            // JSON parser exceptions can contain private text.
+            throw java.io.IOException("Could not read the saved timer.")
+        }
+    }
 
     fun write(state: TimerState) {
         val json = JSONObject().put("focusMinutes", state.focusMinutes).put("breakMinutes", state.breakMinutes)
@@ -44,25 +55,21 @@ class TimerStore(context: Context) {
         check(prefs.edit().putString("state", json.toString()).commit()) { "Could not save your timer." }
     }
 
-    fun calendarIds(): Set<Long>? = prefs.getStringSet("calendar_ids", null)?.mapNotNull { it.toLongOrNull() }?.toSet()
+    fun calendarIds(): Set<Long>? = prefs.getStringSet("calendar_ids", null)?.map { it.toLong() }?.toSet()
     fun selectCalendars(ids: Set<Long>?) {
         check(prefs.edit().putStringSet("calendar_ids", ids?.map { it.toString() }?.toSet()).commit()) {
             "Could not save calendar selection."
         }
     }
 
-    private fun readProgress(json: JSONObject): FocusProgress? {
-        val raw = json.optJSONObject("days") ?: return null
+    private fun readProgress(json: JSONObject): FocusProgress {
+        val raw = json.getJSONObject("days")
         val days = buildMap {
-            raw.keys().forEach { key ->
-                val day = runCatching { LocalDate.parse(key) }.getOrNull()
-                val count = raw.optInt(key, 0)
-                if (day != null && count > 0) put(day, count)
-            }
+            raw.keys().forEach { key -> put(LocalDate.parse(key), raw.getInt(key)) }
         }
-        val since = runCatching { LocalDate.parse(json.getString("trackedFrom")) }.getOrNull()
-            ?: days.keys.minOrNull() ?: LocalDate.now()
-        return FocusProgress(since, days, json.optInt("dailyGoal", 4).coerceIn(1, 12))
+        val since = if (json.has("trackedFrom")) LocalDate.parse(json.getString("trackedFrom"))
+            else days.keys.minOrNull() ?: LocalDate.now()
+        return FocusProgress(since, days, if (json.has("dailyGoal")) json.getInt("dailyGoal") else 4)
     }
 
     private fun Countdown.toJson() = JSONObject().put("id", id).put("kind", kind.name).put("title", title)
