@@ -102,14 +102,126 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun delayedDeviceSaveDiscardsOldReadAndRefreshesBeforeAcceptingAnotherWrite() {
+        val path = folder.root.toPath()
+        val source = CalendarSource(SYSTEM + "work", "Work · Google", 0, true)
+        val now = System.currentTimeMillis()
+        val original = Appointment(source.id, "Review", now, now + 600000, etag = "v1")
+        val moved = original.adjust(15)
+        val confirmed = moved.copy(etag = "v2")
+        val external = confirmed.copy(title = "Other device", etag = "v3")
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val writes = java.util.concurrent.atomic.AtomicInteger()
+        val startSave = java.util.concurrent.CountDownLatch(1)
+        val finishSave = java.util.concurrent.CountDownLatch(1)
+        val finishRead = java.util.concurrent.CountDownLatch(1)
+        val saved = CompletableFuture<String?>()
+        var notify: (() -> Unit)? = null
+        val model = edt {
+            ScheduleModel(path, null, { _, _ ->
+                val row = when (reads.incrementAndGet()) {
+                    1 -> original
+                    2 -> {
+                        // Simulate a provider returning the old snapshot even after cancellation.
+                        try { finishRead.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+                        original
+                    }
+                    3 -> {
+                        check(finishRead.await(5, TimeUnit.SECONDS))
+                        confirmed
+                    }
+                    else -> external
+                }
+                DeviceData(listOf(source), listOf(row))
+            }, deviceWriter = { old, next ->
+                check(!SwingUtilities.isEventDispatchThread() && old == original && next == moved)
+                writes.incrementAndGet()
+                startSave.countDown()
+                check(finishSave.await(5, TimeUnit.SECONDS))
+            }, watchDevice = { listener -> notify = listener; AutoCloseable {} }) { true }
+                .apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.loading && model.events == listOf(original) }
+            edt { model.refresh() }
+            await { reads.get() == 2 }
+            edt { model.edit(original, moved) { saved.complete(it) } }
+            assertTrue(startSave.await(3, TimeUnit.SECONDS))
+            edt {
+                assertTrue(model.working)
+                model.edit(original, moved) { assertNotNull(it) }
+            }
+            finishSave.countDown()
+            assertNull(saved.get(3, TimeUnit.SECONDS))
+            await { reads.get() == 3 && model.awaitingDeviceRead }
+            edt { model.edit(original, moved) { assertNotNull(it) } }
+            finishRead.countDown()
+            await { !model.loading && !model.awaitingDeviceRead && model.events == listOf(confirmed) }
+            edt {
+                model.edit(original, moved) { assertNotNull(it) }
+                assertEquals(confirmed.start, model.timerEvents.single().start)
+                requireNotNull(notify).invoke()
+            }
+            await { model.events == listOf(external) }
+            assertEquals(1, writes.get())
+            assertFalse(Files.readString(path.resolve("calendar.json")).contains("Review"))
+        } finally { finishRead.countDown(); finishSave.countDown(); edt { model.close() } }
+    }
+
+    @Test fun localHistoryRejectsStaleAndHiddenChangesAndSurvivesDiskFailure() {
+        val path = folder.root.toPath()
+        val model = edt { ScheduleModel(path, null) { true }.apply { start() } }
+        val original = Appointment(LOCAL, "Review", 1000000, 2000000)
+        val changed = original.adjust(15)
+        try {
+            edt { model.edit(null, original) {} }
+            await { !model.working }
+            edt { model.edit(original, changed) {} }
+            await { !model.working }
+            edt {
+                model.edit(original, original.adjust(30)) { assertNotNull(it) }
+                model.edit(null, changed) { assertNotNull(it) }
+                assertFalse(model.working)
+                model.showAll(false) {}
+            }
+            await { !model.working }
+            edt {
+                assertFalse(model.canUndo)
+                model.edit(null, original.duplicate()) { assertNotNull(it) }
+                model.showAll(true) {}
+            }
+            await { !model.working }
+            val storage = path.resolve("calendar.json")
+            Files.delete(storage)
+            Files.createDirectory(storage)
+            val failure = CompletableFuture<String?>()
+            edt { model.undo { failure.complete(it) } }
+            assertNotNull(failure.get(5, TimeUnit.SECONDS))
+            Files.delete(storage)
+            edt {
+                assertEquals(listOf(changed), model.events)
+                model.undo {}
+            }
+            await { !model.working }
+            edt {
+                assertEquals(listOf(original), model.events)
+                val reopened = ScheduleModel(path, null) { true }.apply { start() }
+                try { assertEquals(model.events, reopened.events) } finally { reopened.close() }
+            }
+        } finally { edt { model.close() } }
+    }
+
     @Test fun createEventHideCalendarAndReopenPreservesTimerAndEvent() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
         val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
         fun editor() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "New event" }
         try {
-            edt {
+            val deadline = edt {
                 window.button("Start focus").doClick(0)
+                requireNotNull(store.load().timers.active).endsAt
+            }
+            edt {
                 window.button("Open calendar").doClick(0)
                 window.button("Day").doClick(0)
                 window.button("Week").doClick(0)
@@ -129,7 +241,7 @@ class CalendarWindowTest {
             edt { window.button("On this device").doClick(0) }
             await { window.button("On this device").run { !isSelected && isEnabled } }
             edt { window.descendants().filterIsInstance<JButton>().first { it.text.startsWith("‹  Timer") }.doClick(0) }
-            assertNotNull(store.load().timers.active)
+            assertEquals(deadline, store.load().timers.active?.endsAt)
             edt { window.button("Reset").doClick(0) }
         } finally { edt { window.dispose() } }
         val model = edt { ScheduleModel(store.directory, null) { true }.apply { start() } }

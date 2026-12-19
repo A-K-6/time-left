@@ -53,3 +53,41 @@ class ScheduleTest {
         assertEquals(240, block.to)
     }
 }
+
+class CalendarChangeTest {
+    private val item = Appointment(LOCAL, "Plan", 6000000, 9600000)
+
+    @Test fun copiesAreIndependentAndLockedEventsCannotBeMoved() {
+        val old = item.copy(calendar = SYSTEM + "work", editable = false, etag = "v", recurring = true, guests = true)
+        val calendar = CalendarSource(old.calendar, "Work", 0, true)
+        assertNull(shiftBlocks(listOf(old), EditKind.MOVE, 15))
+        assertEquals("", listOf(calendar.copy(writable = false)).copyTarget(old))
+        val copy = shiftBlocks(listOf(old), EditKind.COPY, 1440, listOf(calendar).copyTarget(old))!!.items.single()
+        assertEquals(calendar.id, copy.calendar)
+        assertNotEquals(old.id, copy.id)
+        assertNull(copy.etag)
+        assertFalse(copy.guests || copy.recurring)
+        assertTrue(copy.editable)
+        assertNull(shiftBlocks(listOf(old, item), EditKind.COPY, 1440, LOCAL))
+    }
+
+    @Test fun conflictsIgnoreTouchingFreeAndReplacedEvents() {
+        val changed = shiftBlocks(listOf(item), EditKind.MOVE, 15)!!
+        val next = changed.items.single()
+        val free = item.copy(id = "f", busy = false)
+        val touching = item.copy(id = "b", start = next.end, end = next.end + 1)
+        assertEquals(0, changed.conflicts(listOf(item, free, touching)))
+        assertEquals(1, changed.conflicts(listOf(item.copy(id = "different"))))
+        assertEquals(1, shiftBlocks(listOf(item), EditKind.COPY, 15, LOCAL)!!.conflicts(listOf(item)))
+        assertNull(shiftBlocks(listOf(item), EditKind.START, 60))
+        assertNull(shiftBlocks(listOf(item), EditKind.END, -60))
+    }
+
+    @Test fun civilGridRejectsGapsAndRetainsRepeatedHourOffset() {
+        val zone = ZoneId.of("Europe/Paris")
+        assertNull(LocalDate.of(2026, 3, 29).atTime(2, 15).gridTime(zone = zone))
+        val time = LocalDate.of(2026, 10, 25).atTime(2, 15)
+        val late = time.atZone(zone).withLaterOffsetAtOverlap().toInstant().toEpochMilli()
+        assertEquals(late, time.gridTime(late, zone))
+    }
+}

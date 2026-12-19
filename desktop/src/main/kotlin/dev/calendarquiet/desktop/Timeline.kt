@@ -2,10 +2,9 @@ package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.MINUTE
 import java.awt.*
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
+import java.awt.event.*
 import java.time.LocalDate
-import java.time.ZoneId
+import kotlin.math.roundToLong
 import java.time.format.DateTimeFormatter
 import javax.swing.*
 import kotlin.math.max
@@ -29,7 +28,8 @@ private fun Graphics2D.clipText(value: String, x: Int, y: Int, space: Int, size:
 }
 
 internal class Timeline(
-    private val select: (Appointment?) -> Unit,
+    private val choose: (List<Appointment>) -> Unit,
+    private val drop: (CalendarChange) -> Unit,
     private val open: (Appointment?, Appointment) -> Unit,
     private val selectDay: (LocalDate) -> Unit,
 ) : JPanel() {
@@ -39,12 +39,14 @@ internal class Timeline(
     private var slots = List(count) { emptyList<Block>() }
     private var allDay = List(count) { emptyList<Appointment>() }
     private var now = local(System.currentTimeMillis())
-    private var anchor: Point? = null
-    private var moving: Appointment? = null
-    private var draft: Appointment? = null
-    private var resize = false
-    private var copying = false
-    var selected: Appointment? = null
+    private data class Drag(val start: Point, val originals: List<Appointment>, val kind: EditKind,
+                            var copying: Boolean, var point: Point = start, var moved: Boolean = false)
+    private var drag: Drag? = null
+    private var draft: CalendarChange? = null
+    private var events = emptyList<Appointment>()
+    private var sources = emptyList<CalendarSource>()
+    val selected get() = selection.firstOrNull()
+    var selection = emptyList<Appointment>()
         set(value) {
             field = value
             header.repaint()
@@ -72,7 +74,7 @@ internal class Timeline(
                         val date = first.plusDays(day.toLong())
                         open(null, Appointment("", "", date.midnight(), date.plusDays(1).midnight(), allDay = true))
                     } else if (entries.size == 1) {
-                        if (e.clickCount == 2) open(entries.first(), entries.first()) else select(entries.first())
+                        if (e.clickCount == 2) open(entries.first(), entries.first()) else choose(entries)
                     }
                     else JPopupMenu().apply {
                         entries.forEach { item ->
@@ -132,72 +134,136 @@ internal class Timeline(
         header.preferredSize = Dimension(0, 74)
         cursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
         getAccessibleContext().accessibleName = "Schedule. Press N to create an event or use the day list."
+        addFocusListener(object : FocusAdapter() {
+            override fun focusLost(e: FocusEvent) { cancelDrag() }
+        })
+        addKeyListener(object : KeyAdapter() {
+            override fun keyPressed(e: KeyEvent) {
+                val current = drag ?: return
+                when (e.keyCode) {
+                    KeyEvent.VK_ESCAPE -> cancelDrag()
+                    KeyEvent.VK_ALT -> {
+                        current.copying = current.originals.isNotEmpty()
+                        preview(current)
+                    }
+                }
+                e.consume()
+            }
+        })
         val mouse = object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
-                if (!SwingUtilities.isLeftMouseButton(e) || e.x < GUTTER) return
+                if (!SwingUtilities.isLeftMouseButton(e) || e.x < GUTTER || e.isPopupTrigger) return
                 requestFocusInWindow()
-                anchor = e.point
-                moving = hit(e.point)
-                copying = e.isAltDown && moving != null
-                resize = !copying && nearBottom(e.point)
-                if (moving != null) select(moving)
+                val event = hit(e.point)
+                if (e.isShiftDown && event?.calendar == LOCAL && selection.all { it.calendar == LOCAL && !it.allDay }) {
+                    choose(if (event in selection) selection - event else selection + event)
+                    return
+                }
+                val items = when {
+                    event == null -> emptyList()
+                    event in selection -> listOf(event) + (selection - event)
+                    else -> listOf(event)
+                }
+                choose(items)
+                val kind = when {
+                    event == null -> EditKind.CREATE
+                    items.size > 1 -> EditKind.MOVE
+                    else -> handle(e.point) ?: EditKind.MOVE
+                }
+                drag = Drag(e.point, items, kind, event != null && e.isAltDown)
             }
+
             override fun mouseDragged(e: MouseEvent) {
-                val start = anchor ?: return
-                if (start.distance(e.point) < 4) return
-                val event = moving
-                draft = if (event == null) create(start, e.y) else {
-                    if (!event.editable && !copying) return
-                    val days = if (resize) 0 else column(e.x) - column(start.x)
-                    val minutes = snap(e.y) - snap(start.y)
-                    val item = if (copying) event.duplicate() else event
-                    item.adjust(minutes, days.toLong(), resize)
-                }
+                val current = drag ?: return
+                current.point = e.point
+                if (e.isAltDown && current.originals.isNotEmpty()) current.copying = true
+                if (current.start.distance(e.point) >= 4) current.moved = true
                 scrollRectToVisible(Rectangle(0, e.y.coerceIn(0, height - 1), 1, 1))
-                repaint()
+                preview(current)
             }
+
             override fun mouseReleased(e: MouseEvent) {
-                val start = anchor ?: return
-                val original = moving
-                val candidate = draft ?: original ?: create(start, start.y)
-                anchor = null
-                moving = null
-                draft = null
-                repaint()
-                if (original == null || candidate != original || e.clickCount == 2) {
-                    select(null)
-                    open(if (copying) null else original, candidate)
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                val current = drag ?: return
+                cancelDrag()
+                if (e.x !in GUTTER until width || !visibleRect.contains(e.point)) return
+                val original = current.originals.firstOrNull()
+                if (!current.moved && current.start.distance(e.point) < 4) {
+                    if (original == null) create(current.start, current.start)?.let { open(null, it) }
+                    else if (e.clickCount == 2) open(original, original)
+                    else choose(listOf(original))
+                    return
                 }
+                current.point = e.point
+                if (e.isAltDown && original != null) current.copying = true
+                plan(current)?.let(drop)
             }
+
             override fun mouseMoved(e: MouseEvent) {
                 val item = hit(e.point)
-                cursor = Cursor.getPredefinedCursor(when {
-                    nearBottom(e.point) -> Cursor.S_RESIZE_CURSOR
-                    item != null -> Cursor.HAND_CURSOR
-                    e.x < GUTTER -> Cursor.DEFAULT_CURSOR
-                    else -> Cursor.CROSSHAIR_CURSOR
+                cursor = Cursor.getPredefinedCursor(when (handle(e.point)) {
+                    EditKind.START -> Cursor.N_RESIZE_CURSOR
+                    EditKind.END -> Cursor.S_RESIZE_CURSOR
+                    else -> when {
+                        item != null -> Cursor.HAND_CURSOR
+                        e.x < GUTTER -> Cursor.DEFAULT_CURSOR
+                        else -> Cursor.CROSSHAIR_CURSOR
+                    }
                 })
-                toolTipText = item?.let { time(it.start) + " – " + time(it.end) + "  " + it.title }
+                toolTipText = item?.let { it.period() + "  " + it.title }
             }
         }
         addMouseListener(mouse)
         addMouseMotionListener(mouse)
     }
 
+    fun cancelDrag(): Boolean {
+        if (drag == null) return false
+        drag = null
+        draft = null
+        repaint()
+        return true
+    }
+
+    private fun preview(current: Drag) {
+        if (!current.moved) return
+        draft = plan(current)
+        repaint()
+    }
+
+    private fun plan(current: Drag): CalendarChange? {
+        val point = current.point
+        if (point.x !in GUTTER until width || !visibleRect.contains(point)) return null
+        val start = current.start
+        val event = current.originals.firstOrNull()
+        if (event == null) {
+            val item = create(start, point) ?: return null
+            return CalendarChange(EditKind.CREATE, emptyList(), listOf(item))
+        }
+        val minutes = (column(point.x) - column(start.x)) * 1440L +
+            ((point.y - start.y) * 4.0 / HOUR_PX).roundToLong() * 15
+        val kind = if (current.copying) EditKind.COPY else current.kind
+        return shiftBlocks(current.originals, kind, minutes, sources.copyTarget(event))
+    }
+
     private fun edge(i: Int) = GUTTER + i * (width - GUTTER) / count
-    private fun column(x: Int) = ((x - GUTTER) * count / max(1, width - GUTTER)).coerceIn(0, count - 1)
-    private fun snap(y: Int) = (y.coerceIn(0, height) * 4 / HOUR_PX) * 15
-    private fun create(point: Point, y: Int): Appointment {
-        val date = first.plusDays(column(point.x).toLong())
-        val begin = min(snap(point.y), snap(y)).coerceAtMost(1425)
-        val stop = max(snap(point.y), snap(y)).takeIf { it > begin } ?: min(1440, begin + 30)
-        fun stamp(minutes: Int) = date.atStartOfDay().plusMinutes(minutes.toLong())
-            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val start = stamp(begin)
-        return Appointment("", "", start, stamp(stop).takeIf { it > start } ?: (start + 15 * MINUTE))
+    private fun column(x: Int) = ((x - GUTTER + 1) * count - 1).div(max(1, width - GUTTER)).coerceIn(0, count - 1)
+    private fun create(start: Point, point: Point): Appointment? {
+        fun slot(p: Point) = first.plusDays(column(p.x).toLong()).atStartOfDay()
+            .plusMinutes((p.y * 4L / HOUR_PX) * 15)
+        val a = slot(start)
+        val b = slot(point)
+        val begin = minOf(a, b).gridTime() ?: return null
+        val end = if (a == b) begin + 30 * MINUTE else maxOf(a, b).gridTime() ?: return null
+        if (end <= begin) return null
+        return Appointment("", "", begin, end)
     }
 
     fun showDays(start: LocalDate, days: Int, events: List<Appointment>, sources: List<CalendarSource>) {
+        if (first != start || count != days || sources != this.sources ||
+            drag?.originals?.any { it !in events } == true) cancelDrag()
+        this.events = events
+        this.sources = sources
         first = start
         count = days
         colors = sources.associate { it.id to Color(it.color) }
@@ -234,12 +300,18 @@ internal class Timeline(
         return Rectangle(x, y, max(2, end - x - 2), max(8, block.to * HOUR_PX / 60 - y - 2))
     }
 
-    private fun nearBottom(point: Point): Boolean {
-        if (point.x < GUTTER) return false
+    private fun handle(point: Point): EditKind? {
+        val event = hit(point) ?: return null
+        if (!event.editable) return null
         val day = column(point.x)
-        val block = slots[day].lastOrNull { bounds(day, it).contains(point) } ?: return false
-        val rect = bounds(day, block)
-        return block.event.editable && block.to < 1440 && rect.y + rect.height - point.y <= min(6, rect.height / 3)
+        val date = first.plusDays(day.toLong())
+        val rect = bounds(day, slots[day].first { it.event == event })
+        val tolerance = min(6, rect.height / 3)
+        return when {
+            point.y - rect.y < tolerance && event.start >= date.midnight() -> EditKind.START
+            rect.y + rect.height - point.y <= tolerance && event.end <= date.plusDays(1).midnight() -> EditKind.END
+            else -> null
+        }
     }
 
     private fun hit(point: Point): Appointment? {
@@ -264,12 +336,15 @@ internal class Timeline(
             val period = if (rect.width >= 94) time(item.start) + " – " + time(item.end) else time(item.start)
             c.clipText(period, 8, 32, rect.width - 12, 11, false)
         }
-        if (item == selected) {
+        if (item in selection) {
             c.color = color
             c.stroke = BasicStroke(2f)
             c.drawRoundRect(1, 1, rect.width - 3, rect.height - 3, 8, 8)
-            if (item.editable && !item.allDay && rect.height >= 20)
-                c.fillRoundRect(rect.width / 2 - 9, rect.height - 5, 18, 3, 3, 3)
+            if (item.editable && !item.allDay && rect.height >= 20 && selection.size == 1) {
+                val date = first.plusDays(column(rect.x).toLong())
+                if (item.start >= date.midnight()) c.fillRoundRect(rect.width / 2 - 9, 2, 18, 3, 3, 3)
+                if (item.end <= date.plusDays(1).midnight()) c.fillRoundRect(rect.width / 2 - 9, rect.height - 5, 18, 3, 3, 3)
+            }
         }
         c.dispose()
     }
@@ -300,11 +375,6 @@ internal class Timeline(
         slots.forEachIndexed { day, blocks ->
             for (block in blocks) chip(g, bounds(day, block), block.event, block.event.title)
         }
-        draft?.let { event ->
-            layoutDays(listOf(event), first, count).forEachIndexed { day, blocks ->
-                blocks.forEach { chip(g, bounds(day, it), event, time(event.start) + " – " + time(event.end)) }
-            }
-        }
         val index = (now.toLocalDate().toEpochDay() - first.toEpochDay()).toInt()
         if (index in 0 until count) {
             val y = (now.hour * 60 + now.minute) * HOUR_PX / 60
@@ -312,6 +382,56 @@ internal class Timeline(
             g.fillOval(edge(index) - 4, y - 4, 8, 8)
             g.drawLine(edge(index), y, edge(index + 1), y)
         }
+        drag?.takeIf { it.moved }?.let { feedback(g, it) }
         g.dispose()
+    }
+
+    private fun feedback(g: Graphics2D, current: Drag) {
+        val change = draft
+        val event = change?.items?.first()
+        val conflicts = change?.conflicts(events) ?: 0
+        val color = if (change == null || conflicts > 0) Color(0x96401F) else green
+        var top = current.point.y - 12
+        var bottom = current.point.y + 12
+        val message = if (change == null || event == null) {
+            if (current.originals.firstOrNull()?.editable == false && !current.copying)
+                "Read only   ·   Hold $copyKey to copy"
+            else "Cannot drop here   ·   Esc to cancel"
+        } else {
+            layoutDays(change.items, first, count).forEachIndexed { day, blocks ->
+                for (block in blocks) {
+                    val r = bounds(day, block)
+                    if (block.event == event && day == column(current.point.x)) {
+                        top = r.y
+                        bottom = r.y + r.height
+                    }
+                    g.color = Color(255, 255, 255, 185)
+                    g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
+                    g.color = Color(color.red, color.green, color.blue, 48)
+                    g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
+                    g.color = color
+                    if (r.height >= 20) g.clipText(block.event.title, r.x + 8, r.y + 16, r.width - 14, 12, true)
+                    g.stroke = BasicStroke(2f)
+                    g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 9, 9)
+                }
+            }
+            val target = sources.singleOrNull { it.id == event.calendar }?.name ?: "Choose calendar"
+            val count = if (change.items.size > 1) " ${change.items.size}" else ""
+            val warning = if (conflicts > 0) "   ·   $conflicts busy" else ""
+            change.kind.verb + count + "   ·   " + event.period() + warning + "   ·   " + target
+        }
+        g.font = textFace(message, 13, true)
+        val size = min(width - 12, g.fontMetrics.stringWidth(message) + 28)
+        val x = (current.point.x - size / 2).coerceIn(6, width - size - 6)
+        val view = visibleRect
+        val y = when {
+            top - 42 >= view.y -> top - 42
+            bottom + 42 <= view.y + view.height -> bottom + 8
+            else -> max(view.y + 4, current.point.y - 50)
+        }
+        g.color = color
+        g.fillRoundRect(x, y, size, 34, 14, 14)
+        g.color = white
+        g.clipText(message, x + 14, y + 22, size - 24, 13, true)
     }
 }

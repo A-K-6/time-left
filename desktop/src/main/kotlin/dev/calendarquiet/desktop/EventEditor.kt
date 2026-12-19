@@ -14,6 +14,7 @@ internal class EventEditor(
     private val draft: Appointment,
     private val idle: Boolean,
     private val timeEvent: (Appointment) -> Unit,
+    private val copyOf: Appointment? = null,
 ) {
     private val canEdit = original?.editable != false
     private val title = JTextField(draft.title, 25).apply {
@@ -34,6 +35,7 @@ internal class EventEditor(
     private val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), when {
         !canEdit -> "Event details"
         original != null -> "Edit event"
+        copyOf != null -> "Duplicate event"
         else -> "New event"
     }, Dialog.ModalityType.APPLICATION_MODAL)
 
@@ -56,9 +58,13 @@ internal class EventEditor(
         }
         listOf(title, startDate, startTime, endDate, endTime, allDay).forEach { it.isEnabled = canEdit }
         calendar.isEnabled = original == null
+        if (copyOf != null) calendar.selectedIndex = sources.indexOfFirst { it.id == draft.calendar }
         val destination = label("", 12, green)
         fun showDestination() {
-            val target = sources[calendar.selectedIndex]
+            val target = sources.getOrNull(calendar.selectedIndex) ?: run {
+                destination.text = "Choose where to save this copy"
+                return
+            }
             calendar.toolTipText = target.name
             val id = target.id
             destination.text = when {
@@ -84,6 +90,7 @@ internal class EventEditor(
             add(label("Calendar").apply { labelFor = calendar })
             add(calendar, "span 2, growx, wmax 296, h 34!")
             if (canEdit) add(destination, "span, wmin 0")
+            if (copyOf != null) add(label("Independent copy · No guests or invitations", 13, muted), "span")
             add(allDay, "span")
             add(label("Starts").apply { labelFor = startDate })
             add(startDate)
@@ -148,7 +155,12 @@ internal class EventEditor(
                 message.text = "Choose an end after the start."
                 return
             }
-            persist(draft.copy(calendar = sources[calendar.selectedIndex].id, title = name,
+            val target = sources.getOrNull(calendar.selectedIndex)
+            if (target == null) {
+                message.text = "Choose a calendar for this copy."
+                return
+            }
+            persist(draft.copy(calendar = target.id, title = name,
                 start = start, end = end, allDay = allDay.isSelected))
         } catch (_: DateTimeException) {
             message.text = "Check your date and time (YYYY-MM-DD, HH:mm)."
@@ -157,6 +169,18 @@ internal class EventEditor(
 
     private fun persist(value: Appointment?) {
         if (model.working) return
+        if (value != null) {
+            val kind = when {
+                original != null -> EditKind.SAVE
+                copyOf != null -> EditKind.COPY
+                else -> EditKind.CREATE
+            }
+            val change = CalendarChange(kind, listOfNotNull(original ?: copyOf), listOf(value))
+            if (!reviewChange(dialog, model, change, sources[calendar.selectedIndex], fromEditor = true)) {
+                SwingUtilities.invokeLater { title.requestFocus() }
+                return
+            }
+        }
         dialog.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         val controls = dialog.contentPane.components.filter { it.isEnabled }
         controls.forEach { it.isEnabled = false }
@@ -172,4 +196,38 @@ internal class EventEditor(
             }
         }
     }
+}
+
+// Quick drops and full edits share exactly the same external write and conflict review.
+internal fun reviewChange(parent: Component, model: ScheduleModel, change: CalendarChange,
+                          source: CalendarSource, fromEditor: Boolean = false): Boolean {
+    val event = change.items.first()
+    val old = change.replaced.singleOrNull()
+    val conflicts = change.conflicts(model.events)
+    val external = source.id != LOCAL
+    val export = change.kind == EditKind.COPY && change.originals.any { it.calendar != source.id }
+    if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts > 0) {
+        val verb = change.kind.verb
+        val content = panel("insets 4, wrap, gapy 7", "[grow,fill]").apply {
+            add(label(if (change.items.size == 1) event.title else "${change.items.size} events", 16, ink, true), "wmax 440")
+            add(label(event.period()))
+            add(label("To " + source.name, 14, green, true), "wmax 440")
+            if (change.kind == EditKind.COPY) add(label("Independent copy · No guests or invitations", 13, muted))
+            if (old?.recurring == true) add(label("Only this occurrence will change."))
+            if (old?.guests == true) add(label("Google will notify guests.", 14, java.awt.Color(0x96401F), true))
+            if (conflicts > 0) add(label("Overlaps $conflicts busy " + if (conflicts == 1) "event." else "events.",
+                14, java.awt.Color(0x96401F), true))
+        }
+        val confirm = if (old?.guests == true) "$verb and notify" else verb
+        val heading = if (change.kind == EditKind.START || change.kind == EditKind.END) verb else "$verb event"
+        if (JOptionPane.showOptionDialog(parent, content, heading, JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE, null, arrayOf(confirm, "Cancel"), "Cancel") != 0) return false
+    }
+    // A modal confirmation can run a nested event loop and consume a fresh provider snapshot.
+    if (source !in model.sources || !model.visible(source) || !model.events.containsAll(change.originals) ||
+        change.conflicts(model.events) != conflicts) {
+        JOptionPane.showMessageDialog(parent, "Calendar changed. Reopen the event before saving.")
+        return false
+    }
+    return true
 }

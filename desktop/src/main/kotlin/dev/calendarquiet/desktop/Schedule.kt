@@ -88,13 +88,19 @@ internal data class DateRange(val first: LocalDate, val end: LocalDate) {
 }
 
 // A copy is a fresh personal event. Never carry the source's guests or remote edit credentials.
-internal fun Appointment.duplicate() = Appointment(LOCAL, title, start, end, allDay = allDay)
+internal fun Appointment.duplicate(destination: String = LOCAL) = Appointment(destination, title, start, end, allDay = allDay)
 
-internal fun Appointment.adjust(minutes: Int = 0, days: Long = 0, resize: Boolean = false): Appointment {
+internal fun Appointment.adjust(minutes: Int = 0, days: Long = 0, resize: Boolean = false,
+                                resizeStart: Boolean = false): Appointment {
     if (!editable || (allDay && minutes != 0)) return this
-    fun shift(value: Long) = local(value).plusDays(days).plusMinutes(minutes.toLong()).toInstant().toEpochMilli()
-    val from = if (resize) start else shift(start)
-    val until = if (resize || allDay) shift(end) else from + (end - start)
+    fun shift(value: Long) = local(value).toLocalDateTime().plusDays(days)
+        .plusMinutes(minutes.toLong()).gridTime(value)
+    val from = if (resize) start else shift(start) ?: return this
+    val until = when {
+        resizeStart -> end
+        resize || allDay -> shift(end) ?: return this
+        else -> from + (end - start)
+    }
     if (until <= from) return this
     return copy(start = from, end = until)
 }

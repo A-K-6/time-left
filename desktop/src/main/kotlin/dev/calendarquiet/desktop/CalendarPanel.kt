@@ -27,11 +27,12 @@ internal class CalendarPanel(
     private var chosen = LocalDate.now()
     private var month = YearMonth.from(chosen)
     private var days = 7
-    private val timeline = Timeline(::select, ::edit) { navigate(it, 1) }
+    private val timeline = Timeline(::choose, ::drop, ::edit) { navigate(it, 1) }
     private val commands = CalendarCommands(this)
     private val hint = label("", 12, muted)
     private val details = compactButton("Edit", ::openSelection)
     private val duplicate = compactButton("Duplicate", ::duplicateSelection)
+    private val undo = compactButton("Undo local", ::undoLocal).apply { toolTipText = "Undo last local change" }
     private val remove = compactButton("Delete", ::deleteSelection)
     private val calendarScroll = JScrollPane(timeline).apply {
         setColumnHeaderView(timeline.header)
@@ -99,9 +100,10 @@ internal class CalendarPanel(
             add(week)
             add(create, "gapleft 5, h 35!, w 94!")
         }
-        val bottom = panel("insets 6 12 6 12, fillx, gap 5, hidemode 3", "[grow,fill][][][][][]").apply {
+        val bottom = panel("insets 6 12 6 12, fillx, gap 5, hidemode 3", "[grow,fill][][][][][][]").apply {
             border = MatteBorder(1, 0, 0, 0, line)
             add(hint, "wmin 0")
+            add(undo)
             add(details)
             add(duplicate)
             add(remove)
@@ -119,7 +121,7 @@ internal class CalendarPanel(
         val mod = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
         with(commands) {
             bind(KeyEvent.VK_ESCAPE, "Clear selection or return to timer") {
-                if (timeline.selected == null) back() else select(null)
+                if (!timeline.cancelDrag()) { if (timeline.selected == null) back() else select(null) }
             }
             bind(KeyEvent.VK_LEFT, "Previous view") { step(-1) }
             bind(KeyEvent.VK_RIGHT, "Next view") { step(1) }
@@ -136,28 +138,49 @@ internal class CalendarPanel(
             bind(KeyEvent.VK_ENTER, "Open selected event", action = ::openSelection)
             bind(KeyEvent.VK_E, "Edit selected event", action = ::openSelection)
             bind(KeyEvent.VK_D, "Duplicate selected event", mod, ::duplicateSelection)
+            bind(KeyEvent.VK_D, "Copy to the next day", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(1440, EditKind.COPY) }
+            bind(KeyEvent.VK_Z, "Undo local change", mod, ::undoLocal)
+            bind(KeyEvent.VK_LEFT, "Move one day earlier", mod) { adjust(-1440, EditKind.MOVE) }
+            bind(KeyEvent.VK_RIGHT, "Move one day later", mod) { adjust(1440, EditKind.MOVE) }
             bind(KeyEvent.VK_DELETE, "Delete selected event", action = ::deleteSelection)
             bind(KeyEvent.VK_BACK_SPACE, "", action = ::deleteSelection)
-            bind(KeyEvent.VK_UP, "Move 15 minutes earlier", mod) { adjust(-15, false) }
-            bind(KeyEvent.VK_DOWN, "Move 15 minutes later", mod) { adjust(15, false) }
-            bind(KeyEvent.VK_UP, "Shorten by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(-15, true) }
-            bind(KeyEvent.VK_DOWN, "Extend by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(15, true) }
+            bind(KeyEvent.VK_UP, "Move 15 minutes earlier", mod) { adjust(-15, EditKind.MOVE) }
+            bind(KeyEvent.VK_DOWN, "Move 15 minutes later", mod) { adjust(15, EditKind.MOVE) }
+            bind(KeyEvent.VK_UP, "Shorten by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(-15, EditKind.END) }
+            bind(KeyEvent.VK_DOWN, "Extend by 15 minutes", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(15, EditKind.END) }
             bind(KeyEvent.VK_K, "Calendar commands", mod, commands::show)
             bind(KeyEvent.VK_SLASH, "", InputEvent.SHIFT_DOWN_MASK, commands::show)
         }
     }
 
     private fun select(event: Appointment?) {
-        timeline.selected = event
+        choose(listOfNotNull(event))
+        if (event != null) {
+            timeline.requestFocusInWindow()
+            timeline.reveal(event)
+        }
+    }
+
+    private fun choose(items: List<Appointment>) {
+        timeline.selection = items
+        val event = items.singleOrNull()
         details.isVisible = event != null
         details.text = if (event?.editable == true) "Edit" else "Details"
         duplicate.isVisible = event != null
         remove.isVisible = event?.deletable == true
-        hint.text = event?.title ?: "Drag to create   ·   C  New event   ·   T  Today   ·   ?  Shortcuts"
+        hint.text = when {
+            items.size > 1 -> "${items.size} selected   ·   Drag to move   ·   $copyKey-drag to copy"
+            event == null -> "Drag to create   ·   $copyKey-drag to copy   ·   Shift-click local events to group"
+            else -> "$copyKey-drag to copy   ·   " + event.title
+        }
         hint.toolTipText = hint.text
-        if (event != null) {
-            timeline.requestFocusInWindow()
-            timeline.reveal(event)
+        revalidate()
+    }
+
+    private fun undoLocal() {
+        if (!model.canUndo) return
+        model.undo { error ->
+            if (error == null) select(null) else problem(error)
         }
     }
 
@@ -169,16 +192,16 @@ internal class CalendarPanel(
     }
 
     private fun openSelection() {
-        timeline.selected?.let { edit(it, it) } ?: listEvents()
+        timeline.selection.singleOrNull()?.let { edit(it, it) } ?: listEvents()
     }
 
     private fun duplicateSelection() {
-        val event = timeline.selected ?: return problem("Select an event to duplicate.")
-        edit(null, event.duplicate())
+        val event = timeline.selection.singleOrNull() ?: return problem("Select one event to duplicate.")
+        editor(null, event.duplicate(model.sources.copyTarget(event)), event)
     }
 
     private fun deleteSelection() {
-        val event = timeline.selected ?: return
+        val event = timeline.selection.singleOrNull() ?: return
         if (model.working || !event.deletable) return
         val question = if (event.guests) "Delete this event and notify guests?" else "Delete this event?"
         if (JOptionPane.showConfirmDialog(this, arrayOf(question, label(event.title.take(65))),
@@ -186,11 +209,35 @@ internal class CalendarPanel(
             model.edit(event, null, ::problem)
     }
 
-    private fun adjust(minutes: Int, resize: Boolean) {
+    private fun adjust(minutes: Long, kind: EditKind) {
         val event = timeline.selected ?: return problem("Select a timed event first.")
-        if (!event.editable || event.allDay) return problem("Select an editable timed event.")
-        val changed = event.adjust(minutes, resize = resize)
-        if (event != changed) edit(event, changed)
+        val change = shiftBlocks(timeline.selection, kind, minutes, model.sources.copyTarget(event))
+            ?: return problem("Check the time and select an editable event. Resize one event at a time.")
+        drop(change)
+    }
+
+    private fun drop(change: CalendarChange) {
+        if (model.working) return problem("Wait for the previous change to finish.")
+        val item = change.items.first()
+        if (change.kind == EditKind.CREATE) return edit(null, item)
+        if (item.calendar.isEmpty()) return editor(null, item, change.originals.single())
+        val source = model.sources.singleOrNull { it.id == item.calendar && model.visible(it) }
+            ?: return problem("Calendar unavailable. Refresh and try again.")
+        if (!reviewChange(this, model, change, source)) return
+        val view = first
+        fun saved(error: String?) {
+            if (error != null) return problem(error)
+            if (first != view || !isShowing) return
+            val date = local(item.start).toLocalDate()
+            if (date < first || date >= first.plusDays(days.toLong())) navigate(date, days)
+            if (item.calendar == LOCAL) {
+                choose(change.items)
+                timeline.reveal(item)
+                timeline.requestFocusInWindow()
+            } else select(null)
+        }
+        if (item.calendar == LOCAL) model.editLocal(change.replaced, change.items, ::saved)
+        else model.edit(change.replaced.singleOrNull(), item, ::saved)
     }
 
     fun open() {
@@ -262,8 +309,8 @@ internal class CalendarPanel(
     }
 
     private fun updateGrid() {
-        if (timeline.selected != null && timeline.selected !in model.events) select(null)
-        timeline.showDays(first, days, model.events, model.sources)
+        if (timeline.selection.any { it !in model.events }) select(null)
+        timeline.showDays(first, days, model.events, model.sources.filter(model::visible))
     }
 
     fun update() {
@@ -305,10 +352,13 @@ internal class CalendarPanel(
         setup.isEnabled = !model.working
         setup.text = if (model.hasExternalCalendar) "Calendar accounts" else "Connect calendar"
         create.isEnabled = !model.working
+        undo.isVisible = model.canUndo
+        if (model.working) timeline.cancelDrag()
         val checked = model.checkedAt
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
+            model.awaitingDeviceRead -> "Saved · Refreshing…"
             model.loading -> "Refreshing…"
             model.issue != null -> "Check calendar setup"
             model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
@@ -331,11 +381,11 @@ internal class CalendarPanel(
         edit(null, Appointment("", "", start, start + 30 * MINUTE))
     }
 
-    private fun edit(old: Appointment?, initial: Appointment) {
+    private fun edit(old: Appointment?, initial: Appointment) = editor(old, initial, null)
+
+    private fun editor(old: Appointment?, initial: Appointment, copyOf: Appointment?) {
         if (model.working) return
-        if (old == null && initial.calendar == LOCAL && model.sources.none { it.id == LOCAL && model.visible(it) })
-            return problem("Select On this device before copying an event.")
-        EventEditor(this, model, old, initial, idle(), timeEvent).showDialog()
+        EventEditor(this, model, old, initial, idle(), timeEvent, copyOf).showDialog()
     }
 
     private fun visibleEvents(): List<Appointment> {

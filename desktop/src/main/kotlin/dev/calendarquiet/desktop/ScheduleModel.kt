@@ -60,6 +60,8 @@ internal class ScheduleModel(
     var working = false
         private set
     val loading get() = loader != null
+    var awaitingDeviceRead = false
+        private set
     val usingDevice get() = book.useDevice
     val connected get() = google != null
     val hasFile get() = file != null
@@ -200,6 +202,7 @@ internal class ScheduleModel(
                 loader = null
                 if (refreshPending) return refresh()
                 sync = get()
+                awaitingDeviceRead = false
                 if (sync.issue == null) checkedAt = System.currentTimeMillis()
                 if ((watcher as? CalendarWatch)?.stopped == true) stopWatching()
                 if (usingDevice && watcher == null && sync.issue == null) {
@@ -286,7 +289,10 @@ internal class ScheduleModel(
             else book.choices.filterKeys { !it.startsWith(SYSTEM) })
         write({ savePrivate(storage, json.toJson(next)) }, {
             book = next
-            if (!enabled) stopWatching()
+            if (!enabled) {
+                awaitingDeviceRead = false
+                stopWatching()
+            }
             sync = sync.copy(device = DeviceData(), issue = null)
         }, done)
     }
@@ -319,21 +325,55 @@ internal class ScheduleModel(
         }
     }
 
+    private val history = ArrayDeque<List<Appointment>>()
+    val canUndo get() = history.isNotEmpty() && visible(localSource) && !working
+
+    fun undo(done: (String?) -> Unit) {
+        if (!canUndo) return done("No local change to undo.")
+        saveAppointments(history.last(), true, done)
+    }
+
+    private fun saveAppointments(items: List<Appointment>, undo: Boolean, done: (String?) -> Unit) {
+        val updated = book.copy(appointments = items)
+        write({ savePrivate(storage, json.toJson(updated)) }, {
+            if (undo) history.removeLast() else {
+                if (history.size == 20) history.removeFirst()
+                history.addLast(book.appointments)
+            }
+            book = updated
+        }, done)
+    }
+
+    fun editLocal(old: List<Appointment>, next: List<Appointment>, done: (String?) -> Unit) {
+        if (!visible(localSource) || (old + next).any { it.calendar != LOCAL || !it.editable ||
+                it.etag != null || it.guests || it.recurring })
+            return done("Select On this device to edit local events.")
+        if (!book.appointments.containsAll(old)) return done("Event changed. Reopen it before saving.")
+        val items = (book.appointments - old.toSet()) + next
+        if (items.distinctBy { it.id }.size != items.size) return done("An event with this ID already exists.")
+        saveAppointments(items, false, done)
+    }
+
     fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {
         val item = requireNotNull(next ?: old)
-        val source = sources.firstOrNull { it.id == item.calendar }
-        if (source == null || !source.writable || old?.editable == false ||
+        val source = sources.singleOrNull { it.id == item.calendar }
+        if (source == null || !source.writable || !visible(source) || old?.editable == false ||
             (old != null && (old.calendar != item.calendar || old.id != item.id))) return done("This event is read-only.")
+        if (old != null && old !in events) return done("Event changed. Reopen it before saving.")
+        if (old == null && (item.etag != null || item.guests || item.recurring ||
+                events.any { it.calendar == item.calendar && it.id == item.id }))
+            return done("Create a fresh copy before saving.")
         fun replace(items: List<Appointment>, value: Appointment?) =
             items.filterNot { it.id == item.id && it.calendar == item.calendar } + listOfNotNull(value)
         if (item.calendar.startsWith(SYSTEM)) {
-            if (!usingDevice || !visible(source) || next == null) return done("This event is read-only.")
-            if (old != null && old !in sync.device.events) return done("Event changed. Reopen it before saving.")
+            if (!usingDevice || next == null || old?.guests == true || old?.recurring == true) return done("This event is read-only.")
+            if (old != null && (old !in sync.device.events || old.etag.isNullOrBlank()))
+                return done("Event changed. Reopen it before saving.")
             // The refresh after a successful write supplies the provider's ID and revision.
-            write({ deviceWriter(old, next) }, {}, done)
+            if (awaitingDeviceRead) return done("Wait for the saved event to refresh.")
+            write({ deviceWriter(old, next) }, { awaitingDeviceRead = true }, done)
         } else if (item.calendar == LOCAL) {
-            val updated = book.copy(appointments = replace(book.appointments, next))
-            write({ savePrivate(storage, json.toJson(updated)) }, { book = updated }, done)
+            editLocal(listOfNotNull(old), listOfNotNull(next), done)
         } else {
             val client = google ?: return done("Connect Google first.")
             write({
