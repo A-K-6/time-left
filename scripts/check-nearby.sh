@@ -46,6 +46,23 @@ wait_for() {
     echo "Missing signal $1" >&2
     exit 1
 }
+recovery() {
+    local mode=$1 count=$2
+    mkdir "$data/$mode"
+    for role in publisher scanner; do
+        launch "$mode-$role" home RecoveryProbe "$role" "$count" "$mode"
+    done
+    if [[ $mode == loss ]]; then
+        # The helper only sees the disposable scanner's isolated network namespace.
+        # Never pass NET_ADMIN to a test client or touch a host interface.
+        docker image inspect "$TL_NETEM_IMAGE" >/dev/null
+        docker run --rm --network "container:$prefix-loss-scanner" --cap-drop ALL --cap-add NET_ADMIN \
+            --entrypoint tc "$TL_NETEM_IMAGE" qdisc replace dev eth0 root netem delay 60ms loss 2% seed 42
+    fi
+    touch "$data/$mode/begin"
+}
+if [[ ${TL_TEST_CYCLES:-0} != 0 ]]; then recovery cycles "$TL_TEST_CYCLES"; fi
+if [[ -n ${TL_NETEM_IMAGE:-} ]]; then recovery loss 5; fi
 pair() {
     local mode=$1 publisher=$2 scanner=$3
     mkdir "$data/$mode"
@@ -65,7 +82,7 @@ wait_for direct/disconnect
 docker network disconnect "$prefix-home" "$prefix-direct-scanner"
 wait_for direct/offline
 docker network connect "$prefix-home" "$prefix-direct-scanner"
-for client in "${clients[@]}"; do [[ $(timeout 140s docker wait "$client") == 0 ]]; done
+for client in "${clients[@]}"; do [[ $(timeout 300s docker wait "$client") == 0 ]]; done
 for role in home mac tablet phone; do launch "$role" home RoamingProbe "$role"; done
 launch office office RoamingProbe office
 for lan in office home; do
