@@ -42,13 +42,10 @@ internal class Agenda(
     private var rendered: TimerSuggestions? = null
     private var lastTimer: Countdown? = null
     private var lastMinute = -1L
+    private var nextUpdate = Long.MAX_VALUE
     fun invalidate() { rendered = null }
 
-    fun delayUntilChange(now: Long): Long {
-        val next = rendered?.next?.start ?: Long.MAX_VALUE
-        val currentEnd = rendered?.current?.firstOrNull()?.end ?: Long.MAX_VALUE
-        return minOf(next, currentEnd) - now
-    }
+    fun delayUntilChange(now: Long) = nextUpdate - now
 
     private fun suggestions(now: Long) =
         TimerSuggestions.from(model.timerEvents.filter { it.start < now + 7 * 24 * HOUR }, now)
@@ -63,6 +60,12 @@ internal class Agenda(
         lastTimer = active
         lastMinute = minute
         rendered = suggestions
+        val next = suggestions.next?.start ?: Long.MAX_VALUE
+        val gap = next - now
+        // The displayed gap is rounded down relative to the event, even at :00.
+        val gapChange = if (suggestions.freeUntil != null && gap in MINUTE..181*MINUTE)
+            now + gap.mod(MINUTE) + 1 else Long.MAX_VALUE
+        nextUpdate = minOf(next, suggestions.current.firstOrNull()?.end ?: Long.MAX_VALUE, gapChange)
         val empty = suggestions.next == null && suggestions.current.isEmpty()
         list.removeAll()
         fun note(text: String, color: java.awt.Color = muted) =

@@ -50,6 +50,8 @@ internal class CalendarPanel(
     private val all = compactButton("All") { model.showAll(true, ::problem) }
     private val none = compactButton("None") { model.showAll(false, ::problem) }
     private val status = label("", 12, muted)
+    private var saved = ""
+    private val clearSaved = Timer(3500) { saved = ""; updateStatus() }.apply { isRepeats = false }
     private val day = compactButton("Day") { navigate(chosen, 1) }
     private val week = compactButton("Week") { navigate(chosen, 7) }
     private val setup = compactButton("Connect calendar") { connections.show(this) }
@@ -61,6 +63,7 @@ internal class CalendarPanel(
 
     init {
         background = white
+        model.onSaved = { saved = it; clearSaved.restart() }
 
         val sidebar = panel("insets 15 13 14 13, fill, wrap, gapy 10", "[grow,fill]",
             "[][4!][][160!][4!][][][grow,fill][][]").apply {
@@ -357,26 +360,35 @@ internal class CalendarPanel(
         setup.text = if (model.hasExternalCalendar) "Calendar accounts" else "Connect calendar"
         create.isEnabled = !model.working
         undo.isVisible = model.canUndo
-        if (model.working) timeline.cancelDrag()
+        if (model.working) { timeline.cancelDrag(); saved = ""; clearSaved.stop() }
+        updateStatus()
+        updateGrid()
+    }
+
+    private fun updateStatus() {
         val checked = model.checkedAt
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
-            model.awaitingDeviceRead && !model.loading -> "Saved · Check calendar"
-            model.awaitingDeviceRead -> "Saved · Refreshing…"
+            model.awaitingDeviceRead && !model.loading -> "Saved · Check setup"
+            model.awaitingDeviceRead -> "Saved · Refreshing"
             model.loading -> "Refreshing…"
-            model.issue != null -> "Refresh failed · Check setup"
+            model.issue != null -> "Check setup"
+            saved.isNotEmpty() -> saved
             model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
-            count == 0 -> "All calendars hidden"
+            model.sources.none(model::visible) -> "All calendars hidden"
             checked != null -> "Checked at " + time(checked)
             model.usingDevice -> "${model.deviceSources.size} device calendars"
             model.connected -> "Connected to Google"
             model.hasFile -> "Calendar file linked"
             else -> "Time Left only"
         }
-        status.toolTipText = model.issue
-        status.foreground = if (model.issue == null) muted else Color(0xAF3D2F)
-        updateGrid()
+        status.toolTipText = model.issue ?: status.text
+        status.foreground = when {
+            model.issue != null -> warning
+            status.text == saved -> green
+            else -> muted
+        }
     }
 
     private fun newEvent() {

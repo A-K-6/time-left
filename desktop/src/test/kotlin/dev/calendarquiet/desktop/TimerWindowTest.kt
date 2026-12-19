@@ -100,6 +100,30 @@ class TimerWindowTest {
         }
     }
 
+    @Test fun suggestionsExpireAtTheActualGapBoundaryEvenBetweenWallClockMinutes() {
+        val now = System.currentTimeMillis().let { it - it.mod(MINUTE) + 10_000 }
+        val state = DesktopState()
+        val model = ScheduleModel(folder.root.toPath(), null) { true }
+        val saved = java.util.concurrent.CompletableFuture<String?>()
+        try {
+            SwingUtilities.invokeAndWait {
+                model.start()
+                model.edit(null, Appointment(LOCAL, "Review", now + 50*MINUTE + 2000, now + 90*MINUTE)) { saved.complete(it) }
+            }
+            assertNull(saved.get(3, java.util.concurrent.TimeUnit.SECONDS))
+            SwingUtilities.invokeAndWait {
+                val agenda = Agenda(model, { state }, {}, {}, { _, _, _ -> fail() }, { fail() })
+                fun suggestions() = agenda.view.children().filterIsInstance<javax.swing.JButton>()
+                    .map { it.text }.filter { it.startsWith("Focus for") }.toList()
+                agenda.update(now)
+                assertEquals(listOf("Focus for 45 min"), suggestions())
+                assertEquals(2001L, agenda.delayUntilChange(now))
+                agenda.update(now + 2001)
+                assertEquals(listOf("Focus for 40 min"), suggestions())
+            }
+        } finally { SwingUtilities.invokeAndWait { model.close() } }
+    }
+
     @Test fun aChangedMeetingFlagsAConflictWithoutAdjustingTheDeadline() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val now = System.currentTimeMillis()

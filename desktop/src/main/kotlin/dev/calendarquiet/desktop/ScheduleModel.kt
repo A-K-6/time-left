@@ -58,6 +58,7 @@ internal class ScheduleModel(
         private set
     private val localSource = CalendarSource(LOCAL, "On this device", 0x13785E, true)
     var onChange: () -> Unit = {}
+    var onSaved: (String) -> Unit = {}
     var working = false
         private set
     val loading get() = loader != null
@@ -101,6 +102,7 @@ internal class ScheduleModel(
         writer?.cancel(true)
         readers.shutdownNow()
         onChange = {}
+        onSaved = {}
     }
 
     private fun changed() {
@@ -351,6 +353,7 @@ internal class ScheduleModel(
                 history.addLast(book.appointments)
             }
             book = updated
+            onSaved(if (undo) "Change undone" else "Saved locally")
         }, done)
     }
 
@@ -381,7 +384,10 @@ internal class ScheduleModel(
                 return done("Event changed. Reopen it before saving.")
             // The refresh after a successful write supplies the provider's ID and revision.
             if (awaitingDeviceRead) return done("Wait for the saved event to refresh.")
-            write({ deviceWriter(old, next) }, { awaitingDeviceRead = true }, done)
+            write({ deviceWriter(old, next) }, {
+                awaitingDeviceRead = true
+                onSaved("Saved to Calendar")
+            }, done)
         } else if (item.calendar == LOCAL) {
             editLocal(listOfNotNull(old), listOfNotNull(next), done)
         } else {
@@ -392,7 +398,10 @@ internal class ScheduleModel(
                     client.delete(source, requireNotNull(old))
                     null
                 }
-            }, { sync = sync.copy(events = replace(sync.events, it)) }, done)
+            }, {
+                sync = sync.copy(events = replace(sync.events, it))
+                onSaved("Saved to Google")
+            }, done)
         }
     }
 }

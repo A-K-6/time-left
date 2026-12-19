@@ -325,6 +325,7 @@ class CalendarWindowTest {
                 dialog.button("Save").doClick(0)
             }
             await { editor() == null }
+            assertTrue(edt { window.descendants().filterIsInstance<JLabel>().any { it.text == "Saved locally" } })
             edt { window.button("On this device").doClick(0) }
             await { window.button("On this device").run { !isSelected && isEnabled } }
             edt { window.descendants().filterIsInstance<JButton>().first { it.text.startsWith("‹  Timer") }.doClick(0) }
