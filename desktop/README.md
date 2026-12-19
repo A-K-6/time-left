@@ -4,11 +4,11 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Current source build · 0.4.0
+## Mac calendar preview · 0.4.1
 
-**Time Left** is the main Mac app. The 0.4.0 build installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
+**Time Left** is the main Mac app. The preview installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Downloads
+## Published downloads · 0.4.0
 
 ### Mac
 
@@ -22,7 +22,7 @@ This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [A
 
 On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left_0.4.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
-## Use the timer in 0.4.0
+## Use the timer
 
 Choose a preset or **Custom** for one session. To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Switching does not mark the interrupted timer complete.
 
@@ -39,9 +39,22 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ## Use the calendar
 
-**Use device calendars** reads events from Apple Calendar on macOS or Evolution Data Server on Linux. On Mac, grant calendar access when prompted. On Debian or Ubuntu, the portable build needs `evolution-data-server`, `python3-gi` and `gir1.2-ecal-2.0` for this option. The Debian package includes them as dependencies. On other desktops you can still link an exported calendar with **Other calendars → Open .ics**.
+### Google Calendar on Mac
 
-Use the sidebar to select sources for the timeline and free-time suggestions. Device events are read-only and loaded into memory. Starting an event timer saves its title with the timer. **Disconnect device** forgets the selection. New events default to **On this device** when selected. The calendar provider manages account sync. If the same account is also connected directly through Google, deselect one copy to avoid duplicate events.
+In the 0.4.1 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Manage calendars** in the calendar sidebar.
+
+1. Choose **Open Apple Calendar**. In the Calendar menu, choose **Add Account → Google**. Sign in and enable Calendars. Confirm that your Google events appear in Apple Calendar. [Google’s setup guide](https://support.google.com/calendar/answer/99358?co=GENIE.Platform%3DDesktop&hl=en)
+2. Return to Time Left and choose **Use Apple Calendar**. Allow full calendar access when prompted. If access was denied, check **System Settings → Privacy & Security → Calendars**, then refresh in Time Left.
+3. Choose **Open calendar → + Event**. Select the writable Google calendar by name and account. **On this device** saves only in Time Left. Save a test event, then check it in Apple Calendar and Google Calendar.
+4. Open an existing personal event to change its title or time. Time Left saves through Apple Calendar. macOS manages synchronization with Google, so remote changes can take time. Manage recurring events, meetings with guests and deletions in Apple Calendar.
+
+The released 0.4.0 build can read Mac calendars through **Use device calendars**. Editing through Apple Calendar requires the preview. Neither route requires a Google Cloud project.
+
+### Linux and calendar files
+
+**Use GNOME Calendar** reads events through Evolution Data Server on Linux. On Debian or Ubuntu, the portable build needs `evolution-data-server`, `python3-gi` and `gir1.2-ecal-2.0` for this option. The Debian package includes them as dependencies. On other desktops you can still link an exported calendar with **Connect calendar → Open .ics**.
+
+Use the sidebar to select sources for the timeline and free-time suggestions. Device events are loaded into memory. Linux device calendars are read-only. Starting an event timer saves its title with the timer. **Disconnect** forgets the selection. New events default to **On this device** when selected. The calendar provider manages account sync. If the same account is also connected directly through Google, deselect one copy to avoid duplicate events.
 
 
 Choose **Open calendar** next to the timer. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
@@ -60,15 +73,17 @@ Timer suggestions look seven days ahead and skip all-day, cancelled, free and de
 
 ## Connect Google Calendar
 
+For the Mac preview, start with [Google Calendar on Mac](#google-calendar-on-mac). The instructions below are for the advanced direct API connection.
+
 This optional setup uses your own Google Cloud project. Use the same project throughout. Time Left connects directly to Google and supports one Google account with multiple calendars per computer.
 
-1. Choose **Open calendar → Other calendars → Connect Google**. In [Google Cloud](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), select or create a project and enable the Google Calendar API.
+1. Choose **Connect calendar → Google API setup**. In [Google Cloud](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), select or create a project and enable the Google Calendar API.
 2. [Configure Google Auth](https://developers.google.com/workspace/guides/configure-oauth-consent). Enter the app name and contact details. If using an external app in Testing, add the Google account you will sign in with under [Audience → Test users](https://console.cloud.google.com/auth/audience). Under Data Access, select the Calendar scopes `calendar.calendarlist.readonly` and `calendar.events`.
 3. In [Clients](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Desktop app**. Download its JSON file and keep it private.
 4. In Time Left, click **Choose JSON…**, select that file and approve the two calendar permissions in your browser. The browser redirects to a temporary address on your own computer. Return to the app and check the calendars you want.
 5. For a first check, create a private event without guests on a writable Google calendar and verify it appears in Google Calendar. Click **Refresh** to pick up changes made elsewhere.
 
-Use **Other calendars → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
+Use **Manage calendars → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
 
 ## Local data and privacy
 

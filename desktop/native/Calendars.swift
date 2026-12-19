@@ -4,21 +4,73 @@ import Foundation
 struct Request: Decodable {
     let ranges: [[Int64]]
     let hidden: Set<String>
+    let change: Change?
+}
+struct Change: Decodable {
+    let calendar, title: String
+    let id, version: String?
+    let start, end: Int64
+    let allDay: Bool
 }
 struct Event: Encodable {
+    let id, version: String?
+    let editable: Bool
     let title: String
     let start, end: Int64
     let busy, allDay: Bool
 }
 struct CalendarData: Encodable {
     let id, name: String
+    let writable: Bool
     let events: [Event]
 }
 
 let store = EKEventStore()
 let request = try JSONDecoder().decode(Request.self, from: FileHandle.standardInput.readDataToEndOfFile())
+func version(_ event: EKEvent) -> String? {
+    event.lastModifiedDate.map { String($0.timeIntervalSinceReferenceDate.bitPattern) }
+}
+
+func mayEdit(_ event: EKEvent) -> Bool {
+    event.calendar.allowsContentModifications && !event.hasAttendees &&
+        !event.hasRecurrenceRules && !event.isDetached && event.status != .canceled &&
+        event.eventIdentifier != nil && version(event) != nil
+}
+
+// Recheck permissions and the exact event in this fresh store. Never replace
+// an event that disappeared, moved to another calendar or changed since display.
+func save(_ change: Change) -> String {
+    guard let calendar = store.calendar(withIdentifier: change.calendar),
+          calendar.allowsContentModifications else { return "readonly" }
+    guard change.end > change.start, !change.title.isEmpty else { return "invalid" }
+    let event: EKEvent
+    if let id = change.id {
+        guard let existing = store.event(withIdentifier: id),
+              existing.calendar.calendarIdentifier == change.calendar,
+              existing.eventIdentifier == id, mayEdit(existing),
+              version(existing) == change.version else { return "changed" }
+        event = existing
+    } else {
+        guard change.version == nil else { return "changed" }
+        event = EKEvent(eventStore: store)
+        event.calendar = calendar
+    }
+    event.title = change.title
+    event.isAllDay = change.allDay
+    event.startDate = Date(timeIntervalSince1970: Double(change.start) / 1000)
+    event.endDate = Date(timeIntervalSince1970: Double(change.end) / 1000)
+    do {
+        try store.save(event, span: .thisEvent, commit: true)
+        return "saved"
+    } catch { return "failed" }
+}
+
 let handleAccess: (Bool, Error?) -> Void = { granted, _ in
     guard granted else { exit(2) }
+    if let change = request.change {
+        print(save(change))
+        exit(0)
+    }
     var calendars: [CalendarData] = []
     for calendar in store.calendars(for: .event) {
         let id = calendar.calendarIdentifier
@@ -32,7 +84,8 @@ let handleAccess: (Bool, Error?) -> Void = { granted, _ in
                     if event.attendees?.contains(where: { $0.isCurrentUser && $0.participantStatus == .declined }) == true {
                         continue
                     }
-                    events.append(Event(title: event.title ?? "Busy",
+                    events.append(Event(id: event.eventIdentifier, version: version(event),
+                        editable: mayEdit(event), title: event.title ?? "Busy",
                         start: Int64(event.startDate.timeIntervalSince1970 * 1000),
                         end: Int64(event.endDate.timeIntervalSince1970 * 1000),
                         busy: event.availability != .free, allDay: event.isAllDay))
@@ -40,7 +93,11 @@ let handleAccess: (Bool, Error?) -> Void = { granted, _ in
                 }
             }
         }
-        calendars.append(CalendarData(id: id, name: calendar.title, events: events))
+        let account = calendar.source?.title ?? ""
+        let title = calendar.title ?? "Calendar"
+        let name = account.isEmpty ? title : "\(title) · \(account)"
+        calendars.append(CalendarData(id: id, name: name,
+            writable: calendar.allowsContentModifications, events: events))
     }
     guard let data = try? JSONEncoder().encode(calendars) else { exit(3) }
     FileHandle.standardOutput.write(data)

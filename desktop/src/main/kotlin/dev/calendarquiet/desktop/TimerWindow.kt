@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import com.formdev.flatlaf.FlatClientProperties
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.formatCountdown
@@ -24,8 +25,9 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     private val dial = Dial()
     private val week = Week()
     private val date = label("", 13, muted)
-    private val total = label("", 30, strong = true)
+    private val total = label("", 36, strong = true)
     private val sessions = label("focus sessions", 14, muted)
+    private val weekTotal = label("", 13, green, true)
     private val modes = mapOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Break").mapValues { (kind, name) ->
         button(name) {
             val active = state.timers.active
@@ -58,8 +60,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         }
     }
     private val choices = panel("insets 0, gap 6, fill", "[grow,fill,sg][grow,fill,sg][grow,fill,sg][grow,fill,sg]").apply {
-        lengths.forEach { add(it, "wmin 0") }
-        add(otherLength, "wmin 0")
+        lengths.forEach { add(it.choice(), "wmin 0") }
+        add(otherLength.choice(), "wmin 0")
     }
     private val reset = button("Reset") { change { s, _ -> s.reset() } }
     private val extend = button("+1 min") { change { s, _ -> s.extend() } }
@@ -83,7 +85,7 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         startUntil(TimerKind.EVENT, event.title, event.end)
         switchCalendar(false)
     }
-    private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, calendar::deviceSettings,
+    private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, { calendar.connections.show(this) },
         ::startUntil, { end -> change { s, now ->
             val minutes = ((end - now) / MINUTE).toInt()
             if (s.timers.active == null && minutes in 1 until s.timers.focusMinutes)
@@ -147,17 +149,20 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
         val header = panel("insets 14 26 14 24, fillx, gap 10", "[][grow][][][]").apply {
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
-            add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } })
-            add(button("Mini timer") { setCompact(true) })
-            add(settingsButton)
+            add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } }.quiet())
+            add(button("Mini timer") { setCompact(true) }.quiet())
+            add(settingsButton.quiet())
             border = MatteBorder(0, 0, 1, 0, line)
         }
         val timer = panel("insets 26 36 30 36, wrap 1, fill, gapy 14",
             "[center]", "[] [grow,fill] [42!,fill] [54!,fill]").apply {
             background = paper
             isOpaque = true
-            add(panel("insets 0, gap 6, fill", "[grow,fill,sg][grow,fill,sg]").apply {
-                modes.values.forEach { add(it, "h 41!") }
+            add(panel("insets 4, gap 2, fill", "[grow,fill,sg][grow,fill,sg]").apply {
+                background = Color(0xE5EEE9)
+                isOpaque = true
+                putClientProperty(FlatClientProperties.STYLE, "arc: 24")
+                modes.values.forEach { add(it.choice(), "h 38!") }
             }, "w 286!")
             add(dial, "grow, wmin 300, hmin 270")
             add(choices, "w 368!, hidemode 3")
@@ -169,14 +174,16 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             }, "w 368!")
         }
         val sidebar = panel("insets 26 28 30 28, wrap 1, fill, gapy 12", "[grow,fill]",
-            "[][][100!][][grow,fill][46!,fill]").apply {
-            border = MatteBorder(1, 1, 0, 0, line)
-            add(label("Today", 18, strong = true), "split 2, growx")
+            "[][][][88!][][grow,fill][40!,fill]").apply {
+            border = MatteBorder(0, 1, 0, 0, line)
+            add(label("Today", 21, strong = true), "split 2, growx")
             add(date)
             add(total, "split 2, w pref!")
             add(sessions, "aligny bottom, gapbottom 4, growx")
+            add(label("Last 7 days", 13, muted), "split 2, growx, gaptop 6")
+            add(weekTotal, "gaptop 6")
             add(week, "grow")
-            add(JSeparator(), "gaptop 10, gapbottom 8")
+            add(JSeparator(), "gaptop 6, gapbottom 6")
             add(agenda.view, "wmin 0, hmin 100")
             add(custom)
         }
@@ -398,7 +405,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
             val count = timers.completedToday(now)
             total.text = count.toString()
             sessions.text = if (count == 1) "focus session" else "focus sessions"
-            week.update(timers, today)
+            val recent = week.update(timers, today)
+            weekTotal.text = if (recent == 1) "1 session" else "$recent sessions"
         }
         agenda.update(now)
         if (calendarVisible) calendar.tick(now, active?.let { formatCountdown(state.remaining(now)) })
@@ -413,8 +421,8 @@ internal class TimerWindow(private val store: StateStore, initial: DesktopState)
     }
 
     private fun JButton.selectedStyle(selected: Boolean) {
-        background = if (selected) mint else white
-        foreground = if (selected) green else muted
+        background = if (selected) green else if (this in modes.values) Color(0xE5EEE9) else white
+        foreground = if (selected) white else muted
         isSelected = selected
     }
 

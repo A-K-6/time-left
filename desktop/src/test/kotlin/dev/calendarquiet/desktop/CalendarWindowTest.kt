@@ -43,6 +43,65 @@ class CalendarWindowTest {
     private fun Container.button(text: String) = descendants().filterIsInstance<AbstractButton>()
         .single { it.isShowing && it.text == text }
 
+    @Test fun timerAndCalendarOpenTheSameSetupWithoutConnectingOnOpen() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun setup() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull {
+            it.isShowing && it.title == "Calendar setup"
+        }
+        try {
+            repeat(2) { entry ->
+                edt {
+                    if (entry == 1) window.button("Open calendar").doClick(0)
+                    val launch = window.button("Connect calendar")
+                    SwingUtilities.invokeLater { launch.doClick(0) }
+                }
+                await { setup() != null }
+                edt {
+                    val dialog = requireNotNull(setup())
+                    assertTrue(dialog.button("Open .ics").isEnabled)
+                    assertTrue(dialog.button("Google API setup").isEnabled)
+                    dialog.button("Done").doClick(0)
+                }
+                assertFalse(Files.exists(store.directory.resolve("calendar.json")))
+            }
+        } finally { edt { window.dispose() } }
+    }
+
+    @Test fun writableMacCalendarKeepsAnEventOnItsOwnAccountAndOutOfLocalStorage() {
+        val path = folder.root.toPath()
+        val now = System.currentTimeMillis()
+        val source = CalendarSource(SYSTEM + "calendar", "Work · Google", 0, true)
+        val event = Appointment(source.id, "Private title", now, now + 600000)
+        val saved = java.util.concurrent.atomic.AtomicReference<Appointment?>()
+        val model = edt {
+            ScheduleModel(path, null, { _, _ ->
+                DeviceData(listOf(source), listOfNotNull(saved.get()))
+            }, deviceWriter = { old, next ->
+                check(saved.get() == old)
+                saved.set(next.copy(id = "native-id", etag = "version"))
+            }) { true }.apply { start(); useDevice(true) {} }
+        }
+        try {
+            await { !model.working && !model.loading }
+            edt { model.edit(null, event) {} }
+            await { !model.working && !model.loading && model.events.size == 1 }
+            val old = edt { model.events.single() }
+            assertEquals("native-id", old.id)
+            edt { model.edit(old, old.copy(title = "Rescheduled")) {} }
+            await { !model.working && !model.loading && model.events.single().title == "Rescheduled" }
+            edt {
+                model.edit(old, old.copy(calendar = LOCAL)) { assertNotNull(it) }
+                model.edit(old, null) { assertNotNull(it) }
+                model.edit(old, old.copy(title = "Stale edit")) { assertNotNull(it) }
+                assertFalse(model.working)
+            }
+            assertEquals("Rescheduled", saved.get()!!.title)
+            assertFalse(Files.readString(path.resolve("calendar.json")).contains("Rescheduled"))
+        } finally { edt { model.close() } }
+    }
+
     @Test fun createEventHideCalendarAndReopenPreservesTimerAndEvent() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
@@ -214,7 +273,7 @@ class CalendarWindowTest {
         val path = folder.root.toPath()
         val updates = Updates(path) {}
         assertFalse(updates.checks.enabled)
-        assertEquals("0.4.0", updates.version)
+        assertEquals("0.4.1", updates.version)
         updates.setEnabled(true)
         assertTrue(Updates(path) {}.checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.5.0"}""")

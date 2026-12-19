@@ -18,6 +18,24 @@ class DeviceDataTest {
         assertEquals("Test", TimerSuggestions.from(events, 150).current.single().title)
     }
 
+    @Test fun macCalendarAccessAndEventRevisionAreBothRequiredForEditing() {
+        val row = """{"id":"event","version":"rev","title":"Test","start":100,"end":200,
+            "busy":true,"allDay":false,"editable":true}"""
+        val json = """[{"id":"work","name":"Work · Google","writable":true,"events":[$row]}]"""
+        val data = parseDeviceCalendars(json)
+        assertTrue(data.sources.single().writable)
+        val event = data.events.single()
+        assertTrue(event.editable)
+        assertEquals("event", event.id)
+        assertEquals("rev", event.etag)
+        for (blocked in listOf(json.replace("true", "false"), json.replace("rev", ""),
+            json.replace("editable", "other"), json.replace("writable", "other"))) {
+            assertFalse(parseDeviceCalendars(blocked).events.single().editable)
+        }
+        val two = json.replace(row, row + "," + row.replace("event", "second"))
+        assertEquals(2, parseDeviceCalendars(two).events.size)
+    }
+
     @Test fun gnomeHistoryCountsOnlyActiveTimeInsideDay() {
         val data = """[{"wallTimeSecs":1,"oldState":0,"newState":1},
             {"wallTimeSecs":30,"oldState":1,"newState":0},

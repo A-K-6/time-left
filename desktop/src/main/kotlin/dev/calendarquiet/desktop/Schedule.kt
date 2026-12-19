@@ -22,6 +22,8 @@ internal data class Appointment(
 ) {
     init { require(end > start) }
 
+    val deletable get() = editable && !calendar.startsWith(SYSTEM)
+
     fun forTimer(index: Int) = CalendarEvent(index.toLong(), calendar.hashCode().toLong(),
         title, "", start, end, allDay = allDay, busy = busy)
 }

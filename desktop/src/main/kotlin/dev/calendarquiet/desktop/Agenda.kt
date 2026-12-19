@@ -15,12 +15,12 @@ internal class Agenda(
     private val model: ScheduleModel,
     private val state: () -> DesktopState,
     private val showCalendar: () -> Unit,
-    private val useDevice: () -> Unit,
+    private val setup: () -> Unit,
     private val until: (TimerKind, String, Long) -> Unit,
     private val shortFocus: (Long) -> Unit,
 ) {
     private val heading = label("Calendar", 18, strong = true)
-    private val open = button("Open calendar") { showCalendar() }
+    private val open = button("Open calendar") { showCalendar() }.quiet()
     private val list = panel("insets 0, wrap 1, gapy 8, fillx", "[grow,fill]")
     private val scroll = JScrollPane(list).apply {
         border = null
@@ -62,20 +62,31 @@ internal class Agenda(
         gap = minutes
         list.removeAll()
         fun note(text: String) = list.add(label(text, 13, muted), "wmin 0")
-        model.issue?.let { problem ->
-            list.add(button("Calendar unavailable · Details") {
-                JOptionPane.showMessageDialog(view, problem, "Calendar", JOptionPane.WARNING_MESSAGE)
-            }, "wmin 0")
+        fun connect(text: String) {
+            list.add(button(text) { setup() }.apply {
+                isEnabled = !this@Agenda.model.working
+                quiet()
+                background = mint
+            }, "wmin 0, h 40!")
         }
-        if (suggestions.next == null && suggestions.current.isEmpty()) {
-            if (model.loading) note("Updating calendars…")
-            else if (!model.usingDevice && !model.hasFile && !model.connected) {
-                note("See your next event and free time.")
-                list.add(button("Use device calendars") { useDevice() }.apply {
-                    isEnabled = !this@Agenda.model.working
-                })
-            } else if (model.issue == null) note("No busy events in the next 7 days.")
-        } else {
+        val empty = suggestions.next == null && suggestions.current.isEmpty()
+        if (model.signingIn) note("Finish Google sign-in in your browser.")
+        else if (model.issue != null) {
+            note("Calendar needs attention")
+            connect("Review calendar setup")
+        } else if (model.loading && empty) note("Updating calendars…")
+        else if (!model.hasExternalCalendar) {
+            if (empty) {
+                list.add(label("Plan around your meetings", 15, ink, true), "gaptop 6")
+                note(if (mac) "Google Calendar, iCloud or a calendar file" else "Google Calendar, GNOME or a calendar file")
+            }
+            connect("Connect calendar")
+        } else if (empty) {
+            note(if (model.usingDevice && model.deviceSources.isEmpty()) "No device calendars found."
+                else "No busy events in the next 7 days.")
+            connect("Manage calendars")
+        }
+        if (!empty) {
             fun eventAction(text: String, action: () -> Unit) {
                 list.add(button(text) { action() }.apply { isEnabled = canStart }, "wmin 0")
             }

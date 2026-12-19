@@ -28,6 +28,7 @@ internal class ScheduleModel(
     directory: Path,
     initialFile: String?,
     private val deviceReader: (List<DateRange>, List<String>) -> DeviceData = ::readDeviceCalendars,
+    private val deviceWriter: (Appointment?, Appointment) -> Unit = ::saveDeviceEvent,
     private val setFile: (String?) -> Boolean,
 ) {
     private val json = Gson()
@@ -56,6 +57,8 @@ internal class ScheduleModel(
     val connected get() = google != null
     val hasFile get() = file != null
     val issue get() = sync.issue
+    val hasExternalCalendar get() = usingDevice || connected || hasFile
+    val deviceSources get() = sync.device.sources
     val sources get() = buildList {
         add(localSource)
         addAll(sync.device.sources)
@@ -150,8 +153,8 @@ internal class ScheduleModel(
                         .keys.map { it.removePrefix(SYSTEM) }
                     deviceReader(ranges, hidden)
                 } catch (_: Exception) {
-                    message = if (mac) "Check Calendar access for Time Left in System Settings, then refresh."
-                        else "Check Evolution Data Server, python3-gi and gir1.2-ecal-2.0, then refresh."
+                    message = if (mac) "In System Settings → Privacy & Security → Calendars, allow Time Left full access. Then refresh calendars."
+                        else "Check GNOME Online Accounts. On Ubuntu, install evolution-data-server, python3-gi and gir1.2-ecal-2.0, then refresh."
                     DeviceData()
                 }
                 if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local)
@@ -266,11 +269,16 @@ internal class ScheduleModel(
     fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {
         val item = requireNotNull(next ?: old)
         val source = sources.firstOrNull { it.id == item.calendar }
-        if (item.calendar.startsWith(SYSTEM) || source == null || !source.writable || old?.editable == false ||
+        if (source == null || !source.writable || old?.editable == false ||
             (old != null && (old.calendar != item.calendar || old.id != item.id))) return done("This event is read-only.")
         fun replace(items: List<Appointment>, value: Appointment?) =
             items.filterNot { it.id == item.id && it.calendar == item.calendar } + listOfNotNull(value)
-        if (item.calendar == LOCAL) {
+        if (item.calendar.startsWith(SYSTEM)) {
+            if (!usingDevice || !visible(source) || next == null) return done("This event is read-only.")
+            if (old != null && old !in sync.device.events) return done("Event changed. Reopen it before saving.")
+            // The refresh after a successful write supplies the provider's ID and revision.
+            write({ deviceWriter(old, next) }, {}, done)
+        } else if (item.calendar == LOCAL) {
             val updated = book.copy(appointments = replace(book.appointments, next))
             write({ savePrivate(storage, json.toJson(updated)) }, { book = updated }, done)
         } else {

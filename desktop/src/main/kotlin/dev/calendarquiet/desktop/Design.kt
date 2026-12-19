@@ -54,9 +54,22 @@ internal fun button(text: String, action: (java.awt.event.ActionEvent) -> Unit) 
     addActionListener(action)
 }
 
+internal fun JButton.quiet() = apply {
+    putClientProperty(FlatClientProperties.STYLE, "arc: 16; margin: 8,10,8,10; minimumWidth: 0; " +
+        "borderWidth: 0; focusWidth: 1; hoverBackground: #E4EFE9; pressedBackground: #D7E8DE")
+    foreground = green
+    font = face(13, true)
+}
+
+internal fun JButton.choice() = apply {
+    putClientProperty(FlatClientProperties.STYLE, "arc: 18; margin: 8,8,8,8; minimumWidth: 0; " +
+        "borderWidth: 0; focusWidth: 1; selectedBackground: #12634E; selectedForeground: #FFFFFF; " +
+        "hoverBackground: #D7E8DE; pressedBackground: #B9D7C8")
+}
+
 internal fun JButton.primary() = apply {
     putClientProperty(FlatClientProperties.STYLE,
-        "arc: 26; background: #12634E; foreground: #FFFFFF; hoverBackground: #0B513F; pressedBackground: #083F31; borderWidth: 0")
+        "arc: 22; focusWidth: 1; background: #12634E; foreground: #FFFFFF; hoverBackground: #0B513F; pressedBackground: #083F31; borderWidth: 0")
     font = face(16, true)
 }
 
@@ -84,8 +97,8 @@ internal fun logo(size: Int): BufferedImage {
 }
 
 internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[grow,bottom]6[]6[grow,top]")) {
-    private val caption = label("", 13, green, true)
-    private val digits = label("", 68, ink, true)
+    private val caption = label("", 14, green, true)
+    private val digits = label("", 72, ink, true)
     private val detail = label("", 14, muted)
     private var fraction = 1.0
     private var accent = green
@@ -108,7 +121,7 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
         caption.text = heading
         digits.text = time
         val size = when {
-            time.length <= 5 -> 68
+            time.length <= 5 -> 72
             time.length <= 7 -> 49
             else -> 38
         }
@@ -127,13 +140,13 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
     override fun paintComponent(graphics: Graphics) {
         super.paintComponent(graphics)
         val g = graphics.smooth()
-        val diameter = min(width, height) - 22.0
+        val diameter = min(366, min(width, height)) - 24.0
         val r = diameter / 2
         g.translate(width / 2.0, height / 2.0)
         g.color = white
         val circle = Ellipse2D.Double(-r, -r, diameter, diameter)
         g.fill(circle)
-        g.stroke = BasicStroke(9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.stroke = BasicStroke(7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
         g.color = line
         g.draw(circle)
         g.color = accent
@@ -156,12 +169,13 @@ internal class Week : JPanel() {
     init { isOpaque = false }
     private var days = listOf<Pair<LocalDate, Int>>()
 
-    fun update(timers: TimerState, day: LocalDate) {
+    fun update(timers: TimerState, day: LocalDate): Int {
         val zone = ZoneId.systemDefault()
         val totals = timers.focusFinishedAt.groupingBy { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.eachCount()
         days = (6L downTo 0L).map { day.minusDays(it) }.map { it to (totals[it] ?: 0) }
         getAccessibleContext().accessibleName = days.joinToString { (date, count) -> "$date, $count focus sessions" }
         repaint()
+        return days.sumOf { it.second }
     }
 
     override fun paintComponent(graphics: Graphics) {
@@ -173,9 +187,9 @@ internal class Week : JPanel() {
             val h = height - 44
             val filled = h * count / largest
             g.color = if (index == 6) Color(0xDBEDE1) else Color(0xEDF1EE)
-            g.fillRoundRect(x - 9, 18, 18, h, 10, 10)
+            g.fillRoundRect(x - 10, 18, 20, h, 14, 14)
             g.color = green
-            if (count > 0) g.fillRoundRect(x - 9, 18 + h - filled, 18, filled.coerceAtLeast(2), 10, 10)
+            if (count > 0) g.fillRoundRect(x - 10, 18 + h - filled, 20, filled.coerceAtLeast(2), 14, 14)
             g.font = face(12, true)
             if (count > 0) g.drawString(count.toString(), x - g.fontMetrics.stringWidth(count.toString()) / 2, 13)
             g.color = if (index == 6) green else muted

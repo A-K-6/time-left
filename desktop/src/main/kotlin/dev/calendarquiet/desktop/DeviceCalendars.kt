@@ -45,20 +45,43 @@ internal fun readDeviceCalendars(ranges: List<DateRange>, hidden: List<String>):
     return parseDeviceCalendars(localOutput(command, request, 60))
 }
 
+internal fun saveDeviceEvent(old: Appointment?, next: Appointment) {
+    check(mac && next.calendar.startsWith(SYSTEM))
+    val change = mapOf("calendar" to next.calendar.removePrefix(SYSTEM),
+        "id" to old?.id, "version" to old?.etag, "title" to next.title,
+        "start" to next.start, "end" to next.end, "allDay" to next.allDay)
+    val result = localOutput(listOf(requireNotNull(System.getProperty("timeleft.calendars"))),
+        Gson().toJson(mapOf("ranges" to emptyList<Int>(), "hidden" to emptyList<String>(), "change" to change)), 60)
+    when (result.trim()) {
+        "saved" -> Unit
+        "changed" -> throw CalendarProblem("Event changed. Reopen it before saving.")
+        "readonly" -> throw CalendarProblem("This calendar no longer allows edits.")
+        else -> throw CalendarProblem("Could not save. Check Apple Calendar.")
+    }
+}
+
 internal fun parseDeviceCalendars(json: String): DeviceData {
     val events = mutableListOf<Appointment>()
     val sources = JsonParser.parseString(json).asJsonArray.map { element ->
         val row = element.asJsonObject
         val id = SYSTEM + row["id"].asString
+        val writable = row["writable"]?.asBoolean == true
         for (item in row["events"].asJsonArray) {
             val value = item.asJsonObject
             val start = value["start"].asLong
             val end = value["end"].asLong
             if (end <= start) continue
+            val eventId = value.string("id")?.takeIf { it.isNotBlank() }
+            val version = value.string("version")?.takeIf { it.isNotBlank() }
+            val editable = writable && eventId != null && version != null && value["editable"]?.asBoolean == true
             events.add(Appointment(id, value["title"].asString.ifBlank { "Busy" }, start, end,
-                allDay = value["allDay"].asBoolean, busy = value["busy"].asBoolean, editable = false))
+                allDay = value["allDay"].asBoolean, busy = value["busy"].asBoolean, editable = editable,
+                id = eventId ?: java.util.UUID.randomUUID().toString(), etag = version))
         }
-        CalendarSource(id, row["name"].asString, 0x346DB0, false)
+        CalendarSource(id, row["name"].asString, 0x346DB0, writable)
     }
-    return DeviceData(sources, events.distinctBy { listOf(it.calendar, it.title, it.start, it.end, it.busy, it.allDay) })
+    return DeviceData(sources, events.distinctBy { event ->
+        listOf(event.calendar, if (event.etag != null) event.id else null, event.title,
+            event.start, event.end, event.busy, event.allDay)
+    })
 }

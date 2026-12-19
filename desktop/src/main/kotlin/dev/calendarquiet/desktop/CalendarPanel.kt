@@ -5,15 +5,13 @@ import dev.calendarquiet.core.MINUTE
 import java.awt.*
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
-import java.net.URI
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import javax.swing.*
 import javax.swing.border.MatteBorder
-import javax.swing.filechooser.FileNameExtensionFilter
 
-private fun compactButton(text: String, action: () -> Unit) = button(text) { action() }.apply {
+internal fun compactButton(text: String, action: () -> Unit) = button(text) { action() }.apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,9,6,9; minimumWidth: 0")
     font = face(13, true)
 }
@@ -49,31 +47,8 @@ internal class CalendarPanel(
     private val status = label("", 12, muted)
     private val day = compactButton("Day") { navigate(chosen, 1) }
     private val week = compactButton("Week") { navigate(chosen, 7) }
-    private val device = compactButton("Use device calendars", ::deviceSettings)
-
-    fun deviceSettings() {
-        if (model.usingDevice) {
-            if (JOptionPane.showConfirmDialog(this, "Hide device calendars and forget their selection?",
-                    "Device calendars", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
-                model.useDevice(false, ::problem)
-        } else {
-            val provider = if (mac) "Apple Calendar" else "GNOME / Evolution"
-            if (JOptionPane.showConfirmDialog(if (isShowing) this else null,
-                    "Read events from $provider for your schedule and free time?\n" +
-                    "Time Left won’t edit these calendars or save copies of their events.",
-                    "Device calendars", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
-                model.useDevice(true, ::problem)
-        }
-    }
-    private val more = compactButton("Other calendars…") {
-        val actions = arrayOf(if (model.hasFile) "Manage .ics" else "Open .ics",
-            if (model.connected) "Google settings" else "Connect Google", "Cancel")
-        when (JOptionPane.showOptionDialog(this, "Choose a calendar source", "Other calendars",
-                JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions.last())) {
-            0 -> fileSettings()
-            1 -> googleSettings()
-        }
-    }
+    private val setup = compactButton("Connect calendar") { connections.show(this) }
+    val connections = CalendarConnections(model)
     private val refresh = compactButton("Refresh") { model.refresh() }
     private val create = compactButton("+ Event", ::newEvent).primary()
     private var initialized = false
@@ -81,11 +56,9 @@ internal class CalendarPanel(
 
     init {
         background = white
-        status.addMouseListener(object : java.awt.event.MouseAdapter() {
-            override fun mouseClicked(e: java.awt.event.MouseEvent) { problem(model.issue) }
-        })
+
         val sidebar = panel("insets 15 13 14 13, fill, wrap, gapy 10", "[grow,fill]",
-            "[][4!][][183!][10!][][grow,fill][][][]").apply {
+            "[][4!][][183!][10!][][grow,fill][][]").apply {
             isOpaque = true
             background = paper
             preferredSize = Dimension(224, 580)
@@ -106,8 +79,7 @@ internal class CalendarPanel(
                 horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
             }, "wmin 0, hmin 45")
             add(status, "wmin 0, h 21!")
-            add(device, "h 35!")
-            add(more)
+            add(setup, "h 38!")
         }
         val controls = panel("insets 15 16 15 16, fillx, gap 6", "[grow,fill][][][][][][]").apply {
             border = MatteBorder(0, 0, 1, 0, line)
@@ -172,7 +144,7 @@ internal class CalendarPanel(
         details.isVisible = event != null
         details.text = if (event?.editable == true) "Edit" else "Details"
         duplicate.isVisible = event != null
-        remove.isVisible = event?.editable == true
+        remove.isVisible = event?.deletable == true
         hint.text = event?.title ?: "Drag to create   ·   C  New event   ·   T  Today   ·   ?  Shortcuts"
         hint.toolTipText = hint.text
         if (event != null) {
@@ -199,7 +171,7 @@ internal class CalendarPanel(
 
     private fun deleteSelection() {
         val event = timeline.selected ?: return
-        if (model.working || !event.editable) return
+        if (model.working || !event.deletable) return
         val question = if (event.guests) "Delete this event and notify guests?" else "Delete this event?"
         if (JOptionPane.showConfirmDialog(this, arrayOf(question, label(event.title.take(65))),
                 "Delete event", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION)
@@ -287,6 +259,7 @@ internal class CalendarPanel(
     }
 
     fun update() {
+        connections.update()
         if (!initialized && parent == null) return
         calendars.removeAll()
         model.sources.forEach { source ->
@@ -309,21 +282,20 @@ internal class CalendarPanel(
         calendars.revalidate()
         calendars.repaint()
         refresh.isEnabled = !model.working && !model.loading
-        more.isEnabled = !model.working
-        device.isEnabled = !model.working
-        device.text = if (model.usingDevice) "Disconnect device" else "Use device calendars"
+        setup.isEnabled = !model.working
+        setup.text = if (model.hasExternalCalendar) "Manage calendars" else "Connect calendar"
         create.isEnabled = !model.working
         status.text = when {
             model.signingIn -> "Check your browser…"
             model.working -> "Saving…"
             model.loading -> "Refreshing…"
-            model.issue != null -> "Refresh failed · See details"
+            model.issue != null -> "Check calendar setup"
             model.usingDevice && model.sources.none { it.id.startsWith(SYSTEM) } -> "No device calendars"
-            model.usingDevice -> "Device calendars linked"
+            model.usingDevice -> "${model.deviceSources.size} device calendars"
             model.connected -> "Connected to Google"
-            else -> "Saved on this device"
+            model.hasFile -> "Calendar file linked"
+            else -> "Time Left only"
         }
-        status.cursor = Cursor.getPredefinedCursor(if (model.issue == null) Cursor.DEFAULT_CURSOR else Cursor.HAND_CURSOR)
         status.toolTipText = model.issue
         status.foreground = if (model.issue == null) muted else Color(0xAF3D2F)
         updateGrid()
@@ -365,55 +337,4 @@ internal class CalendarPanel(
         if (text != null) JOptionPane.showMessageDialog(this, text, "Calendar", JOptionPane.WARNING_MESSAGE)
     }
 
-    private fun selectFile(title: String, type: String): java.nio.file.Path? {
-        val chooser = JFileChooser().apply {
-            dialogTitle = title
-            fileFilter = FileNameExtensionFilter(title, type)
-            isAcceptAllFileFilterUsed = false
-        }
-        return if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) chooser.selectedFile.toPath() else null
-    }
-
-    private fun fileSettings() {
-        if (model.hasFile) {
-            when (JOptionPane.showOptionDialog(this, "This calendar file is read-only. Removing it keeps the original file.",
-                "Linked calendar", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
-                arrayOf("Replace", "Remove", "Cancel"), "Cancel")) {
-                0 -> Unit
-                1 -> return model.link(null, ::problem)
-                else -> return
-            }
-        }
-        selectFile("Choose an iCalendar file", "ics")?.let { model.link(it.toAbsolutePath().toString(), ::problem) }
-    }
-
-    private fun googleSettings() {
-        if (model.connected) {
-            when (JOptionPane.showOptionDialog(this, "Disconnecting removes the saved Google login from this device.\n" +
-                    "Your Google events stay in Google Calendar.", "Google Calendar",
-                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null,
-                    arrayOf("Reconnect", "Disconnect", "Cancel"), "Cancel")) {
-                0 -> return model.connect(null, ::problem)
-                1 -> return model.disconnect(::problem)
-                else -> return
-            }
-        }
-        val setup = panel("insets 8, wrap 1, fillx, gapy 8", "[grow,fill]").apply {
-            fun portal(name: String, path: String) = add(compactButton(name) {
-                try { openBrowser(URI.create("https://console.cloud.google.com/" + path)) }
-                catch (_: Exception) { problem("Open console.cloud.google.com in your browser.") }
-            })
-            add(label("Connect Google Calendar", 20, strong = true))
-            add(label("Set up once using the same Google Cloud project in each step.", 13, muted))
-            portal("1    Choose or create a project and enable the Calendar API", "apis/library/calendar-json.googleapis.com")
-            portal("2    Set up Google Auth and add your email as a test user", "auth/audience")
-            portal("3    Create a Desktop app client and download its JSON", "auth/clients")
-            add(label("Already have the file? Choose it below and sign in using your browser.", 13), "gaptop 6")
-            add(label("Your login is stored in a private file on this computer. You can disconnect anytime.", 12, muted))
-        }
-        if (JOptionPane.showOptionDialog(this, setup, "Google Calendar", JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, arrayOf("Choose JSON…", "Cancel"), "Choose JSON…") == 0) {
-            selectFile("Google Desktop client JSON", "json")?.let { model.connect(it, ::problem) }
-        }
-    }
 }

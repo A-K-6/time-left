@@ -2,6 +2,7 @@ package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.FlatClientProperties
 import java.awt.Dialog
+import java.awt.Component
 import java.awt.event.KeyEvent
 import java.time.*
 import javax.swing.*
@@ -28,7 +29,7 @@ internal class EventEditor(
     private val sources = model.sources.filter {
         if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
     }
-    private val calendar = JComboBox(sources.map { it.name }.toTypedArray())
+    private val calendar = JComboBox(sources.toTypedArray())
     private val message = label("", 12, java.awt.Color(0xB33F2E))
     private val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), when {
         !canEdit -> "Event details"
@@ -55,15 +56,34 @@ internal class EventEditor(
         }
         listOf(title, startDate, startTime, endDate, endTime, allDay).forEach { it.isEnabled = canEdit }
         calendar.isEnabled = original == null
+        val destination = label("", 12, green)
+        fun showDestination() {
+            val target = sources[calendar.selectedIndex]
+            calendar.toolTipText = target.name
+            val id = target.id
+            destination.text = when {
+                id == LOCAL -> "Saved only in Time Left on this computer"
+                id.startsWith(SYSTEM) -> "Saved through Apple Calendar on this Mac"
+                else -> "Saved directly to Google Calendar"
+            }
+        }
+        calendar.addActionListener { showDestination() }
+        showDestination()
         calendar.renderer = object : DefaultListCellRenderer() {
             init { putClientProperty("html.disable", true) }
+            override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int,
+                                                      selected: Boolean, focus: Boolean): Component =
+                super.getListCellRendererComponent(list, (value as? CalendarSource)?.name, index, selected, focus)
         }
         allDay.addActionListener { times() }
         times()
         val fields = panel("insets 20, wrap 3, gap 10 12, fillx", "[70!][grow,fill][85!,fill]").apply {
+            background = white
+            isOpaque = true
             add(title, "span, growx, h 42!")
             add(label("Calendar").apply { labelFor = calendar })
-            add(calendar, "span 2, growx, wmax 296")
+            add(calendar, "span 2, growx, wmax 296, h 34!")
+            if (canEdit) add(destination, "span, wmin 0")
             add(allDay, "span")
             add(label("Starts").apply { labelFor = startDate })
             add(startDate)
@@ -72,7 +92,8 @@ internal class EventEditor(
             add(endDate)
             add(endTime)
             add(label("YYYY-MM-DD     HH:mm    ·    " + ZoneId.systemDefault().id, 12, muted), "span")
-            if (!canEdit) add(label("Read-only event", 13, muted), "span")
+            if (!canEdit) add(label(if (mac && draft.calendar.startsWith(SYSTEM))
+                "Read-only here. Manage this event in Apple Calendar." else "Read-only event", 13, muted), "span")
             if (draft.recurring) add(label("Changes apply to this occurrence only.", 13, muted), "span")
             if (draft.guests && canEdit) add(label("Changes will notify guests.", 13, muted), "span")
             if (original != null && !original.allDay && idle && original.start <= System.currentTimeMillis() &&
@@ -81,7 +102,7 @@ internal class EventEditor(
             }
             add(message, "span, hmin 18, w 360!, growx")
             add(panel("insets 0, fillx, gap 8", "[grow,left][][]").apply {
-                add(remove.apply { isVisible = canEdit && original != null })
+                add(remove.apply { isVisible = original?.deletable == true })
                 add(cancel)
                 if (canEdit) add(save, "w 92!, h 38!")
             }, "span, growx")
