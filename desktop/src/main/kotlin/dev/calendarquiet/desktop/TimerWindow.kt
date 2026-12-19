@@ -250,7 +250,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     }
 
     private fun quit() {
-        if (schedule.working || saving) {
+        if (schedule.working || saving || updates.saving) {
             JOptionPane.showMessageDialog(this, "Wait for the change to finish saving before quitting.")
             return
         }
@@ -348,7 +348,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         smallAction.isEnabled = enabled
         reset.isEnabled = enabled
         extend.isEnabled = enabled && state.canExtend
-        settingsButton.isEnabled = enabled
+        settingsButton.isEnabled = enabled && !updates.saving
         modes.values.forEach { it.isEnabled = enabled }
         lengths.forEach { it.isEnabled = enabled }
         otherLength.isEnabled = enabled
@@ -519,21 +519,20 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             if (checks.failed) add(label("Couldn’t check GitHub. We’ll retry later.", 13, muted), "span 2")
             val offer = updates.offer
             if (offer != null) {
-                add(button("View " + offer.version + " on GitHub") {
-                    runCatching { openBrowser(java.net.URI(offer.page)) }.onFailure {
-                        JOptionPane.showMessageDialog(this, offer.page)
-                    }
+                add(externalButton("View " + offer.version + " on GitHub", offer.page) {
+                    openBrowser(java.net.URI(offer.page))
                 }, "span 2")
             } else if (checks.enabled && !checks.failed) {
                 add(label(if (checks.latest == null) "Checking…" else "Up to date", 13, muted), "span 2")
             }
         }
         if (!confirm("Settings", fields, focus, rest, longBreak, interval, goal)) return
-        try {
-            updates.setEnabled(automatic.isSelected)
-            updates.refresh(System.currentTimeMillis())
-        } catch (_: java.io.IOException) {
-            JOptionPane.showMessageDialog(this, "Could not save your update preference. Check file permissions.")
+        updates.setEnabled(automatic.isSelected).whenComplete { _, failure ->
+            if (!closed) {
+                settingsButton.isEnabled = !saving
+                if (failure == null) updates.refresh(System.currentTimeMillis())
+                else JOptionPane.showMessageDialog(this, "Could not save your update preference. Check file permissions.")
+            }
         }
         preset = null
         val selectedFocus = (focus.value as Int).takeUnless { it == initialFocus }

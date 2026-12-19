@@ -664,17 +664,50 @@ class CalendarWindowTest {
 
     @Test fun cachedOfferSurvivesRestartAndOptOutClearsIt() {
         val path = folder.root.toPath()
-        val updates = Updates(path) {}
+        fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
+        val updates = open()
         assertFalse(updates.checks.enabled)
         assertEquals("0.4.3", updates.version)
-        updates.setEnabled(true)
-        assertTrue(Updates(path) {}.checks.enabled)
+        edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
+        assertTrue(open().checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.5.0"}""")
-        val restored = Updates(path) {}
+        val restored = open()
         assertEquals("0.5.0", restored.offer?.version)
-        restored.setEnabled(false)
-        assertFalse(Updates(path) {}.checks.enabled)
+        edt { restored.setEnabled(false) }.get(2, TimeUnit.SECONDS)
+        assertFalse(open().checks.enabled)
         assertNull(restored.offer)
+    }
+
+    @Test fun queuedUpdateOptOutDoesNotBlockSwingOrReportSuccessBeforeDeletion() {
+        val path = folder.root.toPath()
+        val file = path.resolve("updates.json")
+        Files.writeString(file, """{"updates":"true"}""")
+        val queue = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val updates = Updates(path, { queue.add(it) }) {}
+        val done = edt { updates.setEnabled(false) }
+        assertTrue(edt { updates.saving && updates.checks.enabled })
+        assertTrue(Files.exists(file))
+        assertFalse(done.isDone)
+        queue.remove().run()
+        done.get(2, TimeUnit.SECONDS)
+        assertFalse(edt { updates.saving || updates.checks.enabled })
+        assertFalse(Files.exists(file))
+    }
+
+    @Test fun openingExternalSettingsCannotHoldTheEventThreadOrStartTwice() {
+        val started = CompletableFuture<Boolean>()
+        val unblock = CompletableFuture<Unit>()
+        val button = edt {
+            externalButton("Open", "Error") {
+                started.complete(SwingUtilities.isEventDispatchThread())
+                unblock.get(3, TimeUnit.SECONDS)
+            }.apply { doClick(0) }
+        }
+        try {
+            assertFalse(started.get(2, TimeUnit.SECONDS))
+            assertFalse(edt { button.isEnabled })
+        } finally { unblock.complete(Unit) }
+        await { button.isEnabled }
     }
 
     @Test fun releaseBadgeWaitsForIdleAndSettingsCanDisableChecks() {

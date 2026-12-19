@@ -55,6 +55,20 @@ internal fun button(text: String, action: (java.awt.event.ActionEvent) -> Unit) 
     addActionListener(action)
 }
 
+/** Desktop integration can itself start another process. Keep that wait off Swing. */
+internal fun externalButton(text: String, fallback: String, launch: () -> Unit) = button(text) { event ->
+    val source = event.source as JButton
+    source.isEnabled = false
+    object : SwingWorker<Unit, Unit>() {
+        override fun doInBackground() = launch()
+        override fun done() {
+            source.isEnabled = true
+            if (source.isShowing && runCatching { get() }.isFailure)
+                JOptionPane.showMessageDialog(source, fallback)
+        }
+    }.execute()
+}
+
 internal fun JButton.quiet() = apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 16; margin: 8,10,8,10; minimumWidth: 0; " +
         "borderWidth: 0; focusWidth: 1; hoverBackground: #E4EFE9; pressedBackground: #D7E8DE")

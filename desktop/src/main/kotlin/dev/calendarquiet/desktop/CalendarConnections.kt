@@ -25,13 +25,10 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
             font = face(13)
         }
         val provider = if (apple) "Apple Calendar" else "GNOME Calendar"
-        val open = button(if (apple) "Open Apple Calendar" else "Online Accounts") {
-            try {
-                if (apple) ProcessBuilder("/usr/bin/open", "-b", "com.apple.iCal").start()
-                else ProcessBuilder("gnome-control-center", "online-accounts").start()
-            } catch (_: Exception) {
-                problem(if (apple) "Open Calendar from Applications." else "Open Online Accounts in GNOME Settings.")
-            }
+        val open = externalButton(if (apple) "Open Apple Calendar" else "Online Accounts",
+            if (apple) "Open Calendar from Applications." else "Open Online Accounts in GNOME Settings.") {
+            if (apple) ProcessBuilder("/usr/bin/open", "-b", "com.apple.iCal").start()
+            else ProcessBuilder("gnome-control-center", "online-accounts").start()
         }
         val connect = button("") {
             if (model.usingDevice) model.refresh() else model.useDevice(true, ::problem)
@@ -152,9 +149,8 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
             }
         }
         val setup = panel("insets 8, wrap 1, fillx, gapy 8", "[grow,fill]").apply {
-            fun portal(name: String, path: String) = add(compactButton(name) {
-                try { openBrowser(URI.create("https://console.cloud.google.com/" + path)) }
-                catch (_: Exception) { problem("Open console.cloud.google.com in your browser.") }
+            fun portal(name: String, path: String) = add(externalButton(name, "Open console.cloud.google.com in your browser.") {
+                openBrowser(URI.create("https://console.cloud.google.com/" + path))
             })
             add(label("Connect Google Calendar", 20, strong = true))
             add(label("Set up once using the same Google Cloud project in each step.", 13, muted))

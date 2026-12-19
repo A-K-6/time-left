@@ -19,6 +19,9 @@ internal class DesktopSession(
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "Time Left timer storage") }
     private var current = initial
 
+    // Independent preferences must also finish before the instance lock is released.
+    val storage = java.util.concurrent.Executor { writer.execute(it) }
+
     @Synchronized fun change(
         incoming: Boolean = false,
         action: (DesktopState, Long) -> DesktopState,
