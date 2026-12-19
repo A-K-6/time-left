@@ -27,7 +27,7 @@ internal class Agenda(
     private val list = panel("insets 0, wrap 1, gapy 6, fillx", "[grow,fill]")
     private val scroll = JScrollPane(list).apply {
         border = null
-        viewport.background = white
+        viewport.background = surface
         verticalScrollBar.unitIncrement = 18
         horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
     }
@@ -125,6 +125,7 @@ internal class Agenda(
             if (active == null && ready && suggestions.freeUntil != null) {
                 val fit = suggestions.focusFit(now)
                 if (fit != null) {
+                    note("Leaves ${gap - fit} min to prepare · One session only")
                     list.add(button("Focus for $fit min") {
                         val at = System.currentTimeMillis()
                         val fresh = suggestions(at)

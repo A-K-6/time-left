@@ -52,7 +52,7 @@ internal class CalendarCommands(private val owner: JPanel) {
                 add(hint, if (events) BorderLayout.SOUTH else BorderLayout.EAST)
             }
             cellRenderer = ListCellRenderer { _, value, _, selected, _ ->
-                row.background = if (selected) mint else white
+                row.background = if (selected) mint else surface
                 name.text = value.name
                 name.font = textFace(value.name, 14, events)
                 hint.text = value.hint

@@ -160,7 +160,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             background = paper
             isOpaque = true
             add(panel("insets 4, gap 2, fill", "[grow,fill,sg][grow,fill,sg][grow,fill,sg]").apply {
-                background = Color(0xE5EEE9)
+                background = strip
                 isOpaque = true
                 putClientProperty(FlatClientProperties.STYLE, "arc: 24")
                 modes.values.forEach { add(it.choice(), "h 38!") }
@@ -190,7 +190,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             add(custom)
         }
         return JPanel(BorderLayout()).apply {
-            background = white
+            background = surface
             add(header, BorderLayout.NORTH)
             add(timer, BorderLayout.CENTER)
             sidebar.preferredSize = Dimension(364, 520)
@@ -368,6 +368,11 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             preset = null
         }
         state = next
+        if (before.dark != next.dark) {
+            installAppearance(next.dark, this, mini, calendar)
+            calendar.updateAppearance()
+            agenda.invalidate()
+        }
         updateBadge()
         day = null
         if (!saving) render()
@@ -403,7 +408,8 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             finished != null -> finished.title
             paused -> "Resume when ready"
             active?.kind == TimerKind.EVENT -> active.title
-            else -> "Ends at " + time(active?.endsAt ?: now + left)
+            active == null -> "Finish by " + time(now + left)
+            else -> "Ends at " + time(active.endsAt)
         }
         val digits = formatCountdown(left)
         val fraction = if (active == null || switching) 1.0 else left.toDouble() / (active.endsAt - active.startedAt)
@@ -474,8 +480,8 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     private fun modeName(kind: TimerKind) = modes.getValue(kind).text
 
     private fun JButton.selectedStyle(selected: Boolean) {
-        background = if (selected) green else if (this in modes.values) Color(0xE5EEE9) else white
-        foreground = if (selected) white else muted
+        background = if (selected) green else if (this in modes.values) strip else surface
+        foreground = if (selected) surface else muted
         isSelected = selected
     }
 
@@ -495,6 +501,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val interval = number(initialInterval, 1, 12)
         val goal = number(initialGoal, 1, 12)
         val sound = JCheckBox("Play a sound at completion", state.sound)
+        val appearance = JCheckBox("Dark appearance", state.dark)
         val automatic = JCheckBox("Check GitHub daily while open", updates.checks.enabled)
         val fields = panel("insets 8, wrap 2, gap 16 10", "[grow,fill,270:300:][90!,fill]").apply {
             add(label("Session lengths (1–180 minutes)", 13, muted), "span 2")
@@ -509,6 +516,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
             add(label("Daily focus goal (sessions)"))
             add(goal)
             add(sound, "span 2")
+            add(appearance, "span 2")
             add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby) }, "span 2")
             add(JSeparator(), "span 2, growx")
             add(label("Time Left " + updates.version, strong = true), "span 2")
@@ -541,12 +549,13 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         val selectedInterval = (interval.value as Int).takeUnless { it == initialInterval }
         val selectedGoal = (goal.value as Int).takeUnless { it == initialGoal }
         val soundEnabled = sound.isSelected
+        val dark = appearance.isSelected
         change(targeted = false) { s, now ->
             val timers = s.timers.withDurations(selectedFocus, selectedRest, selectedLong, selectedInterval)
             val progress = if (selectedGoal == null) timers.progress else
                 (timers.progress ?: FocusProgress.importHistory(timers.focusFinishedAt, now, java.time.ZoneId.systemDefault()))
                     .copy(dailyGoal = selectedGoal)
-            s.copy(timers = timers.copy(progress = progress), sound = soundEnabled)
+            s.copy(timers = timers.copy(progress = progress), sound = soundEnabled, dark = dark)
         }
     }
 

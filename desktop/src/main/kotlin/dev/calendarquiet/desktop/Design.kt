@@ -15,15 +15,6 @@ import java.time.format.DateTimeFormatter
 import javax.swing.*
 import kotlin.math.*
 
-internal val warning = Color(0x96401F)
-internal val ink = Color(0x152F29)
-internal val muted = Color(0x576D65)
-internal val green = Color(0x12634E)
-internal val mint = Color(0xE2F2E9)
-internal val line = Color(0xDAE5DF)
-internal val paper = Color(0xF5F8F5)
-internal val white = Color.WHITE
-
 internal fun face(size: Int, strong: Boolean = false) =
     Font(if (strong) FlatInterFont.FAMILY_SEMIBOLD else FlatInterFont.FAMILY, Font.PLAIN, size)
 
@@ -49,7 +40,7 @@ internal fun button(text: String, action: (java.awt.event.ActionEvent) -> Unit) 
     putClientProperty("html.disable", true)
     putClientProperty(FlatClientProperties.STYLE, "arc: 18; margin: 7,13,7,13; minimumWidth: 0")
     font = face(14, true)
-    background = white
+    background = surface
     foreground = green
     cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
     addActionListener(action)
@@ -71,20 +62,20 @@ internal fun externalButton(text: String, fallback: String, launch: () -> Unit) 
 
 internal fun JButton.quiet() = apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 16; margin: 8,10,8,10; minimumWidth: 0; " +
-        "borderWidth: 0; focusWidth: 1; hoverBackground: #E4EFE9; pressedBackground: #D7E8DE")
+        "borderWidth: 0; focusWidth: 1; hoverBackground: \$TimeLeft.HOVER; pressedBackground: \$TimeLeft.PRESSED")
     foreground = green
     font = face(13, true)
 }
 
 internal fun JButton.choice() = apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 18; margin: 8,8,8,8; minimumWidth: 0; " +
-        "borderWidth: 0; focusWidth: 1; selectedBackground: #12634E; selectedForeground: #FFFFFF; " +
-        "hoverBackground: #D7E8DE; pressedBackground: #B9D7C8")
+        "borderWidth: 0; focusWidth: 1; selectedBackground: \$TimeLeft.GREEN; selectedForeground: \$TimeLeft.SURFACE; " +
+        "hoverBackground: \$TimeLeft.PRESSED; pressedBackground: \$TimeLeft.PRESSED")
 }
 
 internal fun JButton.primary() = apply {
     putClientProperty(FlatClientProperties.STYLE,
-        "arc: 22; focusWidth: 1; background: #12634E; foreground: #FFFFFF; hoverBackground: #0B513F; pressedBackground: #083F31; borderWidth: 0")
+        "arc: 22; focusWidth: 1; background: \$TimeLeft.GREEN; foreground: \$TimeLeft.SURFACE; hoverBackground: \$TimeLeft.ACTION_HOVER; pressedBackground: \$TimeLeft.ACTION_PRESSED; borderWidth: 0")
     font = face(16, true)
 }
 
@@ -97,9 +88,9 @@ internal fun logo(size: Int): BufferedImage {
     val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
     val g = image.graphics.smooth()
     g.scale(size / 64.0, size / 64.0)
-    g.color = green
+    g.color = Color(0x12634E)
     g.fillRoundRect(0, 0, 64, 64, 17, 17)
-    g.color = white
+    g.color = Color.WHITE
     g.stroke = BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
     g.drawOval(14, 17, 36, 36)
     g.drawLine(27, 10, 37, 10)
@@ -127,7 +118,7 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
     }
 
     fun display(heading: String, time: String, hint: String, progress: Double, onBreak: Boolean) {
-        val color = if (onBreak) Color(0xA45424) else green
+        val color = if (onBreak) Tone.BREAK.color else green
         if (accent != color) {
             accent = color
             caption.foreground = accent
@@ -158,7 +149,7 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
         val diameter = min(366, min(width, height)) - 24.0
         val r = diameter / 2
         g.translate(width / 2.0, height / 2.0)
-        g.color = white
+        g.color = surface
         val circle = Ellipse2D.Double(-r, -r, diameter, diameter)
         g.fill(circle)
         g.stroke = BasicStroke(7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
@@ -167,7 +158,7 @@ internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[gr
         g.color = accent
         g.draw(Arc2D.Double(-r, -r, diameter, diameter, 90.0, -360 * fraction, Arc2D.OPEN))
         val angle = 2 * PI * fraction
-        g.color = white
+        g.color = surface
         g.fill(Ellipse2D.Double(r * sin(angle) - 2.5, -r * cos(angle) - 2.5, 5.0, 5.0))
         g.stroke = BasicStroke(1.6f)
         for (i in 0 until 60) {
@@ -186,7 +177,7 @@ internal class Week : JPanel() {
 
     fun update(timers: TimerState, day: LocalDate): Int {
         val zone = ZoneId.systemDefault()
-        val totals = timers.focusFinishedAt.groupingBy { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.eachCount()
+        val totals = timers.progress?.days ?: timers.focusFinishedAt.groupingBy { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }.eachCount()
         days = (6L downTo 0L).map { day.minusDays(it) }.map { it to (totals[it] ?: 0) }
         getAccessibleContext().accessibleName = days.joinToString { (date, count) -> "$date, $count focus sessions" }
         repaint()
@@ -201,7 +192,7 @@ internal class Week : JPanel() {
             val x = ((index + 0.5) * width / 7).toInt()
             val h = height - 44
             val filled = h * count / largest
-            g.color = if (index == 6) Color(0xDBEDE1) else Color(0xEDF1EE)
+            g.color = if (index == 6) mint else strip
             g.fillRoundRect(x - 10, 18, 20, h, 14, 14)
             g.color = green
             if (count > 0) g.fillRoundRect(x - 10, 18 + h - filled, 20, filled.coerceAtLeast(2), 14, 14)

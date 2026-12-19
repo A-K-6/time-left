@@ -1,6 +1,5 @@
 package dev.calendarquiet.desktop
 
-import com.formdev.flatlaf.FlatLightLaf
 import com.formdev.flatlaf.fonts.inter.FlatInterFont
 import dev.calendarquiet.core.TimerKind
 import java.awt.*
@@ -10,7 +9,6 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.WRITE
 import javax.swing.*
-import javax.swing.plaf.FontUIResource
 import kotlin.concurrent.thread
 
 internal val mac = System.getProperty("os.name").startsWith("Mac")
@@ -52,15 +50,7 @@ fun main() {
         try {
             FlatInterFont.installBasic()
             FlatInterFont.installSemiBold()
-            FlatLightLaf.setup()
-            UIManager.put("defaultFont", FontUIResource(face(14)))
-            UIManager.put("Component.borderColor", line)
-            UIManager.put("Component.focusColor", green)
-            UIManager.put("Button.default.background", green)
-            UIManager.put("Button.default.foreground", white)
-            UIManager.put("Button.default.focusedBackground", green)
-            UIManager.put("Button.default.hoverBackground", green.darker())
-            UIManager.put("Button.default.pressedBackground", ink)
+            installAppearance(model.initial.dark)
             val window = TimerWindow(model)
             if (mac && Desktop.isDesktopSupported()) {
                 Desktop.getDesktop().addAppEventListener(java.awt.desktop.AppReopenedListener {

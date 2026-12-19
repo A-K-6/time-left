@@ -73,7 +73,8 @@ internal class StateStore(val directory: Path) {
             focusMinutes = read("focus")?.toInt()?.coerceIn(1, 180) ?: 25,
             breakMinutes = read("break")?.toInt()?.coerceIn(1, 180) ?: 5,
         )
-        return DesktopState(timers, sound = read("sound") != "false", calendarPath = read("calendar"))
+        return DesktopState(timers, sound = read("sound") != "false", calendarPath = read("calendar"),
+            dark = read("dark").toBoolean())
     }
 
     fun save(state: DesktopState) {
@@ -86,6 +87,7 @@ internal class StateStore(val directory: Path) {
             setProperty("focus", timers.focusMinutes.toString())
             setProperty("break", timers.breakMinutes.toString())
             setProperty("sound", state.sound.toString())
+            setProperty("dark", state.dark.toString())
             setProperty("history", timers.focusFinishedAt.joinToString(","))
             timers.progress?.let {
                 setProperty("dailyGoal", it.dailyGoal.toString())

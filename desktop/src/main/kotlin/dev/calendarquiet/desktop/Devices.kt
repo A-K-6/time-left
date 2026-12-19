@@ -46,12 +46,12 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         val done = button("Done") { dispose() }.quiet()
         contentPane = panel("insets 0, fill, wrap, gapy 0", "[grow,fill]", "[][grow,fill][]").apply {
             isOpaque = true
-            background = white
+            background = surface
             add(label("Nearby devices", 22, strong = true), "gap 22 0 20 0")
             add(JScrollPane(body).apply {
                 preferredSize = Dimension(540, 462)
                 border = null
-                viewport.background = white
+                viewport.background = surface
                 horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
                 verticalScrollBar.unitIncrement = 18
             })

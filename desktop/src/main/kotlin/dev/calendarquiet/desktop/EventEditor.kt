@@ -31,7 +31,7 @@ internal class EventEditor(
         if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
     }
     private val calendar = JComboBox(sources.toTypedArray())
-    private val message = label("", 12, java.awt.Color(0xB33F2E))
+    private val message = label("", 12, danger)
     private val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), when {
         !canEdit -> "Event details"
         original != null -> "Edit event"
@@ -51,7 +51,7 @@ internal class EventEditor(
             val text = if (draft.guests) "Delete this event and notify guests?" else "Delete this event?"
             if (JOptionPane.showConfirmDialog(dialog, text, "Delete event", JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) persist(null)
-        }.apply { foreground = java.awt.Color(0xB33F2E) }
+        }.apply { foreground = danger }
         fun times() {
             startTime.isEnabled = !allDay.isSelected && canEdit
             endTime.isEnabled = startTime.isEnabled
@@ -84,7 +84,7 @@ internal class EventEditor(
         allDay.addActionListener { times() }
         times()
         val fields = panel("insets 20, wrap 3, gap 10 12, fillx", "[70!][grow,fill][85!,fill]").apply {
-            background = white
+            background = surface
             isOpaque = true
             add(title, "span, growx, h 42!")
             add(label("Calendar").apply { labelFor = calendar })
@@ -220,9 +220,9 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
             add(label("To " + source.name, 14, green, true), "wmax 440")
             if (change.kind == EditKind.COPY) add(label("Independent copy · No guests or invitations", 13, muted))
             if (old?.recurring == true) add(label("Only this occurrence will change."))
-            if (old?.guests == true) add(label("Google will notify guests.", 14, java.awt.Color(0x96401F), true))
+            if (old?.guests == true) add(label("Google will notify guests.", 14, warning, true))
             if (conflicts > 0) add(label("Overlaps $conflicts busy " + if (conflicts == 1) "event." else "events.",
-                14, java.awt.Color(0x96401F), true))
+                14, warning, true))
         }
         val confirm = if (old?.guests == true) "$verb and notify" else verb
         val heading = if (change.kind == EditKind.START || change.kind == EditKind.END) verb else "$verb event"

@@ -11,6 +11,7 @@ internal data class DesktopState(
     val timers: TimerState = TimerState(),
     val sound: Boolean = true,
     val calendarPath: String? = null,
+    val dark: Boolean = false,
 ) {
     val pausedMillis get() = timers.active?.pausedRemaining
     val canPause get() = timers.active?.canPause == true

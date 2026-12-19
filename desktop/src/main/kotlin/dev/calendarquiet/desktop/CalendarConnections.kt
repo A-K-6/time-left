@@ -46,7 +46,7 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
         }
         val done = button("Done") { window.dispose() }
         val body = panel("insets 24, fillx, wrap 1, gapy 8, hidemode 3", "[460!,fill]").apply {
-            background = white
+            background = surface
             isOpaque = true
             add(label("Google Calendar", 24, ink, true))
             add(label(if (apple) "Connect through your Mac" else "Connect through GNOME", 15, green, true))
@@ -82,7 +82,7 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
             google.text = if (model.connected) "Google settings" else "Google API setup"
             file.isEnabled = !model.working
             google.isEnabled = !model.working
-            status.foreground = if (model.issue == null) muted else Color(0x9B392B)
+            status.foreground = if (model.issue == null) muted else danger
             status.text = when {
                 model.signingIn -> "Finish Google sign-in in your browser."
                 model.loading || model.working -> "Checking calendars…"

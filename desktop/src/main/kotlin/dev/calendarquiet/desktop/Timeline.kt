@@ -12,9 +12,9 @@ import kotlin.math.min
 
 private const val GUTTER = 57
 private const val HOUR_PX = 64
-private val todayRed = Color(0xD74842)
-private val grid = Color(0xE3E9E6)
-private val faint = Color(0xF8FAF9)
+private val todayRed get() = Tone.NOW.color
+private val grid get() = Tone.GRID.color
+private val faint get() = Tone.WEEKEND.color
 
 private fun Graphics2D.clipText(value: String, x: Int, y: Int, space: Int, size: Int, strong: Boolean) {
     if (space < 7) return
@@ -91,7 +91,7 @@ internal class Timeline(
 
         override fun paintComponent(graphics: Graphics) {
             val g = graphics.smooth()
-            g.color = white
+            g.color = surface
             g.fillRect(0, 0, width, height)
             g.color = muted
             g.font = face(11)
@@ -112,7 +112,7 @@ internal class Timeline(
                 g.drawString(dow, center - 17 - g.fontMetrics.stringWidth(dow), 29)
                 if (today) {
                     g.fillRoundRect(center - 14, 11, 28, 28, 12, 12)
-                    g.color = white
+                    g.color = surface
                 } else g.color = ink
                 g.font = face(15, true)
                 g.drawString(num, center - g.fontMetrics.stringWidth(num) / 2, 30)
@@ -266,7 +266,7 @@ internal class Timeline(
         this.sources = sources
         first = start
         count = days
-        colors = sources.associate { it.id to Color(it.color) }
+        colors = sources.associate { it.id to sourceColor(it.color) }
         slots = layoutDays(events, start, days)
         allDay = List(days) { i ->
             val date = first.plusDays(i.toLong())
@@ -324,13 +324,13 @@ internal class Timeline(
         if (!g.clipBounds.intersects(rect)) return
         val color = colors[item.calendar] ?: green
         val c = g.create(rect.x, rect.y, rect.width, rect.height) as Graphics2D
-        c.color = white
+        c.color = surface
         c.fillRect(0, 0, rect.width, rect.height)
         c.color = Color(color.red, color.green, color.blue, if (item.busy) 40 else 13)
         c.fillRoundRect(0, 0, rect.width, rect.height, 9, 9)
         c.color = color
         c.fillRoundRect(0, 0, 4, rect.height, 4, 4)
-        c.color = color.darker().darker()
+        c.color = ink
         c.clipText(title, 8, min(16, rect.height / 2 + 4), rect.width - 12, 12, true)
         if (rect.height >= 37) {
             val period = if (rect.width >= 94) time(item.start) + " – " + time(item.end) else time(item.start)
@@ -351,14 +351,14 @@ internal class Timeline(
 
     override fun paintComponent(graphics: Graphics) {
         val g = graphics.smooth()
-        g.color = white
+        g.color = surface
         g.fillRect(0, 0, width, height)
         for (i in 0 until count) {
             val day = first.plusDays(i.toLong())
             g.color = when {
-                day == now.toLocalDate() -> Color(0xF3FAF6)
+                day == now.toLocalDate() -> Tone.TODAY.color
                 day.dayOfWeek.value >= 6 -> faint
-                else -> white
+                else -> surface
             }
             g.fillRect(edge(i), 0, edge(i + 1) - edge(i), height)
             g.color = grid
@@ -390,7 +390,7 @@ internal class Timeline(
         val change = draft
         val event = change?.items?.first()
         val conflicts = change?.conflicts(events) ?: 0
-        val color = if (change == null || conflicts > 0) Color(0x96401F) else green
+        val color = if (change == null || conflicts > 0) warning else green
         var top = current.point.y - 12
         var bottom = current.point.y + 12
         val message = if (change == null || event == null) {
@@ -405,7 +405,7 @@ internal class Timeline(
                         top = r.y
                         bottom = r.y + r.height
                     }
-                    g.color = Color(255, 255, 255, 185)
+                    g.color = Color(surface.red, surface.green, surface.blue, 215)
                     g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
                     g.color = Color(color.red, color.green, color.blue, 48)
                     g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
@@ -431,7 +431,7 @@ internal class Timeline(
         }
         g.color = color
         g.fillRoundRect(x, y, size, 34, 14, 14)
-        g.color = white
+        g.color = surface
         g.clipText(message, x + 14, y + 22, size - 24, 13, true)
     }
 }

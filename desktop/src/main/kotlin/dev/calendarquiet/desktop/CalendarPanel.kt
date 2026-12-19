@@ -62,7 +62,7 @@ internal class CalendarPanel(
     private val first get() = if (days == 1) chosen else chosen.monday()
 
     init {
-        background = white
+        background = surface
         model.onSaved = { saved = it; clearSaved.restart() }
 
         val sidebar = panel("insets 15 13 14 13, fill, wrap, gapy 10", "[grow,fill]",
@@ -117,7 +117,7 @@ internal class CalendarPanel(
         }
         add(sidebar, BorderLayout.WEST)
         add(JPanel(BorderLayout()).apply {
-            background = white
+            background = surface
             add(controls, BorderLayout.NORTH)
             add(calendarScroll, BorderLayout.CENTER)
             add(bottom, BorderLayout.SOUTH)
@@ -178,8 +178,12 @@ internal class CalendarPanel(
         hint.text = when {
             items.size > 1 -> "${items.size} selected   ·   Drag to move   ·   $copyKey-drag to copy"
             event == null -> "Drag to create   ·   $copyKey-drag to copy   ·   Shift-click local events to group"
-            else -> "$copyKey-drag to copy   ·   " + event.title
+            else -> {
+                val source = model.sources.singleOrNull { it.id == event.calendar }?.name ?: "Unavailable"
+                (if (event.editable) "" else "Read only   ·   ") + source + "   ·   " + event.title
+            }
         }
+        hint.font = textFace(hint.text, 12)
         hint.toolTipText = hint.text
         revalidate()
     }
@@ -256,6 +260,12 @@ internal class CalendarPanel(
         }
     }
 
+    fun updateAppearance() {
+        sourceChecks.clear()
+        monthView()
+        update()
+    }
+
     fun tick(now: Long, digits: String?) {
         timer.text = if (digits == null) "‹  Timer" else "‹  Timer    " + digits
         timeline.tick(now)
@@ -275,8 +285,8 @@ internal class CalendarPanel(
         month = YearMonth.from(chosen)
         model.visit(chosen)
         heading.text = date.format(DateTimeFormatter.ofPattern(if (days == 1) "d MMM yyyy" else "MMMM yyyy"))
-        day.background = if (days == 1) mint else white
-        week.background = if (days == 7) mint else white
+        day.background = if (days == 1) mint else surface
+        week.background = if (days == 7) mint else surface
         monthView()
         updateGrid()
     }
@@ -299,12 +309,12 @@ internal class CalendarPanel(
                 font = face(12, selected || date == today)
                 background = when {
                     today == date -> green
-                    selected -> Color(0xD6EAE0)
+                    selected -> mint
                     else -> paper
                 }
                 foreground = when {
-                    date == today -> white
-                    YearMonth.from(date) != month -> Color(0x86998E)
+                    date == today -> surface
+                    YearMonth.from(date) != month -> muted
                     selected -> green
                     else -> ink
                 }
@@ -333,7 +343,7 @@ internal class CalendarPanel(
             calendars.removeAll()
             sourceChecks.clear()
             for (source in sources) {
-                val color = "#%06X".format(source.color and 0xffffff)
+                val color = "#%06X".format(sourceColor(source.color).rgb and 0xffffff)
                 val check = JCheckBox().apply {
                     putClientProperty("html.disable", true)
                     text = source.name
@@ -341,7 +351,7 @@ internal class CalendarPanel(
                     font = textFace(source.name, 13)
                     foreground = ink
                     putClientProperty(FlatClientProperties.STYLE,
-                        "icon.selectedBackground: $color; icon.checkmarkColor: #FFFFFF; icon.selectedBorderColor: $color")
+                        "icon.selectedBackground: $color; icon.checkmarkColor: \$TimeLeft.SURFACE; icon.selectedBorderColor: $color")
                     toolTipText = (if (source.writable) "Calendar · " else "Read only · ") + source.name
                     addActionListener { this@CalendarPanel.model.toggle(source, ::problem) }
                 }
@@ -416,7 +426,7 @@ internal class CalendarPanel(
         if (entries.isEmpty()) return JOptionPane.showMessageDialog(this, "No events in this view.")
         commands.events(entries, model.sources) {
             if (it !in visibleEvents()) problem("Calendar changed. Search again to open this event.")
-            else { select(it); timeline.reveal(it); edit(it, it) }
+            else { select(it); edit(it, it) }
         }
     }
 

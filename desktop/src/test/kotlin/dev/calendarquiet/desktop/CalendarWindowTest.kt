@@ -739,6 +739,38 @@ class CalendarWindowTest {
         } finally { edt { settings()?.dispose(); window.dispose() } }
     }
 
+    @Test fun appearanceSwitchIsLocalInstantAndSurvivesAReopen() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun settings() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Settings" }
+        try {
+            for (dark in listOf(true, false)) {
+                SwingUtilities.invokeLater { window.button("Settings").doClick(0) }
+                await { settings() != null }
+                edt {
+                    val dialog = requireNotNull(settings())
+                    dialog.button("Dark appearance").doClick(0)
+                    dialog.button("OK").doClick(0)
+                }
+                await { settings() == null && window.rootPane.defaultButton.isEnabled }
+                val color = if (dark) 0x1B281F else 0xFFFFFF
+                assertEquals(color, edt { window.contentPane.background.rgb and 0xffffff })
+                assertEquals(dark, store.load().dark)
+                for (foreground in listOf(ink, muted, green, warning, danger, Tone.BREAK.color)) {
+                    for (background in listOf(surface, paper))
+                        assertTrue("Insufficient contrast: $foreground and $background", foreground.contrast(background) >= 4.5)
+                }
+                for (rgb in listOf(0, 0xFFFFFF, 0xFDF8E0, 0x161116, 0x6569C1, 0xFAE0E2))
+                    assertTrue(sourceColor(rgb).contrast(paper) >= 3.5)
+                assertEquals(dark.toString(), java.util.Properties().apply {
+                    Files.newInputStream(store.directory.resolve("timer.properties")).use { load(it) }
+                }.getProperty("dark"))
+                assertNull(store.load().timers.replica)
+            }
+        } finally { edt { settings()?.dispose(); window.dispose() } }
+    }
+
     @Test fun brokenFileCannotReplaceActiveSource() {
         val file = folder.newFile("wrong.ics").toPath()
         Files.writeString(file, "bad file")
