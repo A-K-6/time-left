@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.*
-import dev.calendarquiet.timer.TimerCoordinator
 import dev.calendarquiet.timer.finishLabel
 import java.time.Instant
 import java.time.LocalDate
@@ -19,16 +18,6 @@ import java.time.format.DateTimeFormatter
 
 internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
     TimerSuggestions.from(filter { it.start < now + 7 * 24 * HOUR }, now, selected)
-
-// Never substitute a different duration when a displayed offer ages out.
-internal suspend fun TimerCoordinator.startSuggestedFocus(
-    suggestions: TimerSuggestions, minutes: Int, title: String,
-) {
-    check(suggestions.focusFit(System.currentTimeMillis()) == minutes) {
-        "The gap changed. Check the latest suggestion."
-    }
-    startDuration(TimerKind.FOCUS, minutes, rememberDuration = false, title = title)
-}
 
 internal fun LazyListScope.agenda(
     suggestions: TimerSuggestions, now: Long, date: LocalDate, calendars: List<CalendarSource>,

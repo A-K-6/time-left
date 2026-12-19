@@ -10,6 +10,8 @@ import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
+import dev.calendarquiet.core.TimerSuggestions
+import dev.calendarquiet.core.focusFit
 import dev.calendarquiet.core.FocusProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,7 +59,8 @@ class TimerCoordinator(private val context: Context) {
     private val mutableCalendarSelection = MutableStateFlow(store.calendarIds())
     val calendarSelection = mutableCalendarSelection.asStateFlow()
 
-    fun bootCount(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    private val currentBoot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    fun bootCount(): Int = currentBoot
     suspend fun refresh(forcePresentation: Boolean = false, forceAlarm: Boolean = false, restoreNotification: Boolean = false) = mutex.withLock {
         refreshLocked(forcePresentation, forceAlarm, restoreNotification)
     }
@@ -65,6 +68,13 @@ class TimerCoordinator(private val context: Context) {
     suspend fun startDuration(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true, title: String? = null) = mutex.withLock {
         refreshLocked()
         startDurationLocked(kind, minutes, rememberDuration, title)
+    }
+
+    suspend fun startSuggestedFocus(suggestions: TimerSuggestions, minutes: Int, title: String) = mutex.withLock {
+        refreshLocked()
+        val now = System.currentTimeMillis()
+        check(suggestions.focusFit(now) == minutes) { "The gap changed. Check the latest suggestion." }
+        startDurationLocked(TimerKind.FOCUS, minutes, rememberDuration = false, title = title, now = now)
     }
 
     suspend fun switchDuration(id: String, kind: TimerKind, minutes: Int) = mutex.withLock {
@@ -75,9 +85,9 @@ class TimerCoordinator(private val context: Context) {
     }
 
     private fun startDurationLocked(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true,
-                                    title: String? = null, replacing: String? = null) {
+                                    title: String? = null, replacing: String? = null, now: Long = System.currentTimeMillis()) {
         check(mutableState.value.active?.id == replacing) { "A timer is already running." }
-        val timer = Countdown.duration(kind, minutes, System.currentTimeMillis(), SystemClock.elapsedRealtime(), bootCount(), title)
+        val timer = Countdown.duration(kind, minutes, now, SystemClock.elapsedRealtime(), bootCount(), title)
         val previous = mutableState.value
         save(previous.copy(active = timer, completed = null,
             focusMinutes = if (rememberDuration && kind == TimerKind.FOCUS) minutes else previous.focusMinutes,

@@ -15,7 +15,6 @@ import dev.calendarquiet.core.formatCountdown
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.ui.agendaAt
-import dev.calendarquiet.ui.startSuggestedFocus
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
