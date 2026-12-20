@@ -21,7 +21,7 @@ Turn off Automatic links to remove the links added this way on this device. Remo
 
 ## Moving between networks
 
-Time Left uses no sync server or account. The published 0.9.3 apps sync directly on a shared private network. The development build also supports [Bluetooth sync](#catch-up-over-bluetooth). A Mac left at home and a phone at the office work independently until they have a direct connection again.
+Time Left uses no sync server or account. Devices can connect directly on a shared private network or over [Bluetooth](#catch-up-over-bluetooth) when nearby. A Mac left at home and a phone at the office work independently until they have a direct connection again.
 
 - **Leave home.** Pause a timer on your Mac. When your phone shows **Up to date**, it has that change. At the office, your phone can pass it to your linked work computer.
 - **Return home.** Changes made at work can travel back the same way. Leave local sync on. Each device remembers up to two recently verified private addresses for each peer, so returning to a familiar network can work even if it blocks discovery.
@@ -31,7 +31,7 @@ If the network blocks discovery and both devices have new addresses, open **Devi
 
 ## Catch up over Bluetooth
 
-This option is in development. It starts off. Both devices need a build that includes it.
+Bluetooth sync starts off, including after an upgrade. Install 0.9.4 or newer on both devices. A shared private network is still required for the initial pairing.
 
 1. Pair on a shared private network once. Keep existing pairings. For a Mac and tablet already paired to your phone, enable **Automatic links** on all three and let the phone introduce them.
 2. Open **Devices** on each one and turn on **Bluetooth sync**. On Android allow **Nearby devices**. On a Mac allow Bluetooth access when asked. Linux needs BlueZ, Python 3 with PyGObject, and an adapter that supports Bluetooth Low Energy channels.
@@ -67,4 +67,4 @@ Local sync works offline. Discovery can announce a stable certificate fingerprin
 
 Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Reopen after reboot or force-stop. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.3.md) for test commands and physical acceptance gaps.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.4.md) for test commands and hardware checks.
