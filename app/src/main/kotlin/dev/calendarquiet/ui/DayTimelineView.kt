@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -44,7 +45,9 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
     var positionedDay by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     val dark = isSystemInDarkTheme()
-    val clock = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val clock = remember(java.util.Locale.getDefault()) {
+        DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+    }
 
     LaunchedEffect(date, dataReady, zone) {
         if (dataReady && positionedDay != "$date/$zone") {
@@ -73,7 +76,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
             BoxWithConstraints(Modifier.fillMaxWidth().height((timeline.minutes * 1.6f + 48f).dp)) {
-                val gutter = 52.dp
+                val gutter = 64.dp * density.fontScale.coerceIn(1f, 1.8f)
                 val areaWidth = (maxWidth - gutter - 8.dp).coerceAtLeast(1.dp)
                 val ticks = (0..((timeline.end - timeline.start) / HOUR).toInt()).map { timeline.start + it * HOUR }
                 Canvas(Modifier.matchParentSize()) {
@@ -108,7 +111,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                         modifier = Modifier.offset(x = gutter + (width + 3.dp) * block.column,
                             y = (12f + block.startMinute * 1.6f).dp).width(width).height(height - 1.dp)
                             .semantics(mergeDescendants = true) { contentDescription = description }) {
-                        Row {
+                        Row(Modifier.clearAndSetSemantics {}) {
                             Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
                             Column(Modifier.offset {
                                 IntOffset(0, (scroll.value - blockTop).coerceIn(0, maxLabelOffset))

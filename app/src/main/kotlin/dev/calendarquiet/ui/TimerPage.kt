@@ -290,7 +290,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     fun LazyListScope.extras() {
         item {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            FlowRow(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+            FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (state.focusesInCycle >= state.longBreakEvery) "Long break ready" else "Break cycle · ${state.focusesInCycle} of ${state.longBreakEvery}", style = MaterialTheme.typography.labelMedium)
@@ -306,7 +306,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
         if (active == null) item {
             Text("QUICK FOCUS", style = MaterialTheme.typography.labelSmall, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(15, 25, 50).forEach { minutes ->
                     FilledTonalButton(onClick = { perform { timers.startDuration(TimerKind.FOCUS, minutes, rememberDuration = false, title = focusTitle) } },
@@ -370,8 +370,11 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
         item {
             val widgets = AppWidgetManager.getInstance(context)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Home screen", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
             if (widgets.isRequestPinAppWidgetSupported) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedButton(onClick = { widgets.requestPinAppWidget(ComponentName(context, TimerWidget::class.java), null, null) }) {
                         Text("Timer controls widget")
                     }
@@ -386,7 +389,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         val scale = LocalDensity.current.fontScale
         val wide = maxWidth >= 720.dp + 240.dp * (scale - 1f).coerceAtLeast(0f)
         val diameter = (maxHeight * .36f).coerceIn(168.dp, if (wide) 268.dp else 228.dp)
-        val spacing = Arrangement.spacedBy(if (maxHeight < 560.dp) 8.dp else 12.dp)
+        val spacing = Arrangement.spacedBy(if (maxHeight < 560.dp || wide && maxHeight < 640.dp) 8.dp else 12.dp)
         val padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)
         if (wide) {
             Row(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {

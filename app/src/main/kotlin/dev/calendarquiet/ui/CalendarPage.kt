@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import dev.calendarquiet.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -135,39 +137,47 @@ internal fun CalendarPage(
         }
         true
     }) {
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
-                FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
-            }
-            Row {
-                IconButton(onClick = { openCalendarEditor() }) {
-                    Icon(painterResource(android.R.drawable.ic_input_add), "New event in calendar app")
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            val wide = maxWidth >= 720.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            @Composable fun sources(modifier: Modifier) {
+                if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide)) {
+                        Text(if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
+                            modifier = if (wide) Modifier else Modifier.fillMaxWidth())
+                    }
+                    IconButton(onClick = onRefreshCalendars, enabled = !loading) {
+                        Icon(painterResource(R.drawable.ic_refresh_outline), "Refresh calendar")
+                    }
                 }
-                TextButton(onClick = { selectedDay = LocalDate.now().toString() }) { Text("Today") }
+            }
+            Column {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
+                        FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
+                    }
+                    if (wide) sources(Modifier.widthIn(max = 360.dp))
+                    Row {
+                        IconButton(onClick = { openCalendarEditor() }) {
+                            Icon(painterResource(R.drawable.ic_plus_outline), "New event in calendar app")
+                        }
+                        TextButton(onClick = { selectedDay = LocalDate.now().toString() }) { Text("Today") }
+                    }
+                }
+                if (!wide) sources(Modifier.fillMaxWidth())
             }
         }
-        if (hasAccess) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                Text(if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
-                    modifier = Modifier.fillMaxWidth())
-            }
-            IconButton(onClick = onRefreshCalendars, enabled = !loading) {
-                Icon(painterResource(android.R.drawable.ic_menu_rotate), "Refresh calendar", Modifier.size(24.dp))
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { selectedDay = (if (view == "day") date.minusDays(1) else month.minusMonths(1).atDay(1)).toString() }) {
-                Icon(painterResource(android.R.drawable.ic_media_previous), if (view == "day") "Previous day" else "Previous month", Modifier.size(24.dp))
+                Icon(painterResource(R.drawable.ic_earlier_outline), if (view == "day") "Previous day" else "Previous month", Modifier.size(24.dp))
             }
             Text(if (view == "day") date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", locale))
                 else month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)), Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             IconButton(onClick = { selectedDay = (if (view == "day") date.plusDays(1) else month.plusMonths(1).atDay(1)).toString() }) {
-                Icon(painterResource(android.R.drawable.ic_media_next), if (view == "day") "Next day" else "Next month", Modifier.size(24.dp))
+                Icon(painterResource(R.drawable.ic_later_outline), if (view == "day") "Next day" else "Next month", Modifier.size(24.dp))
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -178,9 +188,41 @@ internal fun CalendarPage(
                 Button(onClick = onRequestAccess) { Text("Allow calendar access") }
             }
         } else if (view == "day") {
-            DayTimelineView(dayEvents, date, zone, now, !loading && error == null, Modifier.weight(1f)) { selectedEvent = it }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val wide = maxWidth >= 840.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                Row(Modifier.fillMaxSize()) {
+                    if (wide) {
+                        LazyColumn(Modifier.width(398.dp).fillMaxHeight(), contentPadding = PaddingValues(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            item {
+                                Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)),
+                                    style = MaterialTheme.typography.titleLarge)
+                                MonthGrid(month, date, eventsByDay, locale) { selectedDay = it.toString() }
+                            }
+                            if (dayEvents.isNotEmpty()) item {
+                                Text("Agenda", style = MaterialTheme.typography.titleMedium)
+                            }
+                            items(dayEvents, key = { "${it.calendarId}:${it.id}:${it.start}" }) { event ->
+                                Surface(onClick = { selectedEvent = event }, shape = MaterialTheme.shapes.medium) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                        val source = calendars.firstOrNull { it.id == event.calendarId }?.name
+                                        val time = if (event.allDay) "All day" else dayTime(event.start, date)
+                                        Text(listOfNotNull(time, source).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Text(event.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.bodyMedium)
+                                        if (event.declined) Text("Declined", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                        VerticalDivider()
+                    }
+                    DayTimelineView(dayEvents, date, zone, now, !loading && error == null, Modifier.weight(1f)) { selectedEvent = it }
+                }
+            }
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.align(Alignment.CenterHorizontally).weight(1f).widthIn(max = 720.dp),
+                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { MonthGrid(month, date, eventsByDay, locale) { selectedDay = it.toString(); view = "day" } }
                 if (!enabled) item { Text("Quiet automation is paused", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (enabled) item { Text(status.message, style = MaterialTheme.typography.bodySmall) }
@@ -264,9 +306,9 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate,
                         val count = events[date].orEmpty().size
                         val chosen = date == selected
                         Surface(onClick = { onSelect(date) }, modifier = Modifier.weight(1f).height(52.dp)
-                            .semantics { contentDescription = "$date, $count events" },
-                            color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            shape = MaterialTheme.shapes.small) {
+                            .semantics { contentDescription = "$date, $count ${if (count == 1) "event" else "events"}" },
+                            color = if (chosen) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                            shape = MaterialTheme.shapes.medium) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                 Text(day.toString(), fontWeight = if (date == LocalDate.now()) FontWeight.Bold else FontWeight.Normal)
                                 Box(Modifier.height(6.dp).width(6.dp).background(
