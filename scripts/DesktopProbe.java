@@ -87,6 +87,22 @@ public final class DesktopProbe {
             System.out.println("idle_cpu_ms " + (os.getProcessCpuTime() - cpu)/1_000_000);
             System.out.println("heap_bytes " + ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed());
         }
+        // Keep calendar initialization outside the timer-only and idle samples.
+        if (edt(() -> find(timer, "Open calendar") != null)) {
+            for (int i = 0; i < 4; i++) {
+                long open = System.nanoTime();
+                edt(() -> { find(timer, "Open calendar").doClick(0); return null; });
+                waitFor(() -> find(timer, "Week") != null);
+                edt(() -> {
+                    RepaintManager.currentManager(timer).paintDirtyRegions();
+                    Toolkit.getDefaultToolkit().sync();
+                    return null;
+                });
+                sample(i == 0 ? "calendar_first" : "calendar_reshow", open);
+                edt(() -> { find(timer, "‹  Timer").doClick(0); return null; });
+                waitFor(() -> find(timer, "Open calendar") != null);
+            }
+        }
         edt(() -> { timer.dispose(); return null; });
     }
 }

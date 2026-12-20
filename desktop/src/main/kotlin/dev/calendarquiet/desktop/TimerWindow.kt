@@ -94,11 +94,14 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     private val smallAction = button("") { primaryAction() }.primary()
     private val schedule = model.schedule
     private var calendarVisible = false
-    private val calendar = CalendarPanel(schedule, { switchCalendar(false) },
-        { state.timers.active == null }) { event ->
-        startUntil(TimerKind.EVENT, event.title, event.end)
-        switchCalendar(false)
+    // Load the schedule immediately for Today. Build the editor and its grid on first use.
+    private val editor = lazy(LazyThreadSafetyMode.NONE) {
+        CalendarPanel(schedule, { switchCalendar(false) }, { state.timers.active == null }) { event ->
+            startUntil(TimerKind.EVENT, event.title, event.end)
+            switchCalendar(false)
+        }
     }
+    private val calendar by editor
     private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, { calendar.connections.show(this) },
         ::startUntil, { minutes -> change { s, now ->
             if (s.timers.active == null)
@@ -144,7 +147,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         model.onDevices = { devices.text = it }
         schedule.onChange = {
             agenda.invalidate()
-            calendar.update()
+            if (editor.isInitialized()) calendar.update()
             render()
         }
         updateBadge()
@@ -341,10 +344,13 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     }
 
     private fun tick() {
-        if (state.timers.activeAlreadyCredited || state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
+        if (needsSettlement()) {
             if (!saving) change { s, _ -> s }
         } else render()
     }
+
+    private fun needsSettlement() = state.timers.activeAlreadyCredited ||
+        state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0
 
     private fun showNotice(message: String) {
         notice.text = message
@@ -375,7 +381,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
                 render()
                 if (error == null) showNotice("") else {
                     showNotice("Timer not saved. Check storage and file permissions, then try again.")
-                    if (state.timers.active != null && state.remaining(System.currentTimeMillis()) <= 0) {
+                    if (needsSettlement()) {
                         ticker.initialDelay = 30_000
                         ticker.restart()
                     }
@@ -410,8 +416,10 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         }
         state = next
         if (before.dark != next.dark) {
-            installAppearance(next.dark, this, mini, calendar)
-            calendar.updateAppearance()
+            if (editor.isInitialized()) {
+                installAppearance(next.dark, this, mini, calendar)
+                calendar.updateAppearance()
+            } else installAppearance(next.dark, this, mini)
             agenda.invalidate()
         }
         updateBadge()
