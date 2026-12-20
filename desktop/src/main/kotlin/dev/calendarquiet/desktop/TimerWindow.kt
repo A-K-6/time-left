@@ -7,6 +7,8 @@ import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.formatCountdown
 import dev.calendarquiet.core.nextCountdownUpdate
 import java.awt.*
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.time.LocalDate
@@ -26,6 +28,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     private var switching = false
     private var preset: Int? = null
     private var compact = false
+    private var screen: FocusScreen? = null
     private var fullBounds = Rectangle()
     private var day: LocalDate? = null
     private val dial = Dial()
@@ -69,7 +72,15 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         lengths.forEach { add(it.choice(), "wmin 0") }
         add(otherLength.choice(), "wmin 0")
     }
-    private val reset = button("Reset") { change { s, _ -> s.reset() } }
+    private val reset = button("Reset") {
+        val active = state.timers.active
+        if (active?.kind == TimerKind.FOCUS && active.durationMillis - state.remaining(System.currentTimeMillis()) >= MINUTE) {
+            val answer = JOptionPane.showOptionDialog(this, "This focus won’t count as completed.", "End focus?",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, arrayOf("Keep going", "End focus"), "Keep going")
+            if (answer != 1 || state.timers.active != active) return@button
+        }
+        change { s, _ -> s.reset() }
+    }
     private val extend = button("+1 min") { change { s, _ -> s.extend() } }
     private val controls = panel("insets 0, gap 10, center").apply {
         add(reset, "w 150!, hidemode 3")
@@ -116,6 +127,15 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         })
         iconImage = logo(128)
         contentPane = full
+        val mod = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        full.registerKeyboardAction({ switchCalendar(true) }, KeyStroke.getKeyStroke(KeyEvent.VK_2, mod),
+            JComponent.WHEN_IN_FOCUSED_WINDOW)
+        for (panel in listOf(full, mini)) {
+            panel.registerKeyboardAction({ setCompact(!compact) },
+                KeyStroke.getKeyStroke(KeyEvent.VK_M, mod or InputEvent.SHIFT_DOWN_MASK), JComponent.WHEN_IN_FOCUSED_WINDOW)
+            panel.registerKeyboardAction({ fullScreen() }, KeyStroke.getKeyStroke(KeyEvent.VK_F11, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW)
+        }
         minimumSize = Dimension(790, 620)
         setSize(964, 716)
         setLocationRelativeTo(null)
@@ -146,12 +166,15 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
     }
 
     private fun fullView(): JPanel {
-        val header = panel("insets 12 26 12 24, fillx, gap 8", "[][grow][][][][]").apply {
+        val header = panel("insets 12 26 12 24, fillx, gap 8", "[][grow][][][][][]").apply {
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
             add(devices)
             add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } }.quiet())
-            add(button("Mini timer") { setCompact(true) }.quiet())
+            add(button("Mini timer") { setCompact(true) }.quiet().apply {
+                toolTipText = if (mac) "Mini timer (⌘⇧M)" else "Mini timer (Ctrl+Shift+M)"
+            })
+            add(button("Full screen") { fullScreen() }.quiet().apply { toolTipText = "Full screen (F11)" })
             add(settingsButton.quiet())
             border = MatteBorder(0, 0, 1, 0, line)
         }
@@ -243,6 +266,23 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         repaint()
     }
 
+    private fun fullScreen() {
+        if (screen != null || closed) return
+        if (switching) cancelSwitch()
+        val view = FocusScreen(this, ::primaryAction) { change { s, _ -> s.extend() } }
+        screen = view
+        render()
+        try { view.isVisible = true } finally {
+            screen = null
+            view.dispose()
+            if (!closed) {
+                render()
+                requestFocus()
+                rootPane.defaultButton?.requestFocusInWindow()
+            }
+        }
+    }
+
     fun showWindow() {
         isVisible = true
         extendedState = extendedState and ICONIFIED.inv()
@@ -311,6 +351,7 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         notice.isVisible = message.isNotEmpty()
         notice.border = BorderFactory.createEmptyBorder(8, 24, 8, 24)
         if (compact && message.isNotEmpty()) smallTitle.text = message
+        if (screen != null) render()
     }
 
     // Only the timer that was visible when the user acted can be changed.
@@ -413,8 +454,9 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         }
         val digits = formatCountdown(left)
         val fraction = if (active == null || switching) 1.0 else left.toDouble() / (active.endsAt - active.startedAt)
-        dial.display(heading.uppercase(), digits, hint, fraction,
-            (if (switching) mode else active?.kind ?: mode) in setOf(TimerKind.BREAK, TimerKind.LONG_BREAK))
+        val kind = if (switching) mode else active?.kind ?: mode
+        val onBreak = kind == TimerKind.BREAK || kind == TimerKind.LONG_BREAK
+        dial.display(heading.uppercase(), digits, hint, fraction, onBreak)
         val windowTitle = if (switching) formatCountdown(state.remaining(now)) + " — Time Left" else if (active != null) "$digits · $heading — Time Left" else "$heading — Time Left"
         if (title != windowTitle) {
             title = windowTitle
@@ -431,6 +473,12 @@ internal class TimerWindow(private val model: DesktopModel) : JFrame("Time Left"
         }
         start.text = action
         smallAction.text = if (active == null) "Start" else action
+        screen?.display(heading, digits, hint, if (finished != null) 0.0 else fraction, onBreak, action,
+            !saving, state.canPause, state.canExtend, notice.text.ifEmpty {
+                if (!nearby.enabled || active == null) ""
+                else if (timers.mirrored) "Completion alert on the device that started this timer"
+                else "Completion alert on this device"
+            })
         modes.forEach { (kind, button) ->
             button.selectedStyle((if (switching) mode else active?.kind ?: mode) == kind)
         }

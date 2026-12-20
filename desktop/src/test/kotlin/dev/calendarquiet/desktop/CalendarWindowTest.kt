@@ -43,6 +43,46 @@ class CalendarWindowTest {
     private fun Container.button(text: String) = descendants().filterIsInstance<AbstractButton>()
         .single { it.isShowing && it.text == text }
 
+    @Test fun keyboardSwitchesAgendaMiniAndFullScreenWithoutReplacingTheTimer() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        org.junit.Assume.assumeTrue(System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
+        val robot = java.awt.Robot().apply { autoDelay = 35 }
+        val key = if (mac) java.awt.event.KeyEvent.VK_META else java.awt.event.KeyEvent.VK_CONTROL
+        fun press(code: Int, vararg modifiers: Int) {
+            modifiers.forEach(robot::keyPress)
+            try { robot.keyPress(code); robot.keyRelease(code) }
+            finally { modifiers.reversed().forEach(robot::keyRelease) }
+            robot.waitForIdle()
+        }
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun fullScreen() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Focus" }
+        try {
+            await { window.isFocused }
+            press(java.awt.event.KeyEvent.VK_2, key)
+            await { window.contentPane is CalendarPanel }
+            press(java.awt.event.KeyEvent.VK_1, key)
+            await { window.contentPane !is CalendarPanel }
+            edt { window.button("Start focus").doClick(0) }
+            await { window.rootPane.defaultButton.isEnabled }
+            val id = requireNotNull(store.load().timers.active).id
+            press(java.awt.event.KeyEvent.VK_F11)
+            await { fullScreen()?.isFocused == true }
+            assertEquals(edt { window.graphicsConfiguration.bounds }, edt { fullScreen()!!.bounds })
+            press(java.awt.event.KeyEvent.VK_ENTER)
+            await { fullScreen()?.rootPane?.defaultButton?.text == "Resume" }
+            assertNotNull(store.load().pausedMillis)
+            press(java.awt.event.KeyEvent.VK_ESCAPE)
+            await { fullScreen() == null && window.isFocused }
+            press(java.awt.event.KeyEvent.VK_M, key, java.awt.event.KeyEvent.VK_SHIFT)
+            await { window.width < 500 }
+            edt { window.button("Resume").doClick(0) }
+            await { window.rootPane.defaultButton.text == "Pause" && window.rootPane.defaultButton.isEnabled }
+            assertEquals(id, store.load().timers.active?.id)
+            assertNull(store.load().pausedMillis)
+        } finally { edt { window.dispose() } }
+    }
+
     @Test fun nearbyWindowOpensAndAcceptsKeyboardInputWhileTheNetworkLockIsBusy() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
