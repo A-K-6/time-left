@@ -3,6 +3,8 @@ package dev.calendarquiet.core
 import java.net.*
 import java.nio.ByteBuffer
 import java.util.Collections
+import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.TimeUnit
 
 internal fun InetSocketAddress.literal() = "${address.hostAddress}:$port"
 
@@ -36,6 +38,36 @@ private fun interfaces() = Collections.list(NetworkInterface.getNetworkInterface
         it.address.isSiteLocalAddress && it.networkPrefixLength in 1..32 }
 }.filterValues { it.isNotEmpty() }
 
+// Accessed under Nearby's lock, only for approved peers. A fresh announcement
+// after silence or a different address takes priority over an old failed hint.
+internal class RetrySchedule(
+    private val clock: () -> Long = System::nanoTime,
+    private val jitter: (Long) -> Long = { ThreadLocalRandom.current().nextLong(it / 4) },
+) {
+    private data class Failure(val address: InetSocketAddress, val attempts: Int, val next: Long)
+    private val failures = mutableMapOf<String, Failure>()
+    private val seen = mutableMapOf<String, Long>()
+
+    fun ready(id: String, address: InetSocketAddress, announced: Boolean): Boolean {
+        val now = clock()
+        if (announced) {
+            val last = seen.put(id, now)
+            if (last == null || now - last > TimeUnit.SECONDS.toNanos(6)) return true
+        }
+        val failure = failures[id] ?: return true
+        return failure.address != address || now - failure.next >= 0
+    }
+
+    fun failed(id: String, address: InetSocketAddress) {
+        val attempts = (failures[id]?.takeIf { it.address == address }?.attempts ?: 0).coerceAtMost(4)
+        val delay = TimeUnit.SECONDS.toNanos(2L shl attempts)
+        failures[id] = Failure(address, attempts + 1, clock() + delay - jitter(delay))
+    }
+
+    fun forget(id: String) { failures.remove(id); seen.remove(id) }
+    fun clear() { failures.clear(); seen.clear() }
+}
+
 // Announcements are untrusted hints. No device name, token or timer is broadcast.
 internal class Discovery(private val id: String, private val port: Int,
                          private val found: (String, InetSocketAddress) -> Unit) : AutoCloseable {
@@ -64,9 +96,14 @@ internal class Discovery(private val id: String, private val port: Int,
         onSubnet(it.address, it.networkPrefixLength.toInt(), ip)
     }
 
-    fun announce(): String {
+    var networkChanged = false
+        private set
+
+    fun announce(advertise: Boolean): String {
         val available = runCatching { interfaces() }.getOrDefault(emptyMap())
-        routes = available.values.flatten()
+        val next = available.values.flatten()
+        networkChanged = next != routes
+        routes = next
         if (routes.isEmpty()) {
             joined.forEach { runCatching { socket?.leaveGroup(group, it) } }
             joined = emptySet()
@@ -77,6 +114,7 @@ internal class Discovery(private val id: String, private val port: Int,
         val networks = available.keys.filter { it.supportsMulticast() }
         (joined - networks.toSet()).forEach { runCatching { socket.leaveGroup(group, it) } }
         joined = networks.filter { it in joined || runCatching { socket.joinGroup(group, it) }.isSuccess }.toSet()
+        if (!advertise && joined.isNotEmpty()) return "Listening on the local network"
         val message = "TL1 $id $port".toByteArray()
         var sent = false
         for (network in joined) runCatching {

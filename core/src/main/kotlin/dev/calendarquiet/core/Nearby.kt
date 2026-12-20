@@ -291,6 +291,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private val pool = ThreadPoolExecutor(0, 40, 10, TimeUnit.SECONDS, SynchronousQueue(),
             ThreadFactory { work -> Thread(work, "Time Left nearby").apply { isDaemon = true } })
         private val dialing = ConcurrentHashMap.newKeySet<String>()
+        private val retries = RetrySchedule()
         // Include pending handshakes so disabling also closes unauthenticated sockets.
         private val sockets = ConcurrentHashMap<SSLSocket, String>()
         private val rounds = mutableMapOf<SSLSocket, FutureTask<Replica>>()
@@ -304,7 +305,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             catch (_: BindException) { factory.createServerSocket(0, 12) }
         } as SSLServerSocket
         val listeningPort = server.localPort
-        private val discovery = Discovery(id, listeningPort, ::found)
+        private val discovery = Discovery(id, listeningPort) { peer, address -> dial(peer, listOf(address), announced = true) }
         fun hints() = runCatching { discovery.hints() }.getOrDefault(emptyList())
 
         private fun dispatch(task: () -> Unit): Boolean = try {
@@ -328,18 +329,24 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             dispatch {
                 var tick = 0
                 while (network === this) {
-                    val status = runCatching { discovery.announce() }.getOrDefault("Waiting for a private network")
+                    // Idle, unpaired installations need not broadcast a stable fingerprint.
+                    val advertise = synchronized(this@Nearby) {
+                        offer != null || joining != null || peers.size > connected.size ||
+                            (peers.isNotEmpty() && tick % 5 == 0)
+                    }
+                    val status = runCatching { discovery.announce(advertise) }.getOrDefault("Waiting for a private network")
                     sockets.keys.forEach { socket ->
                         if (socket.isConnected && !discovery.local(socket.inetAddress)) runCatching { socket.close() }
                     }
                     synchronized(this@Nearby) {
                         if (network !== this) return@dispatch
                         message = status
+                        if (discovery.networkChanged) retries.clear()
                         expire()
                         joining?.let(::retry)
                         if (tick++ % 2 == 0) {
                             endpoints.forEach { (peer, address) ->
-                                if (discovery.local(address.address)) found(peer, address)
+                                if (discovery.local(address.address)) dial(peer, listOf(address))
                             }
                             wake(heartbeat = true)
                         }
@@ -353,13 +360,14 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             if (invite.endpoints.isNotEmpty()) dial(invite.peer, invite.endpoints)
         }
 
-        private fun found(peer: String, address: InetSocketAddress) = dial(peer, listOf(address))
-
-        private fun dial(peer: String, addresses: List<InetSocketAddress>) {
+        private fun dial(peer: String, addresses: List<InetSocketAddress>, announced: Boolean = false) {
             synchronized(this@Nearby) {
                 expire()
-                if (network !== this || peer in connected ||
-                    (peer !in peers && joining?.peer != peer) || !dialing.add(peer)) return
+                if (network !== this || peer in connected || peer in dialing) return
+                if (peer in peers) {
+                    if (!retries.ready(peer, addresses.first(), announced)) return
+                } else if (joining?.peer != peer) return
+                dialing.add(peer)
             }
             if (!dispatch {
                 try {
@@ -386,7 +394,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                             val blocked = error is SSLException
                             val advice = if (blocked) "Check both clocks. If unpaired, revoke here and pair again."
                                 else "Check Wi-Fi and local network access."
-                            peers[peer]?.let { peers[peer] = it.copy(detail = "Retrying. $advice", blocked = blocked) }
+                            peers[peer]?.let {
+                                retries.failed(peer, addresses.first())
+                                peers[peer] = it.copy(detail = "Retrying. $advice", blocked = blocked)
+                            }
                             if (joining?.peer == peer) joinMessage = "Cannot connect. $advice"
                         }
                     }
@@ -484,6 +495,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     if (endpoints.put(peer, address) != address) save()
                 }
                 peers[peer] = peers.getValue(peer).copy(pending = true, detail = null, blocked = false)
+                retries.forget(peer)
                 connected.put(peer, socket).also { updateHeading() }
             }
             previousLink?.close()
@@ -581,6 +593,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }
 
         fun drop(peer: String) {
+            retries.forget(peer)
             sockets.forEach { (socket, remote) -> if (remote == peer) runCatching { socket.close() } }
         }
 

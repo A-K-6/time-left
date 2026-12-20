@@ -152,4 +152,27 @@ class NearbyTest {
         assertFalse(attached("10.0.1.255"))
         assertFalse(onSubnet(local, 0, local))
     }
+
+    @Test fun failedCachedDialsBackOffButANewNetworkOrFreshDiscoveryRetriesImmediately() {
+        var clock = 0L
+        val retry = RetrySchedule({ clock }) { 0 }
+        val address = requireNotNull(endpoint("192.168.10.8:4000"))
+        val other = requireNotNull(endpoint("10.8.8.8:4000"))
+        assertTrue(retry.ready("tablet", address, false))
+        for (seconds in listOf(2, 4, 8, 16, 32, 32)) {
+            retry.failed("tablet", address)
+            assertFalse(retry.ready("tablet", address, false))
+            assertTrue(retry.ready("tablet", other, false))
+            clock += seconds * 1_000_000_000L - 1
+            assertFalse(retry.ready("tablet", address, false))
+            clock++
+            assertTrue(retry.ready("tablet", address, false))
+        }
+        retry.failed("tablet", address)
+        assertTrue(retry.ready("tablet", address, true))
+        retry.failed("tablet", address)
+        assertFalse(retry.ready("tablet", address, true))
+        retry.clear()
+        assertTrue(retry.ready("tablet", address, false))
+    }
 }
