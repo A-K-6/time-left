@@ -26,7 +26,7 @@ internal class Updates(context: Context) {
     val version = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0)).versionName.orEmpty()
     var checks by mutableStateOf(ReleaseChecks.load { prefs.getString(it, null) })
         private set
-    val offer get() = checks.latest?.takeIf { it.newerThan(version) }
+    val offer get() = checks.offerFor(version)
 
     fun save(value: ReleaseChecks) {
         prefs.edit { value.properties().forEach { (key, text) -> putString(key, text) } }

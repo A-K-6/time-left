@@ -7,7 +7,7 @@ case "${1:-}" in
     *) echo "Usage: desktop/package.sh linux|macos" >&2; exit 2 ;;
 esac
 if [[ -n ${JAVA_HOME:-} ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
-./gradlew :desktop:installDist
+./gradlew --build-cache :desktop:installDist
 lib="$PWD/desktop/build/install/time-left/lib"
 # Keep the full channel name in the app. Native package versions must be numeric.
 release=$(cat desktop/src/main/resources/time-left-version.txt)
@@ -41,7 +41,8 @@ if [[ $platform == linux ]]; then
 else
     # EventKit requires the macOS SDK. Bundle a helper for both architectures.
     [[ $(uname -s) == Darwin ]] || { echo "Build on macOS with Xcode command line tools." >&2; exit 1; }
-    cache="$PWD/desktop/build/runtimes"
+    # Share only the pinned downloads across worktrees. Verify before every extraction.
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/time-left/runtimes"
     contents="$build/Time Left.app/Contents"
     mkdir -p "$cache" "$contents"/{MacOS,Resources,app}
     cp desktop/packaging/Info.plist "$contents/"

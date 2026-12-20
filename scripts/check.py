@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Select the smallest applicable local checks. Never install or sign an APK."""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = [":desktop:test"]
+ANDROID = [":app:testDebugUnitTest", ":app:compileDebugAndroidTestSources"]
+ALL = [":core:test"] + DESKTOP + ANDROID
+
+
+def changed(base, root=ROOT):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root)
+
+    tree = git("rev-parse", "--verify", "--end-of-options", base + "^{tree}").strip().decode()
+    diff = ["diff", "--no-renames", "--name-only", "-z"]
+    names = (git(*diff, "--cached", tree, "--") + git(*diff, "--") +
+             git("ls-files", "-z", "--others", "--exclude-standard"))
+    return set(os.fsdecode(names).split("\0")) - {""}
+
+
+def select(paths):
+    if not paths or any(not p.startswith(("app/src/", "desktop/src/")) for p in paths):
+        return ALL
+    modules = {p.split("/")[0] for p in paths}
+    return (DESKTOP if "desktop" in modules else []) + (ANDROID if "app" in modules else [])
+
+
+def report(module, release):
+    results = ROOT / module / "build/test-results/test"
+    suites = [ElementTree.parse(p).getroot() for p in results.glob("TEST-*.xml")]
+    tests = sum(int(s.get("tests")) for s in suites)
+    skipped = sum(int(s.get("skipped")) for s in suites)
+    print(f"{module} reports: {tests} tests, {skipped} skipped")
+    if not tests or (release and skipped):
+        sys.exit(f"{module}: missing or incomplete test results")
+
+
+def run(tasks, *, plan=False, offline=False, release=False):
+    cmd = ["./gradlew", "--build-cache", "--quiet"]
+    if offline:
+        cmd.append("--offline")
+    env = os.environ.copy()
+    if ":desktop:test" in tasks:
+        if (release and plan) or (sys.platform.startswith("linux") and shutil.which("xvfb-run")):
+            cmd = ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", *cmd]
+            env["TIME_LEFT_GESTURE_TESTS"] = "1"
+        elif release:
+            sys.exit("Use Linux with xvfb-run and xauth for release tests.")
+        else:
+            env.pop("TIME_LEFT_GESTURE_TESTS", None)
+            print("No isolated display. Robot tests disabled, headless runs skip window tests.")
+        for path in (ROOT / "desktop/src/main/resources").glob("*.py"):
+            compile(path.read_bytes(), str(path), "exec")
+    if ":app:testDebugUnitTest" in tasks:
+        print("Android instrumentation compiles only. No JVM tests in the current app module.")
+    if ":core:test" in tasks:
+        print("Full local checks. Native packages and devices need separate verification.")
+        if not plan:
+            subprocess.run([sys.executable, "-B", "scripts/test_workflow.py"], cwd=ROOT, check=True)
+    for task in tasks:
+        cmd.append(task)
+        if release and task in (":core:test", ":desktop:test", ":app:testDebugUnitTest"):
+            cmd.append("--rerun")
+    print(shlex.join(cmd), flush=True)
+    if not plan:
+        subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+        for module in ("core", "desktop"):
+            if f":{module}:test" in tasks:
+                report(module, release)
+        print("Gradle passed." if release else "Gradle passed (may reuse cached results).")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--base", default="HEAD", help="compare against a Git revision")
+    group.add_argument("--all", action="store_true")
+    parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    run(ALL if args.all else select(changed(args.base)), plan=args.plan, offline=args.offline)

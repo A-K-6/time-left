@@ -1,4 +1,5 @@
 name: Check macOS release
+run-name: macOS ${{ inputs.tag }}
 
 on:
   workflow_dispatch:

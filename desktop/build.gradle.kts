@@ -23,3 +23,9 @@ dependencies {
 tasks.jar {
     from(rootProject.file("LICENSE")) { into("META-INF") }
 }
+
+// A headless or non-Robot run can skip entire suites. Don't reuse it for a display run.
+tasks.test {
+    inputs.property("gestures", providers.environmentVariable("TIME_LEFT_GESTURE_TESTS").orElse("0"))
+    inputs.property("display", providers.environmentVariable("DISPLAY").map { it.isNotBlank() }.orElse(false))
+}

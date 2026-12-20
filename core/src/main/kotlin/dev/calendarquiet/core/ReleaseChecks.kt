@@ -76,6 +76,8 @@ data class ReleaseChecks(
     val latest: Release? = null,
     val failed: Boolean = false,
 ) {
+    fun offerFor(installed: String) = latest?.takeIf { it.newerThan(installed) }
+
     fun due(now: Long) = enabled && (checkedAt <= 0 || now < checkedAt ||
         now - checkedAt >= if (failed) HOUR else 24 * HOUR)
 

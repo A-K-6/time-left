@@ -1,0 +1,92 @@
+"""Offline workflow checks. Run with python3 -B scripts/test_workflow.py."""
+import contextlib
+import io
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import check
+import release
+
+
+class SelectionTest(unittest.TestCase):
+    def test_scopes(self):
+        for paths, expected in [
+            (["app/src/main/res/layout/a.xml"], check.ANDROID),
+            (["desktop/src/test/kotlin/A.kt"], check.DESKTOP),
+            (["desktop/src/main/resources/panel.py"], check.DESKTOP),
+            (["app/src/main/A.kt", "desktop/src/main/B.kt"], check.DESKTOP + check.ANDROID),
+            (["core/src/main/A.kt"], check.ALL),
+            (["desktop/build.gradle.kts"], check.ALL),
+            (["app/src/main/A.kt", "gradle.properties"], check.ALL),
+            (["desktop/native/Panel.m"], check.ALL),
+            (["unknown"], check.ALL),
+            ([], check.ALL),
+        ]:
+            with self.subTest(paths=paths):
+                self.assertEqual(check.select(paths), expected)
+
+    def test_git_includes_both_sides_of_moves_and_untracked_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root).decode().strip()
+
+            git("init", "-q")
+            old = root / "core/src/Old.kt"
+            tracked = root / "tracked"
+            tracked.write_text("original")
+            old.parent.mkdir(parents=True)
+            old.write_text("test")
+            git("add", ".")
+            base = git("write-tree")
+            new = root / "app/src/New file.kt"
+            new.parent.mkdir(parents=True)
+            old.rename(new)
+            git("add", "-A")
+            tracked.write_text("unstaged")
+            (root / "untracked\nfile").touch()
+            self.assertEqual(check.changed(base, root),
+                             {"core/src/Old.kt", "app/src/New file.kt", "tracked", "untracked\nfile"})
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_plan_and_missing_authorizations_never_run_external_steps(self):
+        with patch.object(release, "output", return_value="abc"), patch.object(subprocess, "run") as run:
+            with patch("sys.argv", ["release"]), contextlib.redirect_stdout(io.StringIO()):
+                release.main()
+            for args in (["stage", "--linux", "1", "--macos", "2"], ["publish"]):
+                with patch("sys.argv", ["release", *args]), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        release.main()
+            run.assert_not_called()
+
+    def test_require_successful_source_run_at_exact_commit(self):
+        run = dict(path=".github/workflows/check-macos-release.yml", head_sha="abc",
+                   conclusion="success", display_title="macOS source")
+        release.check_run(run, "macos", "abc")
+        for change in (dict(head_sha="def"), dict(conclusion="failure"), dict(path="other"),
+                       dict(display_title="macOS v0.9.1")):
+            with self.assertRaises(SystemExit):
+                release.check_run({**run, **change}, "macos", "abc")
+
+    def test_manifest_rejects_missing_or_changed_download(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(len(release.assets("1.2.3")), 12)
+            names = release.assets("1.2.3")
+            for name in names:
+                (root / name).write_bytes(b"fixture")
+            expected = release.manifest(root, names)
+            (root / names[0]).write_bytes(b"changed")
+            self.assertNotEqual(release.manifest(root, names), expected)
+            (root / names[0]).unlink()
+            with self.assertRaises(FileNotFoundError):
+                release.manifest(root, names)
+
+
+if __name__ == "__main__":
+    unittest.main()

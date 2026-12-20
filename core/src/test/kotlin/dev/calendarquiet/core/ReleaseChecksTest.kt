@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReleaseChecksTest {
+    @Test fun processorAlternativesKeepTheSameUpdateOfferOnEveryPlatform() {
+        val feed = """[{"tag_name":"v0.9.1","draft":false,"prerelease":false,"assets":[
+            {"name":"time-left-0.9.1-arm64-v8a.apk"},{"name":"time-left-0.9.1.apk"},
+            {"name":"time-left-macos-arm64.pkg"},{"name":"time-left-macos.pkg"},
+            {"name":"time-left_0.9.1-1_arm64.deb"},{"name":"time-left_0.9.1-1_amd64.deb"}]}]"""
+        for (platform in Platform.entries) {
+            val checks = ReleaseChecks(enabled = true).check(platform, HOUR) { feed }
+            assertEquals(Release("v0.9.1", "0.9.1"), checks.offerFor("0.9.0"))
+            assertNull(checks.offerFor("0.9.1"))
+        }
+    }
+
     private val combined = """[{"tag_name":"v0.7.0","draft":false,"prerelease":false,"assets":[
         {"name":"time-left-0.7.0.apk"},{"name":"time-left-macos.pkg"},
         {"name":"time-left_0.3.0-1_amd64.deb"},{"name":"time-left-linux-x86_64.tar.gz"}]}]"""

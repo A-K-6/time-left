@@ -21,7 +21,7 @@ internal class Updates(directory: Path, private val storage: Executor, private v
         ReleaseChecks.load { json[it]?.asString }
     }.getOrDefault(ReleaseChecks())
         private set
-    val offer get() = checks.latest?.takeIf { it.newerThan(version) }
+    val offer get() = checks.offerFor(version)
     private var worker: SwingWorker<ReleaseChecks, Unit>? = null
 
     private var closed = false

@@ -1,6 +1,32 @@
-# Release Time Left for Android
+# Release Time Left
 
-## Build and verify
+## Stable GitHub release from a reviewed commit
+
+Use the [development setup](../README.md#build-and-test) on Linux with Xvfb. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep the existing 0.9.1 tag and post-release packaging revision separate. This workflow creates a **new** stable release.
+
+```sh
+scripts/release.py                  # local plan only, no network or writes
+scripts/release.py prepare          # add --offline with a warm release cache
+```
+
+Preparation reruns core and desktop suites including gestures, rejects skipped tests, compiles Android instrumentation, runs both lints, builds the desktop distribution, probes, unsigned AAB and five direct APKs. It saves the default APK before the separate split build and compares payloads. Find outputs under `artifacts/release/<commit>/unsigned`. A dirty rehearsal uses `local` and cannot advance. To repeat preparation, move the previous output directory aside first.
+
+1. With approval, start both existing GitHub Actions workflows on that same commit while local preparation runs. Reuse successful runs when available. Choose **Check Linux release** (both CPUs) and **Check macOS release** with `tag=source` and `sha256` set to the full commit ID. The Mac workflow ad hoc signs helpers and tests both architectures. Local Mac builds reuse checksum-verified runtimes under the user cache. Published-PKG repackaging runs cannot substitute for source runs.
+2. Run the [integration and device checklist](../VERIFICATION_0.9.1.md#reproduce). With debug signing authorized, build `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`. Run instrumentation on a disposable device. Test real upgrade, alarms, widget and calendar behavior. Record missing coverage.
+3. For approved signing, authenticate GitHub CLI outside the checkout. Supply numeric run IDs and an external single-key Android keystore. Enter passwords at the tool prompts. This downloads seven native packages, signs the five verified APKs, checks the pinned certificate and alignment and writes `packages/SHA256SUMS.txt`. Review the files, versions, SDK levels and native-code lists. Test the signed upgrade before publication.
+
+```sh
+scripts/release.py stage --linux "$LINUX_RUN" --macos "$MAC_RUN" --sign "$KEYSTORE"
+```
+
+4. After separate approval and creation of the reviewed tag, set `TAG` to that exact tag. Publication requires an unchanged staged manifest, a clean tree and the tag at HEAD. It creates a GitHub release with the versioned notes and checks anonymous downloads against local bytes. If verification fails after creation, inspect the published release and retry only verification. Store submission, notarization and Pages remain separate.
+
+```sh
+scripts/release.py publish --confirm-tag "$TAG"
+scripts/release.py verify           # repeat download checks only
+```
+
+## Manual Android build and verification
 
 Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper pins Gradle 8.14.8 and checks the distribution checksum. Build the release from a clean checkout.
 

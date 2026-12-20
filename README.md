@@ -70,6 +70,19 @@ Optional usage reports read existing OS records on request. Android needs Usage 
 
 ## Build and test
 
+On the development branch use Python 3.9+, Git, JDK 17 and the checked-in wrapper. Set `JAVA_HOME` and `ANDROID_HOME` in your shell profile once. Put `$JAVA_HOME/bin` first on `PATH`. Share the SDK and Gradle user home (default `~/.gradle`) across trusted worktrees. Keep each checkout's `.gradle`, build outputs and local properties separate. Linux window and gesture tests use `xvfb` and `xauth`.
+
+```sh
+# Once with Android command-line tools on PATH
+sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+scripts/check.py --all           # populate the shared Gradle cache
+scripts/check.py --offline       # repeat after an edit with cached dependencies
+```
+
+See the [module map](AGENTS.md) for fast checks and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
+
+### Reproduce the published release
+
 Use JDK 17. The `v0.9.1` tag contains the app source. The [additional packaging scripts](https://github.com/A-K-6/time-left/tree/85c4a80fcb51251d94ad3fe73349f4364b1f398e) build the processor-specific downloads from that same app code. To run 0.9.1 on Linux, start from a fresh clone.
 
 ```sh
