@@ -59,14 +59,19 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 6
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.tag == 'source'
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-installer
       - name: Install into Applications and verify the window
         env:
           SHA256: ${{ needs.package.outputs.digest }}
+          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           uname -m
@@ -74,8 +79,34 @@ jobs:
           app="/Applications/Time Left.app"
           test ! -e "$app"
           test ! -e "/Applications/Time Left Desktop.app"
+          # Exercise a fresh install and an in-place upgrade of the same installer.
+          state="$HOME/Library/Application Support/Time Left"
+          if [[ "$TAG" == source && $(uname -m) == x86_64 ]]; then
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.8.0/time-left-macos.pkg" -o previous.pkg
+            echo 'ff69f75209f7ac4acff04dc8d5713cef04d6eee8d7a8f9d2e9811ffd97e07079  previous.pkg' | shasum -a 256 -c -
+            sudo -n installer -pkg previous.pkg -target /
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.4.0
+            mkdir -p "$(dirname "$state")"
+            scripts/check-desktop-upgrade.sh seed "$state"
+          fi
           sudo -n installer -pkg time-left-macos.pkg -target /
           pkgutil --pkg-info dev.calendarquiet.desktop.pkg
+          if [[ "$TAG" == source ]]; then
+            info="$app/Contents/Info.plist"
+            test "$(plutil -extract CFBundleIdentifier raw "$info")" = dev.calendarquiet.desktop
+            for key in CFBundleVersion CFBundleShortVersionString NSCalendarsFullAccessUsageDescription NSCalendarsUsageDescription NSLocalNetworkUsageDescription; do
+              value=$(plutil -extract "$key" raw "$info")
+              test -n "$value"
+              test "$value" = "$(plutil -extract "$key" raw desktop/packaging/Info.plist)"
+            done
+            jar="$app/Contents/app/desktop.jar"
+            test "$(unzip -p "$jar" time-left-version.txt)" = "$(cat desktop/src/main/resources/time-left-version.txt)"
+            unzip -tq "$jar" dev/calendarquiet/desktop/EventEditor.class
+            lipo "$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
+            for cpu in arm64 x86_64; do
+              lipo "$app/Contents/runtime-$cpu/Contents/Home/bin/java" -verify_arch "$cpu"
+            done
+          fi
           if [[ -d "$app" ]]; then
             test -x "$app/Contents/MacOS/Calendars"
             codesign --verify "$app/Contents/MacOS/Calendars"
@@ -111,3 +142,6 @@ jobs:
           }
           fatalError("Time Left did not show a window")
           SWIFT
+          if [[ "$TAG" == source && $(uname -m) == x86_64 ]]; then
+            scripts/check-desktop-upgrade.sh check "$state"
+          fi
