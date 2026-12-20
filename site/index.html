@@ -54,16 +54,44 @@
       </div>
       <div>
         <article>
-          <div><h3>Android <small>0.9.1</small></h3><p>Phones and tablets running Android 13 or later. Open the signed APK to install or update.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk">Download APK ↓</a>
+          <div class="android">
+            <div>
+              <h3>Android <small>13 or later</small></h3>
+              <p>One signed APK for phones and tablets. Open it to install or update.</p>
+            </div>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk">Universal APK ↓ <small>3.3 MB</small></a>
+          </div>
+          <details class="abis">
+            <summary>Android APKs by processor</summary>
+            <p>Each APK saves about 50 KB. If you’re unsure which one fits, choose Universal.</p>
+            <div class="abi-list">
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-arm64-v8a.apk">arm64-v8a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-armeabi-v7a.apk">armeabi-v7a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86_64.apk">x86_64 ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86.apk">x86 ↓</a>
+            </div>
+          </details>
         </article>
         <article>
-          <div><h3>macOS <small>0.9.1</small></h3><p>Apple silicon and Intel. This installer is unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg">Download PKG ↓</a>
+          <h3>macOS <small>12 or later</small></h3>
+          <p>Check <strong>About This Mac</strong> for your chip or choose Universal. All three installers are unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p>
+          <div class="mac-builds">
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-arm64.pkg">Apple silicon ↓ <small>51.6 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-x86_64.pkg">Intel ↓ <small>46.4 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg">Universal ↓ <small>89.5 MB</small></a>
+          </div>
         </article>
         <article>
-          <div><h3>Linux <small>0.9.1</small></h3><p>x86-64 with X11 or XWayland. Use the Debian package on compatible Debian or Ubuntu systems, or get the <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz">portable archive</a>.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb">Download DEB ↓</a>
+          <h3>Linux <small>X11 or XWayland</small></h3>
+          <p>Choose the DEB for Debian or Ubuntu, or use the portable archive. Run <code>uname -m</code> to check your processor.</p>
+          <div class="linux-builds">
+            <span>Intel / AMD <small>x86_64</small></span>
+            <a aria-label="DEB for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz">Portable ↓</a>
+            <span>ARM64 <small>aarch64</small></span>
+            <a aria-label="DEB for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_arm64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-aarch64.tar.gz">Portable ↓</a>
+          </div>
         </article>
         <div class="links"><a href="https://github.com/A-K-6/time-left/releases/latest">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
       </div>
@@ -127,7 +155,7 @@
         <details><summary>What stays on my device?</summary>
           <p>Local sync is off by default. Paired devices share the timer, presets, daily goal and recent completions. Personal labels, calendar details and usage records stay on each device. Calendar providers handle their own sync. Reading device usage is optional. Time Left uses existing system records, which can be incomplete. GNOME shows active time only.</p></details>
         <details id="mac"><summary>How do I upgrade on a Mac?</summary>
-          <p>Quit Time Left before installing. If you have the older menu bar app named Time Left.app, move it out of Applications first. Open the PKG and launch Time Left from Applications. macOS may block this unsigned installer. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> before deciding whether to open it.</p></details>
+          <p>Choose Apple silicon if About This Mac lists an Apple chip, or Intel if it lists an Intel processor. Universal works on both. Quit Time Left before installing. If you have the older menu bar app named Time Left.app, move it out of Applications first. Open the PKG and launch Time Left from Applications. macOS may block this unsigned installer. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> before deciding whether to open it.</p></details>
         <details><summary>How do I get updates?</summary>
           <p>Turn on daily GitHub checks in Setup on Android or Settings on desktop. Time Left offers stable releases only. You choose when to download and install. On Android choose Update and keep your data. Quit the desktop app before replacing it.</p></details>
       </div>

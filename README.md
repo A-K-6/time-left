@@ -20,11 +20,23 @@
 
 The current stable [v0.9.1 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.1) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.1/SHA256SUMS.txt) before installing.
 
-| Platform | Version | Downloads |
-| --- | --- | --- |
-| Android 13+ · phones and tablets | 0.9.1 | [Signed APK](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk) |
-| macOS · Apple silicon and Intel | 0.9.1 | [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg) |
-| Linux · x86-64 with X11 or XWayland | 0.9.1 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz) |
+| Platform | Downloads |
+| --- | --- |
+| Android 13+ | [Universal APK · 3.3 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk) |
+| macOS 12+ | [Apple silicon · 51.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-arm64.pkg) · [Intel · 46.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-x86_64.pkg) · [Universal · 89.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-aarch64.tar.gz) |
+
+On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
+
+<details>
+<summary>Android APKs by processor</summary>
+
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86.apk)
+
+Each is a signed, standalone APK. Choose one only if you know your device’s processor. The universal APK works across all four and adds about 50 KB.
+
+</details>
 
 **Upgrading** — On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
 
@@ -58,7 +70,7 @@ Optional usage reports read existing OS records on request. Android needs Usage 
 
 ## Build and test
 
-Use JDK 17. Check out the tag matching your download. For 0.9.1 on Linux, run the following from a fresh clone.
+Use JDK 17. The `v0.9.1` tag contains the app source. The [additional packaging scripts](https://github.com/A-K-6/time-left/tree/85c4a80fcb51251d94ad3fe73349f4364b1f398e) build the processor-specific downloads from that same app code. To run 0.9.1 on Linux, start from a fresh clone.
 
 ```sh
 git clone --branch v0.9.1 https://github.com/A-K-6/time-left.git
