@@ -72,13 +72,24 @@ nav a:hover { text-decoration: underline }
 .presets button:disabled { cursor: default }
 .presets button:enabled:hover { text-decoration: underline }
 .block { border-top: 1px solid var(--line); display: grid; grid-template-columns: 37% 1fr; padding: 68px 0 76px }
-article { display: flex; justify-content: space-between; align-items: center; gap: 40px; padding: 26px 0 }
+article { padding: 26px 0 }
 article:first-child { padding-top: 0 }
 article, details { border-bottom: 1px solid var(--line) }
 h3 small { margin-left: .5em }
 .block p { margin-top: 7px; font-size: 16px; max-width: 60ch }
-.button { border: 1px solid var(--primary); font-size: 15px; width: 175px; flex-shrink: 0; padding: 12px 0 }
+.button { border: 1px solid var(--primary); font-size: 15px; flex-direction: column; padding: 10px 12px; border-radius: 16px }
+.button small { font-size: 13px; font-variant-numeric: tabular-nums }
 .button:hover { background: var(--primary); color: var(--on-primary) }
+.button:hover small { color: inherit }
+.android { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; align-items: center }
+.abis { border: 0; margin: 8px 0 -10px }
+.abis summary { justify-content: start; width: fit-content; color: var(--primary); font-size: 15px; padding: 11px 0; gap: 9px }
+.abis[open] p { margin-top: 6px; padding-bottom: 4px; font-size: 15px }
+.abi-list { display: flex; flex-wrap: wrap; column-gap: 22px }
+.mac-builds, .linux-builds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 12px; margin-top: 18px }
+.linux-builds { align-items: center; margin: 16px 0 -2px; row-gap: 12px; font-size: 16px; font-weight: 550 }
+.linux-builds small { display: block; font-size: 13px }
+.abi-list a, .linux-builds a { display: inline-flex; min-height: 44px; align-items: center; font-size: 15px; font-weight: 550; color: var(--primary) }
 .links { margin-top: 24px; flex-wrap: wrap }
 .tour { padding-right: clamp(24px, 4vw, 60px) }
 .tour small { color: var(--primary); font-weight: 650 }
@@ -143,8 +154,14 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   .demo { width: 100%; max-width: 380px }
   #time { font-size: min(17vw, 80px) }
   .block { padding: 46px 0; gap: 28px }
-  article { flex-direction: column; align-items: start; gap: 18px }
   .links { gap: 16px; font-size: 14px }
   .presets button { padding-inline: 7px }
   figure:is([data-view=Phone], [data-view=Panel]) a { aspect-ratio: .75 }
+}
+@media (max-width: 520px) {
+  .android, .mac-builds { grid-template-columns: 1fr; gap: 10px }
+  .android { gap: 16px }
+  .button { flex-direction: row; justify-content: space-between; padding: 12px 16px; border-radius: 12px }
+  .abi-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 8px }
+  .linux-builds { grid-template-columns: 1fr auto auto; column-gap: 18px }
 }
