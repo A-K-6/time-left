@@ -39,6 +39,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
     var revoking by remember { mutableStateOf<Device?>(null) }
+    var resetting by remember { mutableStateOf(false) }
     val visible = rememberUiStarted(context)
     LaunchedEffect(snapshot?.joining) { if (snapshot?.joining == true) input = "" }
     LaunchedEffect(visible, snapshot?.enabled, busy) {
@@ -170,12 +171,16 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                                 Text("Revoke", color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        Text(device.stateLabel(status.enabled), color = MaterialTheme.colorScheme.primary)
+                        Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
+                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         Text(device.lastUpdate(), style = MaterialTheme.typography.bodySmall)
                         if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
             }
+        }
+        if (status.canReset) TextButton(enabled = !busy, onClick = { resetting = true }) {
+            Text("Reset pairing…", color = MaterialTheme.colorScheme.error)
         }
         if (status.enabled && status.code == null && !status.joining) {
             HorizontalDivider()
@@ -190,6 +195,14 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             confirmButton = { TextButton(onClick = { revoking = null; perform { nearby.revoke(device.id) } }) { Text("Revoke") } },
             dismissButton = { TextButton(onClick = { revoking = null }) { Text("Cancel") } })
     }
+    if (resetting) AlertDialog(
+        onDismissRequest = { resetting = false },
+        title = { Text("Reset pairing?") },
+        text = { Text("Forget all pairings and remove this device’s ID? Timers and progress stay here. Remove the old pairing on each other device before pairing again.") },
+        confirmButton = { TextButton(onClick = { resetting = false; perform { nearby.resetPairing() } }) {
+            Text("Reset pairing", color = MaterialTheme.colorScheme.error)
+        } },
+        dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } })
 }
 
 @Composable

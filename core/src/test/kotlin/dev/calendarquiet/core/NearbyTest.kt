@@ -38,6 +38,17 @@ class NearbyTest {
         assertEquals("Devices", status.copy(enabled = false).heading)
     }
 
+    @Test fun pairingDiagnosticsExcludeInvitationsDeviceIdsAndPrivateNames() {
+        val device = Device("private-id", "Personal tablet")
+        val status = NearbyStatus(true, "Personal laptop", "", listOf(device), device, token, "other-id", true)
+        for (detail in listOf(device.toString(), status.toString())) {
+            assertFalse(detail.contains("Personal"))
+            assertFalse(detail.contains("private-id"))
+            assertFalse(detail.contains("other-id"))
+            assertFalse(detail.contains(token))
+        }
+    }
+
     @Test fun failedRenameAndRevocationDoNotReportUnsavedTrustChanges() {
         val file = directory.root.resolve("nearby.properties")
         val peer = digest(byteArrayOf(2))
@@ -51,6 +62,51 @@ class NearbyTest {
         check(file.delete())
         nearby.revoke(peer)
         assertTrue(Nearby(directory.root, "Test") { it(TimerState()) }.status().devices.isEmpty())
+    }
+
+    @Test fun pairingResetRequiresSyncOffAndOnlyForgetsTrustAndTheLocalKey() {
+        val first = Identity(directory.root).id
+        val peer = digest(byteArrayOf(2))
+        val prefs = directory.root.resolve("nearby.properties")
+        prefs.writeText("name=Tablet\npeer.$peer=Phone\nendpoint.$peer=10.0.0.2:3543\n")
+        val local = directory.root.resolve("timer.properties").apply { writeText("unchanged") }
+        fun open() = Nearby(directory.root, "Test") { error("Offline") }
+        val nearby = open()
+        nearby.enable(true, connect = false)
+        assertThrows(IllegalStateException::class.java) { nearby.resetPairing() }
+        assertEquals(first, Identity(directory.root).id)
+        assertEquals(1, nearby.status().devices.size)
+        nearby.enable(false)
+        assertTrue(nearby.status().canReset)
+        nearby.resetPairing()
+        assertFalse(directory.root.resolve("nearby.pem").exists())
+        assertFalse(prefs.readText().contains(peer))
+        val reopened = open().status()
+        assertTrue(reopened.devices.isEmpty())
+        assertFalse(reopened.enabled)
+        assertEquals("Tablet", reopened.name)
+        assertEquals("unchanged", local.readText())
+        assertNotEquals(first, Identity(directory.root).id)
+    }
+
+    @Test fun missingKeyDoesNotSilentlyCreateAnIdentityWithOldApprovals() {
+        val prefs = directory.root.resolve("nearby.properties")
+        prefs.writeText("enabled=true\npeer.${digest(byteArrayOf(4))}=Phone\n")
+        val nearby = Nearby(directory.root, "Test") { error("Offline") }
+        assertThrows(java.io.IOException::class.java) { nearby.start() }
+        assertFalse(directory.root.resolve("nearby.pem").exists())
+        assertTrue(nearby.status().message.contains("Reset pairing"))
+        nearby.enable(false)
+        nearby.resetPairing()
+        prefs.writeText("enabled=true\nname=\\uXC09")
+        val broken = Nearby(directory.root, "Test") { error("Offline") }
+        assertFalse(broken.enabled)
+        assertTrue(broken.status().canReset)
+        assertThrows(java.io.IOException::class.java) { broken.enable(true, connect = false) }
+        broken.resetPairing()
+        broken.enable(true, connect = false)
+        assertTrue(broken.enabled)
+        assertTrue(broken.status().devices.isEmpty())
     }
     private val token = "TL1:" + digest(byteArrayOf(1)) + ":96304470-2f1e-4882-931a-3614899740d7"
 

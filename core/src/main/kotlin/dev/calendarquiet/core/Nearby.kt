@@ -7,13 +7,16 @@ import java.util.concurrent.*
 import javax.net.ssl.*
 
 data class Device(val id: String, val name: String, val lastSync: Long = 0, val online: Boolean = false,
-                  val pending: Boolean = false, val detail: String? = null) {
+                  val pending: Boolean = false, val detail: String? = null, val blocked: Boolean = false) {
+    override fun toString() = "Device(online=$online, pending=$pending, blocked=$blocked)"
     val current get() = online && !pending && lastSync > 0
 
     fun stateLabel(enabled: Boolean) = when {
         !enabled -> "Sync off"
         current -> "Connected · Up to date"
         online -> "Connected · Synchronizing"
+        blocked && pending -> "Connection blocked · Changes pending"
+        blocked -> "Connection blocked"
         pending -> "Offline · Changes pending"
         else -> "Offline"
     }
@@ -30,7 +33,10 @@ data class Device(val id: String, val name: String, val lastSync: Long = 0, val 
     }
 }
 data class NearbyStatus(val enabled: Boolean, val name: String, val message: String,
-                        val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean) {
+                        val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean,
+                        val canReset: Boolean = false) {
+    override fun toString() = "NearbyStatus(enabled=$enabled, trusted=${devices.size}, online=${devices.count { it.online }}, " +
+        "request=${request != null}, inviting=${code != null}, joining=$joining)"
     val heading get() = when {
         !enabled -> "Devices"
         id == null -> "Devices · Check"
@@ -48,7 +54,11 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         Properties().apply { if (!java.nio.file.Files.notExists(file.toPath())) file.inputStream().use { load(it) } }
     }
     private val prefs = loaded.getOrDefault(Properties())
-    private val identity by lazy { Identity(directory) }
+    private var loadProblem = loaded.exceptionOrNull()
+    private val keyFile = directory.resolve("nearby.pem")
+    private var hasKey = !java.nio.file.Files.notExists(keyFile.toPath())
+    private var identityProblem = false
+    private var resetMessage: String? = null
     @Volatile private var name = prefs.getProperty("name", defaultName.take(32))
     // The timer is the source of truth. A process kill can prevent close() from
     // persisting a pending bit, but cannot change the last hash the peer confirmed.
@@ -95,13 +105,13 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }
     }
 
-    private fun save(savedName: String = name, savedEnabled: Boolean = enabled, removing: String? = null) {
-        if (loaded.isFailure) throw IOException("Could not read nearby device settings", loaded.exceptionOrNull())
+    private fun save(savedName: String = name, savedEnabled: Boolean = enabled, removing: String? = null, reset: Boolean = false) {
+        if (loadProblem != null && !reset) throw IOException("Could not read nearby device settings", loadProblem)
         val data = Properties()
         data.setProperty("enabled", savedEnabled.toString())
         data.setProperty("name", savedName)
-        data.setProperty("port", port.toString())
-        peers.values.forEach {
+        data.setProperty("port", if (reset) "0" else port.toString())
+        if (!reset) peers.values.forEach {
             if (it.id == removing) return@forEach
             data.setProperty("peer." + it.id, it.name)
             agreements[it.id]?.let { hash -> data.setProperty("agreed." + it.id, hash) }
@@ -126,8 +136,9 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     @Synchronized fun status(): NearbyStatus {
         expire()
         return NearbyStatus(enabled, name, when {
-            loaded.isFailure -> "Could not read nearby device settings. Sync is off. Check storage and restart."
-            !enabled -> "Off"
+            loadProblem != null -> "Could not read pairings. Sync is off. Check storage and restart, or reset pairing."
+            !enabled -> resetMessage ?: "Off"
+            identityProblem -> "Cannot read the device ID. Turn sync off, then choose Reset pairing."
             network == null -> "Sync stopped. Retry when local network access is available."
             expired -> "Pairing expired. Create a new code and try again."
             request != null -> "Check the device ID before approving."
@@ -142,7 +153,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 device.detail != null -> device.detail
                 else -> "Waiting for this device on the local network"
             })
-        }, request, offer?.code, network?.id, joining != null)
+        }, request, offer?.code, network?.id, joining != null,
+            canReset = !enabled && (hasKey || identityProblem || peers.isNotEmpty() || loadProblem != null))
     }
 
     @Synchronized fun rename(value: String) {
@@ -155,6 +167,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     @Synchronized fun enable(value: Boolean, connect: Boolean = true) {
         save(savedEnabled = value)
         enabled = value
+        resetMessage = null
         updateHeading()
         if (!value) close() else if (connect) start()
     }
@@ -162,7 +175,17 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     @Synchronized fun start() {
         if (!enabled || network != null) return
         message = "Looking for nearby devices…"
-        val instance = Network()
+        val identity = try {
+            if (peers.isNotEmpty() && java.nio.file.Files.notExists(keyFile.toPath()))
+                throw IOException("Missing local device ID")
+            Identity(directory)
+        } catch (e: Exception) {
+            identityProblem = true
+            throw IOException("Could not load local device ID", e)
+        }
+        hasKey = true
+        identityProblem = false
+        val instance = Network(identity)
         port = instance.listeningPort
         network = instance
         updateHeading()
@@ -238,12 +261,31 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         updateHeading()
     }
 
+    // Called only after explicit confirmation. Commit a disabled, empty trust list
+    // first so even a crash cannot attach old approvals to a replacement key.
+    @Synchronized fun resetPairing() {
+        check(!enabled && network == null)
+        save(reset = true)
+        loadProblem = null
+        peers.clear()
+        agreements.clear()
+        endpoints.clear()
+        port = 0
+        cancel()
+        resetMessage = "Pairings cleared. Check storage and retry to remove the old device ID."
+        java.nio.file.Files.deleteIfExists(keyFile.toPath())
+        hasKey = false
+        identityProblem = false
+        resetMessage = "Pairings cleared. Turn on sync for a new device ID."
+        updateHeading()
+    }
+
     private fun clean(value: String) = value.trim().also {
         require(it.length in 1..32 && it.none { c -> c.isISOControl() || c == '<' || c == '>' ||
             Character.getType(c) == Character.FORMAT.toInt() })
     }
 
-    private inner class Network : AutoCloseable {
+    private inner class Network(private val identity: Identity) : AutoCloseable {
         val id = identity.id
         private val pool = ThreadPoolExecutor(0, 40, 10, TimeUnit.SECONDS, SynchronousQueue(),
             ThreadFactory { work -> Thread(work, "Time Left nearby").apply { isDaemon = true } })
@@ -330,9 +372,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 } catch (error: IOException) {
                     synchronized(this@Nearby) {
                         if (network === this && peer !in connected) {
-                            val advice = if (error is SSLException) "Check both clocks and the device ID."
+                            val blocked = error is SSLException
+                            val advice = if (blocked) "Check both clocks. If unpaired, revoke here and pair again."
                                 else "Check Wi-Fi and local network access."
-                            peers[peer]?.let { peers[peer] = it.copy(detail = "Retrying. $advice") }
+                            peers[peer]?.let { peers[peer] = it.copy(detail = "Retrying. $advice", blocked = blocked) }
                             if (joining?.peer == peer) joinMessage = "Cannot connect. $advice"
                         }
                     }
@@ -429,7 +472,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     val address = InetSocketAddress(socket.inetAddress, remotePort)
                     if (endpoints.put(peer, address) != address) save()
                 }
-                peers[peer] = peers.getValue(peer).copy(pending = true, detail = null)
+                peers[peer] = peers.getValue(peer).copy(pending = true, detail = null, blocked = false)
                 connected.put(peer, socket).also { updateHeading() }
             }
             previousLink?.close()

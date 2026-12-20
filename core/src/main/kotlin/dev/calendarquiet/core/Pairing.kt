@@ -44,7 +44,7 @@ internal fun digest(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPa
 
 internal class Identity(directory: File) {
     private val file = directory.resolve("nearby.pem")
-    private val credentials = if (file.exists()) HeldCertificate.decode(file.readText()) else {
+    private val credentials = if (!Files.notExists(file.toPath())) HeldCertificate.decode(file.readText()) else {
         HeldCertificate.Builder().commonName("Time Left").ecdsa256()
             .duration(3650, TimeUnit.DAYS).build().also { cert ->
                 file.atomicPrivateWrite { it.write((cert.certificatePem() + cert.privateKeyPkcs8Pem()).toByteArray()) }

@@ -193,9 +193,22 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                         label("Existing copies remain on each device.")), "Revoke device", JOptionPane.YES_NO_OPTION)
                     == JOptionPane.YES_OPTION) submit { nearby.revoke(peer.id) }
             }.quiet().apply { foreground = warning })
-            body.add(label(peer.stateLabel(status.enabled), 14, if (peer.current) green else ink, true))
+            val color = when { peer.current -> green; peer.blocked && status.enabled -> warning; else -> ink }
+            body.add(label(peer.stateLabel(status.enabled), 14, color, true))
             note(peer.lastUpdate())
             if (!peer.online) peer.detail?.let { note(it) }
+        }
+        if (status.canReset) {
+            body.add(JSeparator())
+            body.add(button("Reset pairing…") {
+                val answer = JOptionPane.showOptionDialog(this,
+                    arrayOf("Forget all pairings and remove this computer’s device ID?",
+                        "Timers and progress stay here. Remove the old pairing on",
+                        "each other device before pairing again."),
+                    "Reset pairing?", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+                    null, arrayOf("Cancel", "Reset pairing"), "Cancel")
+                if (answer == 1) submit(nearby::resetPairing)
+            }.quiet().apply { foreground = danger }, "align left")
         }
         body.revalidate()
         body.repaint()
