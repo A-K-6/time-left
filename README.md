@@ -22,10 +22,10 @@ The current stable [v0.9.2 release](https://github.com/A-K-6/time-left/releases/
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2.apk) |
-| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-aarch64.tar.gz) |
+| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2.apk) |
+| macOS 12+ | [Apple silicon · 51.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-arm64.pkg) · [Intel · 46.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-x86_64.pkg) · [Universal · 89.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_amd64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu · 33.2 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_arm64.deb) · [Portable archive · 45.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-aarch64.tar.gz) |
 | Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-browser-0.9.2.zip) · [Setup and Firefox development build](browser-extension/README.md) |
 | Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-browser-firefox-android-0.9.2.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
 | GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-gnome-0.9.2.zip) · [Setup and permissions](desktop/gnome/README.md) |
@@ -103,7 +103,7 @@ TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --re
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.1 verification report](VERIFICATION_0.9.1.md) for JVM tests, network checks, installer upgrades and device limits.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.2 verification report](VERIFICATION_0.9.2.md) for JVM tests, network checks, installer upgrades and device limits.
 
 [0.9.1 development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [0.9.1 performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 
