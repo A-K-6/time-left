@@ -1,27 +1,40 @@
 #!/bin/bash
-# Package the existing dual-architecture app without rebuilding it.
+# Package the existing app, optionally keeping just one native architecture.
 set -euo pipefail
+cpu=${1:-universal}
+if [[ $# -gt 1 || ! $cpu =~ ^(universal|arm64|x86_64)$ ]]; then
+    echo "Usage: macos-installer.sh [universal|arm64|x86_64]" >&2
+    exit 2
+fi
 cd "$(dirname "$0")/../../artifacts/desktop"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app="Time Left.app"
+output=time-left-macos.pkg
+product=(productbuild)
 ditto -x -k time-left-macos.zip "$work/root"
 # Keep the release check usable for the original 0.1 and 0.2 archives.
-if [[ ! -d "$work/root/$app" ]]; then app="Time Left Desktop.app"; fi
-info="$work/root/$app/Contents/Info.plist"
+if [[ $cpu == universal && ! -d "$work/root/$app" ]]; then app="Time Left Desktop.app"; fi
+contents="$work/root/$app/Contents"
+info="$contents/Info.plist"
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
 test "$(plutil -extract CFBundleIdentifier raw "$info")" = dev.calendarquiet.desktop
-test -x "$work/root/$app/Contents/MacOS/TimeLeft"
+test -x "$contents/MacOS/TimeLeft"
 for arch in arm64 x86_64; do
-    test -x "$work/root/$app/Contents/runtime-$arch/Contents/Home/bin/java"
+    java="$contents/runtime-$arch/Contents/Home/bin/java"
+    test -x "$java"
+    lipo "$java" -verify_arch "$arch"
+    if [[ $cpu != universal && $cpu != "$arch" ]]; then
+        rm -rf "$contents/runtime-$arch"
+    fi
 done
 
 mkdir "$work/scripts"
 if [[ $app = "Time Left.app" ]]; then
     # A stable build can upgrade a candidate with the same short version.
     version="$version.$(plutil -extract CFBundleVersion raw "$info")"
-    test -x "$work/root/$app/Contents/MacOS/Calendars"
-    lipo "$work/root/$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
+    test -x "$contents/MacOS/Calendars"
+    lipo "$contents/MacOS/Calendars" -verify_arch arm64 x86_64
     # Never overwrite the separate Swift menu-bar timer or an unrelated bundle.
     cat > "$work/scripts/preinstall" <<'SCRIPT'
 #!/bin/bash
@@ -33,6 +46,29 @@ if [[ -L $target ]] || { [[ -e $target ]] &&
     exit 1
 fi
 SCRIPT
+    if [[ $cpu != universal ]]; then
+        output="time-left-macos-$cpu.pkg"
+        for helper in Calendars Panel; do
+            binary="$contents/MacOS/$helper"
+            lipo "$binary" -thin "$cpu" -output "$work/$helper"
+            install -m 755 "$work/$helper" "$binary"
+            codesign --verify "$binary"
+        done
+        cat > "$work/requirements.plist" <<PLIST
+<plist version="1.0"><dict><key>arch</key><array><string>$cpu</string></array></dict></plist>
+PLIST
+        product+=(--product "$work/requirements.plist")
+        # Installer can run Intel packages under Rosetta on Apple silicon.
+        printf 'required=%s\n' "$cpu" >> "$work/scripts/preinstall"
+        cat >> "$work/scripts/preinstall" <<'SCRIPT'
+host=$(/usr/bin/uname -m)
+if [[ $host == x86_64 && $(/usr/sbin/sysctl -in sysctl.proc_translated) == 1 ]]; then host=arm64; fi
+if [[ $host != "$required" ]]; then
+    echo "This installer needs $required. Download the universal Time Left installer for this Mac." >&2
+    exit 1
+fi
+SCRIPT
+    fi
     chmod 755 "$work/scripts/preinstall"
 fi
 
@@ -51,6 +87,6 @@ PLIST
 pkgbuild --scripts "$work/scripts" --root "$work/root" --component-plist "$work/component.plist" \
     --identifier dev.calendarquiet.desktop.pkg --version "$version" \
     --install-location /Applications "$work/TimeLeft.pkg"
-productbuild --package "$work/TimeLeft.pkg" "$work/time-left-macos.pkg"
-mv "$work/time-left-macos.pkg" .
-shasum -a 256 time-left-macos.pkg
+"${product[@]}" --package "$work/TimeLeft.pkg" "$work/$output"
+mv "$work/$output" .
+shasum -a 256 "$output"

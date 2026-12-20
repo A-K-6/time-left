@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published desktop or macOS tag, or source to build this ref
+        description: source, combined v* release (PKG), or legacy desktop-v*/macos-v* release (ZIP)
         required: true
       sha256:
-        description: Expected ZIP SHA-256, or full commit SHA for a source build
+        description: Full commit SHA for source, or published PKG/ZIP SHA-256
         required: true
 
 permissions:
@@ -19,11 +19,13 @@ jobs:
     timeout-minutes: 15
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      arm64: ${{ steps.build.outputs.arm64 }}
+      x86_64: ${{ steps.build.outputs.x86_64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and verify a single Mac installer
+      - name: Build or verify the universal installer
         id: build
         env:
           TAG: ${{ inputs.tag }}
@@ -35,6 +37,17 @@ jobs:
             export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
             test -x "$JAVA_HOME/bin/java"
             desktop/package.sh macos
+            desktop/packaging/macos-installer.sh
+          elif [[ "$TAG" == v* ]]; then
+            [[ "$TAG" == "v$(cat desktop/src/main/resources/time-left-version.txt)" ]]
+            [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+            mkdir -p artifacts/desktop
+            pkg=artifacts/desktop/time-left-macos.pkg
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/time-left-macos.pkg" -o "$pkg"
+            printf '%s  %s\n' "$SHA256" "$pkg" | shasum -a 256 -c -
+            pkgutil --expand-full "$pkg" "$RUNNER_TEMP/universal"
+            app="$RUNNER_TEMP/universal/TimeLeft.pkg/Payload/Time Left.app"
+            ditto -c -k --keepParent "$app" artifacts/desktop/time-left-macos.zip
           else
             [[ "$TAG" =~ ^(desktop|macos)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
@@ -42,13 +55,26 @@ jobs:
             zip=artifacts/desktop/time-left-macos.zip
             curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/time-left-macos.zip" -o "$zip"
             printf '%s  %s\n' "$SHA256" "$zip" | shasum -a 256 -c -
+            desktop/packaging/macos-installer.sh
           fi
-          desktop/packaging/macos-installer.sh
+          if [[ "$TAG" == source || "$TAG" == v* ]]; then
+            for cpu in arm64 x86_64; do
+              desktop/packaging/macos-installer.sh "$cpu"
+              echo "$cpu=$(shasum -a 256 "artifacts/desktop/time-left-macos-$cpu.pkg" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+            done
+          fi
           echo "digest=$(shasum -a 256 artifacts/desktop/time-left-macos.pkg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-installer
           path: artifacts/desktop/time-left-macos.pkg
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.arm64 != ''
+        with:
+          name: macos-native
+          path: artifacts/desktop/time-left-macos-*.pkg
           if-no-files-found: error
           compression-level: 0
 
@@ -68,21 +94,33 @@ jobs:
             previous: v0.9.0
             digest: 1d5facfbd5a8febb0785e78a1ae293a74aa913bdf7234dd28b65e50ddb9ea930
             version: 0.9.0
+          - runner: macos-15
+            previous: universal
+            cpu: arm64
+          - runner: macos-15-intel
+            previous: universal
+            cpu: x86_64
     name: Launch on ${{ matrix.runner }} (${{ matrix.previous }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.tag == 'source'
+        if: needs.package.outputs.arm64 != ''
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-installer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.cpu && needs.package.outputs.arm64
+        with:
+          name: macos-native
       - name: Install into Applications and verify the window
         env:
           SHA256: ${{ needs.package.outputs.digest }}
-          TAG: ${{ inputs.tag }}
+          ARM_SHA256: ${{ needs.package.outputs.arm64 }}
+          INTEL_SHA256: ${{ needs.package.outputs.x86_64 }}
+          CPU: ${{ matrix.cpu }}
           PREVIOUS: ${{ matrix.previous }}
           PREVIOUS_SHA256: ${{ matrix.digest }}
           PREVIOUS_VERSION: ${{ matrix.version }}
@@ -93,23 +131,35 @@ jobs:
           app="/Applications/Time Left.app"
           test ! -e "$app"
           test ! -e "/Applications/Time Left Desktop.app"
-          # Both the legacy desktop and the previous stable build must accept the installer.
           state="$HOME/Library/Application Support/Time Left"
-          if [[ "$TAG" == source && "$PREVIOUS" != fresh ]]; then
+          if [[ -n "$ARM_SHA256" && "$PREVIOUS" == universal ]]; then
+            test "$(uname -m)" = "$CPU"
+            printf '%s  time-left-macos-arm64.pkg\n%s  time-left-macos-x86_64.pkg\n' "$ARM_SHA256" "$INTEL_SHA256" | shasum -a 256 -c -
+            sudo -n installer -pkg time-left-macos.pkg -target /
+            # A package for the other CPU must leave the working app alone.
+            other=arm64
+            if [[ "$CPU" == arm64 ]]; then other=x86_64; fi
+            if sudo -n installer -pkg "time-left-macos-$other.pkg" -target /; then exit 1; fi
+            test -x "$app/Contents/runtime-$other/Contents/Home/bin/java"
+            test -x "$app/Contents/runtime-$CPU/Contents/Home/bin/java"
+          elif [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/time-left-macos.pkg" -o previous.pkg
             printf '%s  previous.pkg\n' "$PREVIOUS_SHA256" | shasum -a 256 -c -
             sudo -n installer -pkg previous.pkg -target /
             test "$(unzip -p "$app/Contents/app/desktop.jar" time-left-version.txt)" = "$PREVIOUS_VERSION"
+          fi
+          if [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             mkdir -p "$(dirname "$state")"
             scripts/check-desktop-upgrade.sh seed "$state"
           fi
-          sudo -n installer -pkg time-left-macos.pkg -target /
+          package=time-left-macos.pkg
+          if [[ -n "$ARM_SHA256" && -n "$CPU" ]]; then package="time-left-macos-$CPU.pkg"; fi
+          sudo -n installer -pkg "$package" -target /
           pkgutil --pkg-info dev.calendarquiet.desktop.pkg
-          if [[ "$TAG" == source ]]; then
+          if [[ -n "$ARM_SHA256" ]]; then
             info="$app/Contents/Info.plist"
             test "$(plutil -extract CFBundleIdentifier raw "$info")" = dev.calendarquiet.desktop
             test -x "$app/Contents/MacOS/Panel"
-            lipo "$app/Contents/MacOS/Panel" -verify_arch arm64 x86_64
             codesign --verify "$app/Contents/MacOS/Panel"
             python3 - "$app/Contents/MacOS/Panel" <<'PY'
           import json, select, subprocess, sys
@@ -136,9 +186,16 @@ jobs:
             pkgutil --pkg-info dev.calendarquiet.desktop.pkg | grep -Fx "version: $version.$build"
             test "$(unzip -p "$jar" time-left-version.txt)" = "$(cat desktop/src/main/resources/time-left-version.txt)"
             unzip -tq "$jar" dev/calendarquiet/desktop/EventEditor.class
-            lipo "$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
             for cpu in arm64 x86_64; do
+              if [[ -n "$CPU" && "$cpu" != "$CPU" ]]; then
+                test ! -e "$app/Contents/runtime-$cpu"
+                continue
+              fi
               lipo "$app/Contents/runtime-$cpu/Contents/Home/bin/java" -verify_arch "$cpu"
+              for helper in Calendars Panel; do
+                lipo "$app/Contents/MacOS/$helper" -verify_arch "$cpu"
+                if [[ -n "$CPU" ]]; then test "$(lipo -archs "$app/Contents/MacOS/$helper")" = "$CPU"; fi
+              done
             done
           fi
           if [[ -d "$app" ]]; then
@@ -176,6 +233,6 @@ jobs:
           }
           fatalError("Time Left did not show a window")
           SWIFT
-          if [[ "$TAG" == source && "$PREVIOUS" != fresh ]]; then
+          if [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             scripts/check-desktop-upgrade.sh check "$state"
           fi
