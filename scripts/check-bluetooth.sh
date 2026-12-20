@@ -33,4 +33,4 @@ wait_for attach
 docker network connect "$name" "$name"
 wait_for detach
 docker network disconnect "$name" "$name"
-test "$(docker wait "$name")" = 0
+test "$(timeout 90s docker wait "$name")" = 0

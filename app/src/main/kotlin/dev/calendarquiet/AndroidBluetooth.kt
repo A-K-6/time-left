@@ -78,7 +78,7 @@ internal class AndroidBluetooth(private val context: Context, private val receiv
         if (plan?.wanted.isNullOrEmpty()) {
             // Avoid restarting scans on every short disconnect, and let an active CoC outlive discovery.
             if (idleSince == 0L) idleSince = now
-            if (now - idleSince >= 15000) stop(BluetoothState.READY, keepChannels = true)
+            if (discovery == null || now - idleSince >= 15000) stop(BluetoothState.READY, keepChannels = true)
             return
         }
         idleSince = 0
@@ -130,7 +130,7 @@ internal class AndroidBluetooth(private val context: Context, private val receiv
         private var scanner: BluetoothLeScanner? = null
         private var publishing = false
         private var advertised = false
-        private val retryRoleAt = SystemClock.elapsedRealtime() + 30000
+        private var retryRoleAt = SystemClock.elapsedRealtime() + 30000
         private var lastScan = 0L
         private val pauseUntil = linkedMapOf<BluetoothDevice, Long>()
         private var probe: Probe? = null
@@ -154,6 +154,11 @@ internal class AndroidBluetooth(private val context: Context, private val receiv
         fun start() {
             // Either role can carry both directions. Keep scanning on phones without advertising.
             startScan()
+            publish()
+            report()
+        }
+
+        private fun publish() {
             if (adapter.bluetoothLeAdvertiser != null) {
                 try {
                     val listener = adapter.listenUsingInsecureL2capChannel()
@@ -167,7 +172,6 @@ internal class AndroidBluetooth(private val context: Context, private val receiv
                     if (publishing) listen(listener) else stopAdvertising()
                 } catch (_: Exception) { stopAdvertising() }
             }
-            report()
         }
 
         private fun listen(listener: BluetoothServerSocket) {
@@ -194,8 +198,13 @@ internal class AndroidBluetooth(private val context: Context, private val receiv
         }
 
         fun checkHealth(now: Long) {
-            if (now >= retryRoleAt && (scanner == null || publishing ||
-                    (!advertised && adapter.bluetoothLeAdvertiser != null))) return retry()
+            // Retry just the failed role so a working scanner or advertiser stays available.
+            if (now >= retryRoleAt) {
+                retryRoleAt = now + 60000
+                if (scanner == null) startScan()
+                if (publishing) stopAdvertising() else if (!advertised) publish()
+                report()
+            }
             // Android can silently throttle registrations after rapid off/on cycles.
             // Re-register a silent scan only while looking for a missing peer.
             if (now - lastScan >= 120000 && probe == null) {

@@ -8,7 +8,82 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class BluetoothTest {
-    @Test fun slowChannelsRequireProgressBeforeBufferingAWholeWeekOfReports() {
+    @get:org.junit.Rule val folder = org.junit.rules.TemporaryFolder()
+
+    @Test fun aLargeReportYieldsToTheNextTimerRound() {
+        val store = ScreenTime(folder.root)
+        store.enableMonitoring(true)
+        store.enableSharing(true)
+        store.replaceApps(java.time.LocalDate.now(), 60000,
+            List(400) { UsageItem("org.test.app." + it, "Example app " + it, 150) })
+        val expected = store.outgoing()!!
+        assertTrue(expected.size > 16384)
+        val input = DataInputStream(ByteArrayInputStream(ByteArray(16)))
+        val sent = ByteArrayOutputStream()
+        val output = DataOutputStream(sent)
+        val exchange = ReportExchange(store, input, output, true, bluetooth = true)
+        val actual = ByteArrayOutputStream()
+        repeat((expected.size + 8191) / 8192) {
+            sent.reset()
+            exchange.exchange(true, true) { _, _ -> error("Unexpected report") }
+            val part = DataInputStream(ByteArrayInputStream(sent.toByteArray()))
+            assertEquals(expected.size - actual.size(), part.readInt())
+            assertTrue(part.available() in 1..8192)
+            part.copyTo(actual)
+            assertEquals(actual.size() < expected.size, exchange.inProgress)
+        }
+        assertArrayEquals(expected, actual.toByteArray())
+    }
+
+    @Test fun sharingOffBetweenRoundsStopsTheNextReportChunk() {
+        val store = ScreenTime(folder.root)
+        store.enableMonitoring(true)
+        store.enableSharing(true)
+        store.replaceApps(java.time.LocalDate.now(), 60000,
+            List(400) { UsageItem("org.test.app." + it, "Example app " + it, 150) })
+        val size = store.outgoing()!!.size
+        assertTrue(size > 8192)
+        val input = DataInputStream(object : ByteArrayInputStream(ByteArray(8)) {
+            override fun read(): Int {
+                if (pos == 0) {
+                    store.enableSharing(false)
+                    store.enableSharing(true) // The old consent cannot resume a partial report.
+                }
+                return super.read()
+            }
+        })
+        val sent = ByteArrayOutputStream()
+        val output = DataOutputStream(sent)
+        val exchange = ReportExchange(store, input, output, true, bluetooth = true)
+        val result = runCatching {
+            repeat(2) { exchange.exchange(true, true) { _, _ -> error("Unexpected report") } }
+        }
+        assertEquals(4 + 8192, sent.size())
+        assertTrue(result.exceptionOrNull() is InterruptedIOException)
+    }
+
+    @Test fun clearingScreenTimeDuringAnIncomingReportDiscardsThePartialReport() {
+        val store = ScreenTime(folder.root)
+        store.enableSharing(true)
+        val data = ByteArrayOutputStream()
+        DataOutputStream(data).writeInt(12000)
+        val input = DataInputStream(object : ByteArrayInputStream(data.toByteArray() + ByteArray(12000)) {
+            override fun read(target: ByteArray, offset: Int, size: Int): Int {
+                if (pos == 4) store.clear()
+                return super.read(target, offset, size)
+            }
+        })
+        val sent = ByteArrayOutputStream()
+        val output = DataOutputStream(sent)
+        val exchange = ReportExchange(store, input, output, false, bluetooth = true)
+        var applied = false
+        val result = runCatching { exchange.exchange(true, true) { _, _ -> applied = true } }
+        assertFalse(applied)
+        assertEquals(0, sent.size())
+        assertTrue(result.exceptionOrNull() is InterruptedIOException)
+    }
+
+    @Test fun slowChannelsRequireProgressBeforeBufferingALargeTimerSnapshot() {
         val payload = ByteArray(100_000) { (it % 127).toByte() }
         fun input(data: ByteArray) = DataInputStream(ByteArrayInputStream(data))
         val sent = ByteArrayOutputStream()

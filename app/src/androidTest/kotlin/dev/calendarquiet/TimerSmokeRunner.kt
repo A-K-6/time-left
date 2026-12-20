@@ -48,6 +48,8 @@ class TimerSmokeRunner : Instrumentation() {
             sounds.edit().putBoolean("on_start", false).putBoolean("on_finish", true).commit()
             runBlocking {
                 checkScreenUsage()
+                checkDeniedBluetooth(context)
+                messages.append("PASS: when Bluetooth access is denied the radio stays idle\n"); passed++
                 val ops = context.getSystemService(android.app.AppOpsManager::class.java)
                 if (ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
                         android.os.Process.myUid(), context.packageName) == android.app.AppOpsManager.MODE_ALLOWED) {

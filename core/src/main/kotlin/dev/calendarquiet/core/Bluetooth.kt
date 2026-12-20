@@ -14,6 +14,7 @@ import kotlin.concurrent.thread
 object BluetoothService {
     const val SERVICE = "3a4026f1-8c43-4fc7-a849-3cc26a31ef61"
     const val CHANNEL = "eafc69e7-9e97-42e5-8934-bb807782d02a"
+    internal const val PROTOCOL = "tl2-ble-1"
 
     // A single GATT read at the minimum ATT MTU. PSM is little-endian, followed by 16 ASCII bytes.
     fun record(psm: Int, hint: String): ByteArray {

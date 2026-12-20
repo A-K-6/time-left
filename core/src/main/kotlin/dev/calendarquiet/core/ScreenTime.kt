@@ -300,8 +300,8 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         return buffer.toByteArray().also { cached = now to it }
     }
 
-    @Synchronized internal fun receive(id: String, name: String, bytes: ByteArray) {
-        if (!sharing || approvals?.contains(id) == false) return
+    @Synchronized internal fun receive(id: String, name: String, bytes: ByteArray, consent: Long = consentRevision) {
+        if (!sharing || consent != consentRevision || approvals?.contains(id) == false) return
         require(validPin(id) && name.length <= 32 && validLabel(name))
         decodeReport(bytes, today())
         folder.mkdirs()

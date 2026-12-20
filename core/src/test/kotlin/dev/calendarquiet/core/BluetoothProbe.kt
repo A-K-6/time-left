@@ -6,6 +6,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Only the Bluetooth byte stream is simulated. Start with no LAN and then attach a private one. */
 object BluetoothProbe {
@@ -55,13 +57,15 @@ object BluetoothProbe {
         error("Timed out at " + label)
     }
 
-    private fun connect(a: Client, b: Client, inbound: BluetoothReceiver = b.receiver!!): Socket {
+    private fun connect(a: Client, b: Client, inbound: BluetoothReceiver = b.receiver!!,
+                        observed: (Int) -> Unit = {}): Socket {
         ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { listener ->
             val socket = Socket(listener.inetAddress, listener.localPort)
             inbound.connected(null, listener.accept())
             // Exercise the same Android stream adapter with fragmented, untrusted bytes.
             val fragmented = object : java.io.FilterInputStream(socket.getInputStream()) {
-                override fun read(bytes: ByteArray, off: Int, len: Int) = super.read(bytes, off, minOf(79, len))
+                override fun read(bytes: ByteArray, off: Int, len: Int) =
+                    super.read(bytes, off, minOf(79, len)).also { if (it > 0) observed(it) }
             }
             a.receiver!!.bridge(b.plan!!.hint, fragmented, socket.getOutputStream(), socket)
             return socket
@@ -138,11 +142,24 @@ object BluetoothProbe {
             // Larger than one Bluetooth report chunk.
             reports.replaceApps(today, 60000, List(400) { UsageItem("org.test.app." + it, "Example app " + it, 150) })
             reports.enableSharing(true)
-            val link = connect(phone, mac)
+            val transfer = AtomicBoolean()
+            val received = AtomicInteger()
+            val timely = AtomicBoolean()
+            val link = connect(phone, mac) { count ->
+                if (transfer.get()) {
+                    // This direction carries more than 17 KiB of encrypted report bytes.
+                    // Edit while the first part is still arriving, then check the other
+                    // device before even the final part has reached the stream adapter.
+                    val before = received.getAndAdd(count)
+                    if (before < 4096 && before + count >= 4096) phone.edit(focus = 41)
+                    if (before < 12000 && before + count >= 12000) timely.set(mac.state.focusMinutes == 41)
+                }
+            }
             await("merged independent changes without any LAN") {
                 phone.current() && mac.current() && phone.state.breakMinutes == 11 && mac.state.focusMinutes == 47
             }
             check(phone.app.screenTime.reports(today).size == 1)
+            transfer.set(true)
             phone.app.screenTime.enableSharing(true)
             phone.edit(focus = 43)
             await("opted-in daily report reached the other device directly") {
@@ -150,6 +167,8 @@ object BluetoothProbe {
                     it.deviceId == mac.id && it.screenMs == 60000L && it.apps.size == 400
                 }
             }
+            check(timely.get()) { "Timer edit waited behind the whole screen time report" }
+            println("delivered timer edit before the large report finished")
             link.close()
             await("disconnect released both sessions") { !phone.current() && !mac.current() }
             val stale = mac.receiver!!

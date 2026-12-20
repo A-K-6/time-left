@@ -632,9 +632,9 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private fun talk(socket: SSLSocket, target: String?, source: Radio?) {
             socket.soTimeout = if (source != null) 20000 else 9000
             socket.tcpNoDelay = true
-            // ALPN is optional. Old TL1 clients and servers negotiate no extension.
+            // Bluetooth requires matching framing. Older LAN peers may omit ALPN.
             socket.sslParameters = socket.sslParameters.apply {
-                applicationProtocols = if (source != null) arrayOf("tl2-ble") else arrayOf("tl2-links", "tl1-wake")
+                applicationProtocols = if (source != null) arrayOf(BluetoothService.PROTOCOL) else arrayOf("tl2-links", "tl1-wake")
             }
             socket.startHandshake()
             val extended = source != null || socket.applicationProtocol == "tl2-links"
@@ -642,7 +642,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             val peer = digest(socket.session.peerCertificates.first().encoded)
             require(target == null || target == peer)
             if (source == null) require(discovery.attached(socket.inetAddress))
-            else require(socket.applicationProtocol == "tl2-ble")
+            else require(socket.applicationProtocol == BluetoothService.PROTOCOL)
             sockets[socket] = peer
             val input = DataInputStream(BufferedInputStream(socket.inputStream))
             val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
@@ -731,16 +731,17 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private fun sync(socket: SSLSocket, peer: String, input: DataInputStream,
                          output: DataOutputStream, wakeable: Boolean, extended: Boolean) {
             val outgoing = socket.useClientMode
+            val bluetooth = bluetoothSockets.containsKey(socket)
             // The socket identity also invalidates queued work after a revoke,
             // disable, or replacement connection to the same device.
             fun <T> connectedPeer(action: () -> T) = synchronized(this@Nearby) {
                 check(connected[peer] === socket)
-                if (bluetoothSockets.containsKey(socket)) check(bluetoothEnabled)
+                if (bluetooth) check(bluetoothEnabled)
                 action()
             }
 
-            val payloads = SyncPayloads(input, output, bluetoothSockets.containsKey(socket))
-            val reports = ReportExchange(screenTime, input, output, outgoing, payloads)
+            val payloads = SyncPayloads(input, output, bluetooth)
+            val reports = ReportExchange(screenTime, input, output, outgoing, bluetooth)
             fun features(): Int = (if (links.mayIntroduce(peer)) 1 else 0) or
                 (if (!screenTime.sharing) 0 else if (reports.needsReport) 6 else 2)
             fun exchange(local: Int, remote: Int, remoteName: String) {
@@ -752,7 +753,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                             it.id != peer && it.id in links.willing && links.mayIntroduce(it.id)
                         }.map {
                             val address = endpoints[it.id]?.firstOrNull()?.takeIf { a ->
-                                !bluetoothSockets.containsKey(socket) && onLan(it.id) && discovery.local(a.address)
+                                !bluetooth && onLan(it.id) && discovery.local(a.address)
                             }
                             Introduction(it.id, it.name, address)
                         }
@@ -770,15 +771,15 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                         // A first dial can precede reciprocal approval. Refresh hints after
                         // roaming as well, but let mutual TLS establish the saved address.
                         for (candidate in candidates) {
-                            if (!bluetoothSockets.containsKey(socket) && links.via[candidate.id] == peer)
+                            if (!bluetooth && links.via[candidate.id] == peer)
                                 candidate.address?.let { tryHint(candidate.id, it) }
                         }
                     }
                 }
-                reports.exchange(flags and 2 != 0, remote and 4 != 0) { payload ->
+                reports.exchange(flags and 2 != 0, remote and 4 != 0) { payload, consent ->
                     connectedPeer {
                         if (payload == null) screenTime.forget(peer)
-                        else screenTime.receive(peer, remoteName, payload)
+                        else screenTime.receive(peer, remoteName, payload, consent)
                     }
                 }
             }
@@ -866,7 +867,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     agreed = if (!matches && !retrying) -1 else version
                     retrying = !matches
                 }
-                if (extended) exchange(offered, remoteFlags, remoteName)
+                if (extended) {
+                    exchange(offered, remoteFlags, remoteName)
+                    // Give timer edits priority between Bluetooth report parts without
+                    // waiting for an idle heartbeat to request the next part.
+                    if (reports.inProgress) agreed = -1
+                }
                 if (!wakeable && outgoing) Thread.sleep(1000)
             }
         }
