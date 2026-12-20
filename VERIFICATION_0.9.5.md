@@ -9,7 +9,7 @@ This release changes how the timer, calendar, daily reports and settings fit on 
 | Check | Result |
 | --- | --- |
 | Desktop window | A requested 520-pixel window previously stopped at 790 pixels. The timer and Today now stack at narrow widths. Scrolling back over the agenda returns to the timer. Both themes, a 17-width sweep, very long mixed-script titles, large component fonts and the compact timer were checked on a private X display. |
-| Desktop keyboard | Enter starts the timer. Cancelling a change of phase returns focus to Pause or Resume. Tab reaches the pairing controls after expansion. A focused sharing checkbox brings its scope into view. Marking and clearing the last app or site keeps the selected row. |
+| Desktop keyboard | Enter starts the timer. Cancelling a change of phase returns focus to Pause or Resume. Tab reaches the pairing controls after expansion. A focused sharing checkbox brings its scope into view. Marking and clearing the last app or site keeps the selected row. On Xvfb with Openbox, closing the privacy dialog returned focus to the report. Closing the report returned focus to Start. |
 | Calendar | Long names leave Edit reachable. Day follows the selected event in Week. The drag preview, overlapping events, time labels and keyboard commands were checked with other window interactions in 17 tests at each of 125%, 175% and 200% scale. |
 | Phone and tablet | Nine opt-in regression tests cover the position and visibility of Start, Pause and Resume, large text, labels, rule drafts, tablet reports and compact Android layouts. The tests use Robolectric on Android 15 with native graphics. |
 | Additional Android fixtures | 16 activity runs, 6 interaction tests, 49 component checks and one multi-device pairing flow passed. They covered 320–1280 dp displays, both themes, text up to 200%, long lists, a conflicting meeting, empty and unavailable calendars, permission states and an incoming pairing request. The pairing fixture supplies synthetic peer status. |
@@ -19,9 +19,15 @@ A local timing sample compared the previous desktop build with the redesigned wi
 
 ## Release checks
 
-The local suite passed 158 core tests and 111 desktop tests without skips. The Android app and its instrumentation APK built. Eight workflow tests, eight Linux Bluetooth helper tests and nine browser extension tests passed.
+[Source for v0.9.5](https://github.com/A-K-6/time-left/commit/437c73ff9e2ae762b37412436f4b1577639bbc56) passed 158 core tests and 111 desktop tests without skips in a clean release build. Android debug and release lint each reported zero errors and 21 warnings. The debug and instrumentation APKs compiled. Eight workflow tests, eight Linux Bluetooth helper tests and nine browser extension tests passed.
 
-The release retains the Android package ID `dev.calendarquiet` and uses version code 22. The Mac app uses build 14. See the [stable release](https://github.com/A-K-6/time-left/releases/tag/v0.9.5) for installers and checksums.
+| Platform | Verified result |
+| --- | --- |
+| Android | All five APKs kept the 0.9.4 release certificate and package ID `dev.calendarquiet`. The version code rose from 21 to 22. Each signed APK matched its unsigned payload and expected ABIs, verified for API 33 through 36 and passed 16 KiB alignment. All five kept the previous permissions and the five compact layouts. |
+| [Mac](https://github.com/A-K-6/time-left/actions/runs/50689548820) | All eight launch checks passed. They covered a fresh installation, upgrades from 0.8.0, 0.9.0, 0.9.2, 0.9.3 and 0.9.4, and replacing a universal install on both architectures. The three installers carry version 0.9.5.14 and app build 14. Both installed runtimes rendered the light and dark timer at normal and narrow widths. |
+| [Linux](https://github.com/A-K-6/time-left/actions/runs/50689547665) | The Debian and portable builds launched on x86-64 and ARM64. Both x86-64 packages recovered an expired focus session once and retained history, presets, calendar choice and update preference. A separate offline Ubuntu 26.04 container installed 0.9.4, upgraded to 0.9.5 with dpkg and launched both versions using the same profile. Removing the package removed its desktop entry and left the profile intact. |
+
+All seven desktop packages matched the 307 entries in the tested core and desktop JARs. The 111 core entries also matched 0.9.4. The three companion ZIPs matched the tested copies. The Android upgrade and privacy fixtures passed 54 checks across simulated Android 13, 15 and 16, including parsing both signed versions, reopening synthetic settings and reports, and handling permission and radio changes.
 
 ## Data and connections
 
@@ -30,6 +36,10 @@ Five isolated JVM clients paired using the 0.9.4 libraries. After the upgrade ea
 The network checks covered 12 restart cycles, expiry of a real invitation, older clients, moving between networks, revocation and reconnection with discovery blocked. The Bluetooth fixtures used fragmented streams and exercised both directions between SunJSSE and Conscrypt. They tested switching to a private network and back, and delivering a timer edit during a large report transfer. These fixtures simulate the radio.
 
 Separate checks exercised the Linux panel through StatusNotifier and XEmbed, a disposable Evolution Data Server calendar and a private GNOME Shell session. Browser companion scripts sent a synthetic active domain to the local receiver. Private tabs were skipped. Marking, reopening and clearing the record were checked.
+
+## Public downloads
+
+GitHub published [0.9.5](https://github.com/A-K-6/time-left/releases/tag/v0.9.5) as a stable release with 16 assets. All 16 public names, sizes and digests agreed with staging. Each anonymously downloaded file matched local bytes, including the [checksum list](https://github.com/A-K-6/time-left/releases/download/v0.9.5/SHA256SUMS.txt). All 302 files in the [public source archive](https://github.com/A-K-6/time-left/archive/refs/tags/v0.9.5.tar.gz) matched the reviewed Git archive, including executable bits. Both the 0.9.4 and 0.9.5 update readers offered the new version to older Android, Mac and Linux clients and suppressed it at the current version.
 
 ## Reproduce
 
