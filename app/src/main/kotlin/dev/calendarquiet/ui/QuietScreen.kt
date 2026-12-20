@@ -137,11 +137,14 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     }
     DisposableEffect(context, access.calendar, lifecycle) {
         var registered = false
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        val main = Handler(Looper.getMainLooper())
+        val reload = Runnable { calendarRevision++ }
+        val observer = object : ContentObserver(main) {
             override fun onChange(selfChange: Boolean) {
-                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                if (registered) {
+                    // Reject stale actions immediately. Coalesce bursts from one provider sync.
                     calendarCache.invalidate()
-                    calendarRevision++
+                    if (!main.hasCallbacks(reload)) main.postDelayed(reload, 180)
                 }
             }
         }
@@ -151,6 +154,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                 context.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, observer)
                 registered = true
             } else if (!needed && registered) {
+                main.removeCallbacks(reload)
                 context.contentResolver.unregisterContentObserver(observer)
                 registered = false
             }
@@ -160,7 +164,9 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
         reconcileObserver()
         onDispose {
             lifecycle.removeObserver(watcher)
+            main.removeCallbacks(reload)
             if (registered) context.contentResolver.unregisterContentObserver(observer)
+            registered = false
         }
     }
     LaunchedEffect(revision, calendarRevision, access.calendar) {
@@ -248,7 +254,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
         } else when (page) {
             0 -> TimerPage(context, revision, calendarRevision, calendars, Modifier.padding(padding), ::requestAccess,
                 onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
-                onProgress = { page = 5 }, onCalendar = { page = 1 })
+                onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled)
             5 -> ProgressPage(context, revision, Modifier.padding(padding)) { page = 0 }
             2 -> RulesPage(rules, enabled, status, access, busy, Modifier.padding(padding),
                 onEnabled = { value ->

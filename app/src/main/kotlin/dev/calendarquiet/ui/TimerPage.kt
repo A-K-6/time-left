@@ -61,7 +61,7 @@ import java.time.ZonedDateTime
 @Composable
 internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, calendars: List<CalendarSource>,
     modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onRefreshCalendars: () -> Unit,
-    onProgress: () -> Unit, onCalendar: () -> Unit) {
+    onProgress: () -> Unit, onCalendar: () -> Unit, syncEnabled: Boolean) {
     val timers = context.quietApp.timers
     val calendarCache = context.quietApp.uiCalendars
     val state by timers.state.collectAsState()
@@ -177,7 +177,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                     color = MaterialTheme.colorScheme.background, shape = MaterialTheme.shapes.small) {
                     Column(Modifier.padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(date.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), style = MaterialTheme.typography.titleMedium)
-                        Text("Daily goal · $completed / $goal ${if (goal == 1) "focus" else "focuses"}", style = MaterialTheme.typography.bodyMedium,
+                        Text("$completed of $goal focus ${if (goal == 1) "session" else "sessions"}", style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(progress = { (completed.toFloat() / goal).coerceAtMost(1f) },
                             modifier = Modifier.widthIn(max = 224.dp).fillMaxWidth(), trackColor = MaterialTheme.colorScheme.outlineVariant)
@@ -194,6 +194,10 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         if (active != null || state.completed != null) item("title") {
             Text(active?.title ?: if (state.completed?.kind == TimerKind.FOCUS) "Focus complete" else "Session complete",
                 style = MaterialTheme.typography.titleLarge)
+            if (active != null && syncEnabled) Text(
+                if (state.mirrored) "Finish alert on the device that started this timer"
+                else if (notificationAccess) "Finish alert on this device" else "Notifications are off on this device",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (active == null || active.canPause) item {
             val selectedKind = active?.kind ?: chosenKind
@@ -316,7 +320,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     }
 
     fun LazyListScope.schedule(wide: Boolean) {
-        agenda(suggestions, now, date, calendars, selected, calendarAccess, loading, calendarError, canStart, wide,
+        agenda(suggestions, now, date, calendars, events, selected, calendarAccess, loading, calendarError, canStart, wide,
             onConnect = { requestAccess("calendar") }, onCalendar, onRefreshCalendars, onChooseCalendars,
             onFocus = { minutes ->
                 val title = focusTitle

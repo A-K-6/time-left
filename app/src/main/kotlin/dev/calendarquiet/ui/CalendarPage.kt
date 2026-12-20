@@ -135,21 +135,29 @@ internal fun CalendarPage(
         }
         true
     }) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
-            Spacer(Modifier.width(8.dp))
-            FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { openCalendarEditor() }) {
-                Icon(painterResource(android.R.drawable.ic_input_add), "New event in calendar app")
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
+                FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
             }
-            TextButton(onClick = { selectedDay = LocalDate.now().toString() }) { Text("Today") }
-            IconButton(onClick = onRefreshCalendars, enabled = hasAccess && !loading) {
-                Icon(painterResource(android.R.drawable.ic_menu_rotate), "Refresh calendar", Modifier.size(24.dp))
+            Row {
+                IconButton(onClick = { openCalendarEditor() }) {
+                    Icon(painterResource(android.R.drawable.ic_input_add), "New event in calendar app")
+                }
+                TextButton(onClick = { selectedDay = LocalDate.now().toString() }) { Text("Today") }
             }
         }
-        if (hasAccess) TextButton(onClick = onChooseCalendars, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Text(if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change")
+        if (hasAccess) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                Text(if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
+                    modifier = Modifier.fillMaxWidth())
+            }
+            IconButton(onClick = onRefreshCalendars, enabled = !loading) {
+                Icon(painterResource(android.R.drawable.ic_menu_rotate), "Refresh calendar", Modifier.size(24.dp))
+            }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { selectedDay = (if (view == "day") date.minusDays(1) else month.minusMonths(1).atDay(1)).toString() }) {

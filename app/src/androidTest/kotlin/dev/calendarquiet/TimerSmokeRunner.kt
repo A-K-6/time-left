@@ -15,6 +15,7 @@ import dev.calendarquiet.core.formatCountdown
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.ui.agendaAt
+import dev.calendarquiet.ui.laterToday
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
@@ -58,6 +59,12 @@ class TimerSmokeRunner : Instrumentation() {
                 val at = System.currentTimeMillis()
                 val meeting = CalendarEvent(1, 7, "Meeting", "", at + 22 * MINUTE, at + 40 * MINUTE)
                 val agenda = listOf(meeting).agendaAt(at, setOf(7L))
+                val later = meeting.copy(id = 2, title = "جلسه · Planning", start = meeting.start + MINUTE)
+                val schedule = listOf(meeting, later.copy(id = 3, busy = false), later.copy(id = 4, declined = true),
+                    later.copy(id = 5, calendarId = 8), later.copy(id = 6, allDay = true), later,
+                    later.copy(id = 7, start = meeting.end, end = meeting.end + MINUTE))
+                check(schedule.laterToday(meeting, meeting.end, setOf(7L)) == listOf(later))
+                messages.append("PASS: tablet agenda respects visibility, availability and the end of the day\n"); passed++
                 // Twenty minutes would have fit three minutes ago. Do not silently shorten it.
                 check(runCatching { timers.startSuggestedFocus(agenda, 20, "Draft") }.exceptionOrNull() is IllegalStateException)
                 check(timers.state.value.active == null)
