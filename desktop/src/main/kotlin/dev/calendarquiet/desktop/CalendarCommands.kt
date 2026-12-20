@@ -40,9 +40,11 @@ internal class CalendarCommands(private val owner: JPanel) {
             putClientProperty("JTextField.placeholderText", prompt)
             getAccessibleContext().accessibleName = prompt
         }
-        val list = JList<Command>().apply {
-            fixedCellHeight = if (events) 56 else 32
-            fixedCellWidth = if (events) 480 else 390
+        val list = object : JList<Command>() {
+            override fun getScrollableTracksViewportWidth() = true
+        }.apply {
+            fixedCellHeight = ui(if (events) 60 else 38)
+            fixedCellWidth = ui(if (events) 480 else 390)
             selectionMode = ListSelectionModel.SINGLE_SELECTION
             val name = label("")
             val hint = label("", 12, muted)
@@ -77,12 +79,15 @@ internal class CalendarCommands(private val owner: JPanel) {
             override fun removeUpdate(e: DocumentEvent) = filter()
             override fun changedUpdate(e: DocumentEvent) = filter()
         })
-        val content = panel("insets 6, wrap, gapy 8, fill", "[grow,fill]").apply {
-            add(search, "h 36!")
-            add(JScrollPane(list).apply { preferredSize = Dimension(list.fixedCellWidth + 24, 288) })
+        val content = panel("insets 12, wrap, gapy 12, fill", "[grow,fill]", "[][][grow,fill][]").apply {
+            background = surface
+            isOpaque = true
+            add(label(title, 20, strong = true))
+            add(search, "h 42!")
+            add(verticalScroll(list).apply { preferredSize = Dimension(list.fixedCellWidth + ui(24), ui(288)) })
             add(count, "split 3, growx")
             add(button("Cancel") { SwingUtilities.getWindowAncestor(this).dispose() }.quiet())
-            add(open)
+            add(open, "h 42!, w 94!")
         }
         val dialog = JDialog(SwingUtilities.getWindowAncestor(owner), title, java.awt.Dialog.ModalityType.APPLICATION_MODAL)
         dialog.contentPane = content.apply { border = BorderFactory.createEmptyBorder(8, 8, 8, 8) }
@@ -91,6 +96,7 @@ internal class CalendarCommands(private val owner: JPanel) {
         dialog.rootPane.registerKeyboardAction({ dialog.dispose() }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
         dialog.pack()
+        dialog.fit(if (events) 560 else 484, 492, 420, 300)
         dialog.setLocationRelativeTo(owner)
         var chosen: Command? = null
         fun accept() {

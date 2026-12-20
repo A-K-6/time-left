@@ -46,46 +46,44 @@ internal fun TimerSurfacesDialog(
         }
         if (!accepted) manual = true
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Outside the app") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(ongoing, enabled = !busy, role = Role.Switch, onValueChange = onSet)
-                    .semantics { contentDescription = "Show ongoing timer" },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Show ongoing timer", Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = ongoing, enabled = !busy, onCheckedChange = null)
-                }
-                Text("Keep the countdown and controls in notifications while running or paused. Turning this off leaves start and finish cues unchanged.")
-                if (!allowed) {
-                    Text("Notifications are off for Time Left.", color = MaterialTheme.colorScheme.tertiary)
-                    FilledTonalButton(onClick = { onRequest("reminders") }) { Text("Allow notifications") }
-                } else if (ongoing && blocked) {
-                    Text("Android has muted the running timer channel.", color = MaterialTheme.colorScheme.tertiary)
-                    FilledTonalButton(onClick = { onRequest("running_channel") }) { Text("Running timer settings") }
-                } else if (ongoing && live != null) {
-                    Text(if (live) "Live Updates are allowed. Your phone decides where to show the timer."
-                        else "Android Live Updates are off. The notification still works.", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { onRequest("live_updates") }) { Text("Live Update settings") }
-                }
-                if (syncEnabled) Text("Nearby sync has its own notification.", style = MaterialTheme.typography.bodySmall)
-                HorizontalDivider()
-                Text("Home screen widgets", style = MaterialTheme.typography.titleMedium)
-                Text("Quick focus has one button. Make Timer controls wider and taller for a focus + rest plan (25 + 15 by default) or +1 min.")
-                if (manual) {
-                    Text("Choose Time Left in your home screen’s widget picker.", color = MaterialTheme.colorScheme.primary)
-                } else {
-                    FilledTonalButton(onClick = { pin(TimerWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add timer controls")
-                    }
-                    OutlinedButton(onClick = { pin(FocusWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Add quick focus")
-                    }
-                }
-                Text("Widgets stay visible when idle and hide private names. Remove them from your home screen at any time.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsPanel("Outside the app", onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .toggleable(ongoing, enabled = !busy, role = Role.Switch, onValueChange = onSet)
+                .semantics { contentDescription = "Show ongoing timer" },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Show ongoing timer", Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = ongoing, enabled = !busy, onCheckedChange = null)
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+            Text("Keep the countdown and controls in notifications while running or paused. Turning this off leaves start and finish cues unchanged.")
+            if (!allowed) {
+                Text("Notifications are off for Time Left.", color = MaterialTheme.colorScheme.tertiary)
+                FilledTonalButton(onClick = { onRequest("reminders") }) { Text("Allow notifications") }
+            } else if (ongoing && blocked) {
+                Text("Android has muted the running timer channel.", color = MaterialTheme.colorScheme.tertiary)
+                FilledTonalButton(onClick = { onRequest("running_channel") }) { Text("Running timer settings") }
+            } else if (ongoing && live != null) {
+                Text(if (live) "Live Updates are allowed. Your phone decides where to show the timer."
+                    else "Android Live Updates are off. The notification still works.", style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { onRequest("live_updates") }) { Text("Live Update settings") }
+            }
+            if (syncEnabled) Text("Nearby sync has its own notification.", style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text("Home screen widgets", style = MaterialTheme.typography.titleMedium)
+            Text("Quick focus has one button. Make Timer controls wider and taller for a focus + rest plan (25 + 15 by default) or +1 min.")
+            if (manual) {
+                Text("Choose Time Left in your home screen’s widget picker.", color = MaterialTheme.colorScheme.primary)
+            } else {
+                FilledTonalButton(onClick = { pin(TimerWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add timer controls")
+                }
+                OutlinedButton(onClick = { pin(FocusWidget::class.java) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Add quick focus")
+                }
+            }
+            Text("Widgets stay visible when idle and hide private names. Remove them from your home screen at any time.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

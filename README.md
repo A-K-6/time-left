@@ -18,24 +18,24 @@
 
 ## Download
 
-The current stable [v0.9.4 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.4) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.4/SHA256SUMS.txt) before installing.
+The current stable [v0.9.5 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.5) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.5/SHA256SUMS.txt) before installing.
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4.apk) |
-| macOS 12+ | [Apple silicon · 51.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-arm64.pkg) · [Intel · 46.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-x86_64.pkg) · [Universal · 89.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_amd64.deb) · [Portable archive · 45.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu · 33.3 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_arm64.deb) · [Portable archive · 45.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-aarch64.tar.gz) |
-| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-browser-0.9.4.zip) · [Setup and Firefox development build](browser-extension/README.md) |
-| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-browser-firefox-android-0.9.4.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
-| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-gnome-0.9.4.zip) · [Setup and permissions](desktop/gnome/README.md) |
+| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5.apk) |
+| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-aarch64.tar.gz) |
+| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-browser-0.9.5.zip) · [Setup and Firefox development build](browser-extension/README.md) |
+| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-browser-firefox-android-0.9.5.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
+| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-gnome-0.9.5.zip) · [Setup and permissions](desktop/gnome/README.md) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
 <details>
 <summary>Android APKs by processor</summary>
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86.apk)
 
 Each is a signed, standalone APK. Choose one only if you know your device’s processor. The universal APK works across all four.
 
@@ -47,15 +47,15 @@ Optional daily GitHub checks offer stable releases while the app is open. Enable
 
 ## Getting started
 
-With 45 minutes until your next meeting, use the whole gap for focus or leave five minutes free after a focus and a rest. [What’s new in 0.9.4](https://github.com/A-K-6/time-left/releases/tag/v0.9.4)
+Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.5](https://github.com/A-K-6/time-left/releases/tag/v0.9.5)
 
-![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.1/today.png)
+![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.5/today.png)
 
 1. **Start on Today.** Choose **45 min** for continuous focus, or **25 min → 15 min rest** to plan a break. The rest starts when you choose it. **Later** keeps your usual cycle.
 2. **Keep the timer nearby.** On Android, open **Widgets and notifications**. On desktop choose **Mini timer** or use the Mac menu bar or a supported Linux panel. You can turn the panel timer off in Settings.
 3. **Connect a calendar when you want one.** Select calendars in Android’s Calendar tab. On desktop choose **Connect calendar**. For Google, first check that events appear in Apple Calendar or GNOME Calendar. A local calendar and read-only calendar files also work offline. [Desktop setup](desktop/README.md#use-the-calendar) · [Editing and review](docs/desktop-calendar-editing.md)
 4. **Continue on another device.** Open **Devices**, turn on local sync on both devices, scan or paste a fresh code and compare the IDs before approving. Wait for **Up to date**. [Pairing and recovery](docs/nearby-devices.md)
-5. **Review screen time.** Open **Progress → Screen time → Review** on an Android phone or tablet, or **History → Recording & privacy** on Mac or Linux. You can mark distracting apps and sites separately. Their totals stay separate so browser time doesn’t count twice. [Screen time guide](docs/screen-time.md)
+5. **Review screen time.** Open **Progress → Screen time → Review** on an Android phone or tablet, or **History** on Mac or Linux. Choose **Manage** or **Recording & privacy** to set up recording. You can mark distracting apps and sites separately. Their totals stay separate so browser time doesn’t count twice. [Screen time guide](docs/screen-time.md)
 
 If your Mac and tablet are each paired with your phone, turn on **Automatic links** in **Devices** on all three. Your phone can introduce its directly paired devices to each other without another QR scan. Only devices that opt in participate. Once linked, the Mac and tablet can sync directly even when the phone is away.
 
@@ -64,11 +64,11 @@ If your Mac and tablet are each paired with your phone, turn on **Automatic link
 **Away from home** — Your phone can carry timer changes between home and work. Devices save changes while apart and catch up when they reconnect. Screen time reports travel directly between devices that both enable sharing. No account or sync server is required. [How reconnection works](docs/nearby-devices.md#moving-between-networks)
 
 <p align="center">
-  <a href="site/screenshots/0.9.1/week.png"><img alt="Week view with overlapping events" src="site/screenshots/0.9.1/week.png" width="48%"></a>
-  <a href="site/screenshots/0.9.1/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.1/tablet.png" width="48%"></a>
+  <a href="site/screenshots/0.9.5/week.png"><img alt="Desktop week with editable events" src="site/screenshots/0.9.5/week.png" width="48%"></a>
+  <a href="site/screenshots/0.9.5/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.5/tablet.png" width="48%"></a>
 </p>
 
-[Day review with example data](site/screenshots/0.9.2/review.png) · [Phone with large text](site/screenshots/0.9.1/phone.png) · [Tablet calendar](site/screenshots/0.9.1/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.1/focus.png)
+[Day review with example data](site/screenshots/0.9.5/review.png) · [Phone with large text](site/screenshots/0.9.5/phone.png) · [Tablet calendar](site/screenshots/0.9.5/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.5/focus.png)
 
 ## Offline and private
 
@@ -91,22 +91,25 @@ On the development branch use Python 3.9+, Git, JDK 17 and the checked-in wrappe
 sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
 scripts/check.py --all           # populate the shared Gradle cache
 scripts/check.py --offline       # repeat after an edit with cached dependencies
+./gradlew -PtimeLeftUiTests=true :app:testDebugUnitTest  # optional Compose tests with Robolectric
 ```
+
+The Compose tests run the Android activity with simulated phone and tablet displays. Their first run downloads the Android framework and native graphics runtime. The regular checks compile Android instrumentation without launching it.
 
 See the [module map](AGENTS.md) for fast checks and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
 
 ### Reproduce the published release
 
-Use JDK 17. To run 0.9.4 on Linux, start from a fresh clone.
+Use JDK 17. To run 0.9.5 on Linux, start from a fresh clone.
 
 ```sh
-git clone --branch v0.9.4 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.5 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.4 verification report](VERIFICATION_0.9.4.md) for JVM tests, network checks, installer upgrades and device limits.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.5 verification report](VERIFICATION_0.9.5.md) for JVM tests, network checks, installer upgrades and device limits.
 
 [0.9.1 development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [0.9.1 performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 

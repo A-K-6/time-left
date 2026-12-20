@@ -5,8 +5,6 @@ import com.google.gson.JsonParser
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.ScreenDay
 import dev.calendarquiet.core.UsageHistory
-import java.awt.Dimension
-import java.awt.GraphicsEnvironment
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.nio.file.Files
@@ -75,18 +73,9 @@ internal fun JDialog.showReview(width: Int, height: Int) {
     defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
     rootPane.registerKeyboardAction({ dispose() }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
     pack()
-    val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-    minimumSize = Dimension(minOf(520, screen.width), minOf(460, screen.height))
-    setSize(minOf(width, screen.width), minOf(height, screen.height - 32))
+    fit(width, height, 540, 520)
     setLocationRelativeTo(owner)
     isVisible = true
-}
-
-private fun reviewScroll(content: JComponent) = JScrollPane(content).apply {
-    border = null
-    viewport.background = surface
-    verticalScrollBar.unitIncrement = 20
-    horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
 }
 
 private class DayReview(
@@ -99,11 +88,12 @@ private class DayReview(
     private var dates = (0L..29L).map { today.minusDays(it) }
     private fun labels() = dates.mapIndexed { i, day ->
         val prefix = when (i) { 0 -> "Today · "; 1 -> "Yesterday · "; else -> "" }
-        prefix + day.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy"))
+        prefix + day.format(DateTimeFormatter.ofPattern(if (i < 2) "d MMM yyyy" else "EEE, d MMM yyyy"))
     }.toTypedArray()
     private val date = JComboBox(labels()).apply { accessibleContext.accessibleName = "Review date" }
     private val selected get() = dates[date.selectedIndex.coerceAtLeast(0)]
     private val device = JComboBox<String>().apply {
+        isVisible = false
         accessibleContext.accessibleName = "Device"
         renderer = ListCellRenderer { _, value, _, selected, _ ->
             label(value.orEmpty()).apply {
@@ -113,8 +103,11 @@ private class DayReview(
             }
         }
     }
-    private val status = label("", 13, muted)
-    private val screen = label("—", 24, accent, true)
+    private val status = paragraph("").apply {
+        addPropertyChangeListener("text") { toolTipText = text }
+    }
+    private val guidance = label("", 13, muted)
+    private val screen = label("—", 21, accent, true)
     private val distracting = label("—", 21, ink, true)
     private val distractingSites = label("—", 21, ink, true)
     private val focus = label("", 14, ink, true)
@@ -126,15 +119,26 @@ private class DayReview(
         font = face(13)
         foreground = muted
     }
-    private val focusHistory = panel("insets 8 0 0 0, wrap, gapy 4, fillx", "[grow,fill]").apply {
+    private val focusHistory = panel("insets 8 0 0 0, gapx 10, fillx", "[][0:0,grow,fill]").apply {
         border = BorderFactory.createMatteBorder(1, 0, 0, 0, line)
-        add(focus)
-        add(reviewScroll(times), "h 40!, wmin 0")
+        add(focus.apply { icon = Symbol.CHART; iconTextGap = 8 })
+        add(verticalScroll(times), "h 38!, wmin 0")
     }
-    private val apps = reviewScroll(JPanel())
-    private val sites = reviewScroll(JPanel())
-    private val tabs = JTabbedPane()
-    private val rows = panel("insets 0, wrap 2, gap 8, fillx", "[grow,fill][]")
+    private val apps = verticalScroll(JPanel())
+    private val sites = verticalScroll(JPanel())
+    private val tabs = JTabbedPane().apply {
+        background = surface
+        foreground = muted
+        font = face(14, true)
+        putClientProperty(FlatClientProperties.TABBED_PANE_TAB_AREA_ALIGNMENT, "fill")
+        putClientProperty(FlatClientProperties.TABBED_PANE_TAB_WIDTH_MODE, "equal")
+        putClientProperty(FlatClientProperties.TABBED_PANE_SHOW_CONTENT_SEPARATOR, false)
+        putClientProperty(FlatClientProperties.STYLE,
+            "tabHeight: 40; tabArc: 22; tabSelectionHeight: 0; selectedInsets: 2,2,2,2; " +
+            "selectedBackground: \$TimeLeft.TINT; selectedForeground: \$TimeLeft.ACCENT; " +
+            "hoverColor: \$TimeLeft.HOVER; focusColor: \$TimeLeft.ACCENT; focusForeground: \$TimeLeft.SURFACE")
+    }
+    private val rows = column("insets 0, wrap 2, gap 8, fillx", "[grow,fill][]")
     private val read = button(if (mac) "Read app usage" else "Read screen time") { optedIn = true; readSystem() }
     private var optedIn = false
     private var worker: SwingWorker<List<Pair<String, Long>>, Unit>? = null
@@ -147,52 +151,57 @@ private class DayReview(
     private fun settings() {
         recordingSettings(this, recorder ?: return)
         loadReports()
+        date.requestFocusInWindow()
     }
 
     fun open() {
         val system = panel("insets 12 0 0 0, fill, wrap, gapy 8", "[grow,fill]", "[][][][grow,fill]").apply {
             add(label(if (mac) "Local app records may differ from Mac Screen Time."
                 else "GNOME records active time without per-app totals.", 14, ink, true))
-            add(label("Read here only. These records are never saved or shared by Time Left.", 13, muted))
+            add(paragraph("Read here only. Time Left never saves or shares these records."), "wmin 0, hmin 34")
             add(read, "align left")
-            add(reviewScroll(rows))
+            add(verticalScroll(rows))
         }
-        val header = panel("insets 0, fillx, gap 10, wrap 2", "[grow,fill,sg][grow,fill,sg]").apply {
-            add(label("Day review", 24, strong = true))
-            if (recorder != null) {
-                add(button("Recording & privacy") { settings() }, "align right")
-                add(date, "h 36!, wmin 0")
-                add(device, "h 36!, wmin 0")
-            } else add(date)
+        val header = panel("insets 0, fillx, gap 8, wrap 2, hidemode 3", "[grow,fill][]").apply {
+            add(label("Day review", 22, strong = true))
+            add(date, "h 38!, wmin 0")
+            if (recorder != null) add(device, "span, growx, h 36!, wmin 0")
         }
-        contentPane = panel("insets 20 24 16 24, fill, wrap, gapy 12", "[grow,fill]",
-            "[][][][grow,fill][][]").apply {
+        val review = Column(net.miginfocom.swing.MigLayout("insets 18 22 0 22, fill, wrap, gapy 12, hidemode 3",
+            "[grow,fill]", "[][][][grow,fill][]")).apply {
             background = surface
             isOpaque = true
-            add(header)
+            add(header, "wmin 0")
             if (recorder != null) {
-                add(panel("insets 0, fillx, gap 8", "[grow,fill,sg][grow,fill,sg][grow,fill,sg]").apply {
-                    fun metric(title: String, value: JLabel) = panel("insets 12, wrap, gapy 6", "[grow,fill]").apply {
-                        background = if (value === screen) tint else paper
-                        isOpaque = true
-                        putClientProperty(FlatClientProperties.STYLE, "arc: 18")
-                        add(label(title, 13, muted, true))
-                        add(value, "h 30!")
+                add(panel("insets 12 14, fillx, gap 12", "[grow,fill,sg]".repeat(3)).apply {
+                    background = paper
+                    isOpaque = true
+                    putClientProperty(FlatClientProperties.STYLE, "arc: 24")
+                    fun metric(title: String, value: JLabel) = panel("insets 0, wrap, gapy 3", "[grow,fill]").apply {
+                        add(label(title, 13, muted, true), "wmin 0")
+                        add(value, "hmin 30, wmin 0")
                     }
                     add(metric("Screen time", screen))
                     add(metric("Distracting apps", distracting))
                     add(metric("Distracting sites", distractingSites))
                 })
-                add(label("Site time overlaps browser time. Mark distractions for your own review.", 13, muted))
+                add(guidance, "wmin 0")
                 tabs.addTab("Apps", apps)
                 tabs.addTab("Sites", sites)
                 tabs.addTab("System history", system)
-                add(tabs, "hmin 70, wmin 0")
+                add(tabs, "h 230:230:, wmin 0")
             } else add(system, "cell 0 3, grow, hmin 80")
-            add(focusHistory, "hidemode 3")
-            add(panel("insets 0, fillx", "[grow,fill][]").apply {
-                add(status, "wmin 0")
-                add(button("Done") { dispose() }.quiet())
+            add(focusHistory)
+        }
+        // On a short display keep Done and recording status reachable while the report scrolls.
+        contentPane = panel("insets 0, fill, wrap, gapy 0", "[grow,fill]", "[grow,fill][]").apply {
+            isOpaque = true
+            background = surface
+            add(verticalScroll(review), "hmin 0, wmin 0")
+            add(panel("insets 8 22 14 22, fillx", "[][grow,fill][]").apply {
+                if (recorder != null) add(button("Recording & privacy") { settings() }.quiet().withSymbol(Symbol.LOCK))
+                add(status, "growx, wmin 0")
+                add(button("Done") { dispose() })
             })
         }
         date.addActionListener {
@@ -202,7 +211,10 @@ private class DayReview(
                 refresh()
             }
         }
-        tabs.addChangeListener { if (tabs.selectedIndex == 2 && optedIn) readSystem() }
+        tabs.addChangeListener {
+            updateGuidance()
+            if (tabs.selectedIndex == 2 && optedIn) readSystem()
+        }
         device.addActionListener {
             if (!changing) {
                 val report = reports.getOrNull(device.selectedIndex)
@@ -220,7 +232,7 @@ private class DayReview(
         refresh()
         timer.start()
         activity.start()
-        try { showReview(670, 720) } finally {
+        try { showReview(720, 720) } finally {
             activity.stop()
             timer.stop()
             worker?.cancel(true)
@@ -265,6 +277,7 @@ private class DayReview(
                 changing = true
                 device.model = DefaultComboBoxModel(names.toTypedArray())
                 if (names.isNotEmpty()) device.selectedIndex = index
+                device.isVisible = names.size > 1 || reports.singleOrNull()?.local == false
                 device.isEnabled = names.size > 1
                 changing = false
                 showReport(reports.getOrNull(index))
@@ -273,13 +286,24 @@ private class DayReview(
         }
     }
 
+    private fun updateGuidance() {
+        val entries = if (tabs.selectedIndex == 0) current?.apps else current?.sites
+        guidance.text = when {
+            tabs.selectedIndex == 2 -> "System history is separate from the totals above."
+            entries.isNullOrEmpty() -> "Site time overlaps browser time."
+            else -> "Site time overlaps browser time. Mark distractions below."
+        }
+    }
+
     private fun showReport(day: ScreenDay?) {
         val source = recorder ?: return
         val keepPosition = current?.deviceId == day?.deviceId && current?.date == day?.date
         current = day
+        updateGuidance()
         screen.text = usageDuration(day?.screenMs)
         distracting.text = usageDuration(day?.takeIf { it.apps.isNotEmpty() }?.distractingMs)
         distractingSites.text = usageDuration(day?.takeIf { it.sites.isNotEmpty() }?.distractingSiteMs)
+        device.toolTipText = day?.deviceName
         val here = day?.local != false
         focusHistory.isVisible = here
         if (!here && tabs.selectedIndex == 2) tabs.selectedIndex = 0
@@ -319,7 +343,7 @@ private class DayReview(
     private fun recordingStatus(source: ForegroundRecorder) = source.status + "  ·  " + siteStatus(source.log)
 
     private fun emptyListView(day: ScreenDay?, site: Boolean): JPanel {
-        val view = panel("insets 12, wrap, gapy 8, fill", "[center]", "push[][][]push")
+        val view = column("insets 10, wrap, gapy 6, fill, aligny center", "[grow,center]")
         val log = recorder?.log ?: return view
         if (day == null) return view
         val kind = if (site) "site" else "app"
@@ -349,7 +373,7 @@ private class DayReview(
                 if (values.isNullOrEmpty()) rows.add(label(if (mac) "No readable history. Check Mac Screen Time."
                     else "No readable GNOME history for this day.", 13, muted), "span 2")
                 else for ((name, ms) in values) {
-                    rows.add(label(name), "wmin 0")
+                    rows.add(label(name).apply { toolTipText = name }, "wmin 0")
                     rows.add(label(usageDuration(ms), strong = true))
                 }
                 rows.revalidate()

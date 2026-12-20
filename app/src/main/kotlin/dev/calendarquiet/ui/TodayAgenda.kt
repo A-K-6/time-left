@@ -28,6 +28,10 @@ internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
 private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean, edit: (CalendarEvent) -> Unit) {
     val title = event.title.ifBlank { "Untitled event" }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val accent = event.displayColor?.let { androidx.compose.ui.graphics.Color(it or 0xFF000000.toInt()) }
+            ?: MaterialTheme.colorScheme.primary
+        Spacer(Modifier.size(4.dp, 40.dp).background(accent, MaterialTheme.shapes.small))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(whenText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -51,46 +55,27 @@ internal fun LazyListScope.agenda(
         if (showHeader) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             Text("Agenda", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = onNewEvent) { Text("+ Event") }
-            if (access) TextButton(onClick = onCalendar) { Text("Open calendar") }
+            Row {
+                TextButton(onClick = onNewEvent) { Text("+ Event") }
+                if (access) TextButton(onClick = onCalendar) { Text("Open calendar") }
+            }
         }
         if (!access) {
-            Text("Connect a calendar for focus suggestions between events.", style = MaterialTheme.typography.bodyMedium)
-            FilledTonalButton(onClick = onConnect) { Text("Connect calendars") }
+            Surface(shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(painterResource(R.drawable.ic_calendar_outline), null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Connect a calendar for focus suggestions between events.", style = MaterialTheme.typography.bodyMedium)
+                    FilledTonalButton(onClick = onConnect) { Text("Connect calendars") }
+                }
+            }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
     }
     if (!access) return
 
-    val next = suggestions.next
-    if (next != null) item("next") {
-        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val source = calendars.firstOrNull { it.id == next.calendarId }?.name
-                val whenText = listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                AgendaHeading(next, whenText, ready, onEdit)
-                val until = suggestions.freeUntil
-                if (until != null && ready && canStart) {
-                    val fit = suggestions.focusFit(now).takeIf { suggestFocus }
-                    val gap = (until - now) / MINUTE
-                    if (fit != null) {
-                        Text("$gap min free · ${gap - fit} min to prepare after focus",
-                            style = MaterialTheme.typography.bodyMedium)
-                        FilledTonalButton(onClick = { onFocus(fit) },
-                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface),
-                            shape = MaterialTheme.shapes.small) { Text("Focus for $fit minutes") }
-                    } else if (gap < 60) {
-                        Text(if (gap == 0L) "Starts in under a minute" else "$gap min free", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    TextButton(onClick = { onFree(until) }) { Text("Count down free time") }
-                }
-            }
-        }
-    }
-
     items(suggestions.current, key = { "event-${it.calendarId}-${it.id}-${it.start}" }) { event ->
-        Surface(shape = MaterialTheme.shapes.medium) {
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgendaHeading(event, "Now · ${(event.end - now + MINUTE - 1) / MINUTE} min left · ends ${dayTime(event.end, date)}",
                     ready, onEdit)
@@ -101,6 +86,35 @@ internal fun LazyListScope.agenda(
             }
         }
     }
+    val next = suggestions.next
+    if (next != null) item("next") {
+        Surface(shape = MaterialTheme.shapes.large) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val source = calendars.firstOrNull { it.id == next.calendarId }?.name
+                val whenText = listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                AgendaHeading(next, whenText, ready, onEdit)
+                val until = suggestions.freeUntil
+                if (until != null && ready && canStart) {
+                    val fit = suggestions.focusFit(now).takeIf { suggestFocus }
+                    val gap = (until - now) / MINUTE
+                    if (fit != null) {
+                        FilledTonalButton(onClick = { onFocus(fit) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                itemVerticalAlignment = Alignment.CenterVertically) {
+                                Text("Focus for $fit minutes", style = MaterialTheme.typography.labelLarge)
+                                Text("Leaves ${gap - fit} min to prepare", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    } else if (gap < 60) {
+                        Text(if (gap == 0L) "Starts in under a minute" else "$gap min free", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    TextButton(onClick = { onFree(until) }, modifier = Modifier.fillMaxWidth()) { Text("Count down free time") }
+                }
+            }
+        }
+    }
+
     if (wide && ready && next != null) {
         val later = events.laterToday(next, date.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(), selected)
         if (later.isNotEmpty()) item("later") {

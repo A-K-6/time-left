@@ -45,7 +45,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
     val allDay = events.filter { it.allDay }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    val minuteHeight = 1.6f * density.fontScale.coerceIn(1f, 1.8f)
+    val minuteHeight = 1.75f * density.fontScale.coerceIn(1f, 1.8f)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val addEvent by rememberUpdatedState(onAdd)
     var positioned by key(date.toEpochDay(), zone.id, nowRequest) {
@@ -103,6 +103,8 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                     ticks.forEach { at ->
                         val y = (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp.toPx()
                         drawLine(colors.outlineVariant, Offset(left, y), Offset(right, y), 1.dp.toPx())
+                        val half = y + (30 * minuteHeight).dp.toPx()
+                        drawLine(colors.surfaceVariant, Offset(left, half), Offset(right, half), 1.dp.toPx())
                     }
                 }
                 val showingNow = now in timeline.start until timeline.end
@@ -120,25 +122,34 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                         color = colors.error, style = MaterialTheme.typography.labelSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
                 }
+                // Draw the line beneath opaque events. The dot and a short tick stay in the gutter.
+                Canvas(Modifier.matchParentSize()) {
+                    if (showingNow) {
+                        val left = if (rtl) 8.dp.toPx() else gutter.toPx()
+                        val right = if (rtl) size.width - gutter.toPx() else size.width - 8.dp.toPx()
+                        val y = (12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight).dp.toPx()
+                        drawLine(colors.error, Offset(left, y), Offset(right, y), 2.dp.toPx())
+                    }
+                }
                 timeline.events.forEach { block ->
                     val event = block.event
                     val width = ((areaWidth - 3.dp * (block.columnCount - 1)) / block.columnCount).coerceAtLeast(1.dp)
                     val height = ((block.visualEndMinute - block.startMinute) * minuteHeight).dp
                     val blockTop = with(density) { (12f + block.startMinute * minuteHeight).dp.roundToPx() }
-                    val titleLine = with(density) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+                    val titleLine = with(density) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
                     val timeLine = with(density) { MaterialTheme.typography.labelSmall.lineHeight.toDp() }
                     val titleLines = if (height >= titleLine * 2 + timeLine + 8.dp) 2 else 1
                     val showTime = height >= titleLine + timeLine + 8.dp
                     val labelHeight = titleLine * titleLines + (if (showTime) timeLine else 0.dp) + 8.dp
                     val maxLabelOffset = with(density) { (height - labelHeight).coerceAtLeast(0.dp).roundToPx() }
                     val accent = event.displayColor?.let { Color(it or 0xFF000000.toInt()) } ?: colors.primary
-                    val background = lerp(colors.surface, accent, if (dark) .28f else .18f)
+                    val background = lerp(colors.surface, accent, if (dark) .26f else .14f)
                     val startText = Instant.ofEpochMilli(event.start).atZone(zone).format(clock)
                     val endText = Instant.ofEpochMilli(event.end).atZone(zone).format(clock)
                     val description = "${event.title.ifBlank { "Untitled event" }}, $startText to $endText" +
                         if (event.declined) ", declined" else ""
                     Surface(onClick = { onEvent(event) }, color = background, contentColor = colors.onSurface,
-                        shape = MaterialTheme.shapes.small,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                         modifier = Modifier.offset(x = gutter + (width + 3.dp) * block.column,
                             y = (12f + block.startMinute * minuteHeight).dp).width(width).height(height - 1.dp)
                             .semantics(mergeDescendants = true) { contentDescription = description }) {
@@ -146,8 +157,8 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                             Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
                             Column(Modifier.offset {
                                 IntOffset(0, (scroll.value - blockTop).coerceIn(0, maxLabelOffset))
-                            }.padding(horizontal = 5.dp, vertical = 3.dp)) {
-                                Text(event.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.labelMedium,
+                            }.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                Text(event.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.labelLarge,
                                     maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                                     textDecoration = if (event.declined) TextDecoration.LineThrough else null)
                                 if (showTime) Text("$startText – $endText", style = MaterialTheme.typography.labelSmall,
@@ -156,14 +167,12 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                         }
                     }
                 }
-                Canvas(Modifier.matchParentSize()) {
-                    if (showingNow) {
-                        val left = if (rtl) 8.dp.toPx() else gutter.toPx()
-                        val right = if (rtl) size.width - gutter.toPx() else size.width - 8.dp.toPx()
-                        val y = (12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight).dp.toPx()
-                        drawLine(colors.error, Offset(left, y), Offset(right, y), 2.dp.toPx())
-                        drawCircle(colors.error, 3.dp.toPx(), Offset(if (rtl) right else left, y))
-                    }
+                if (showingNow) Canvas(Modifier.matchParentSize()) {
+                    val x = if (rtl) size.width - gutter.toPx() else gutter.toPx()
+                    val y = (12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight).dp.toPx()
+                    val edge = Offset(x, y)
+                    drawLine(colors.error, edge, edge + Offset((if (rtl) -8.dp else 8.dp).toPx(), 0f), 2.dp.toPx())
+                    drawCircle(colors.error, 3.dp.toPx(), edge)
                 }
             }
         }

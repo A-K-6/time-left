@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
@@ -167,7 +168,7 @@ internal fun CalendarPage(
             @Composable fun sources(modifier: Modifier) {
                 if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide)) {
-                        Text(if (short) "Calendars" else if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
+                        Text(if (short || LocalDensity.current.fontScale > 1.4f) "Calendars" else if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
                             modifier = if (wide) Modifier else Modifier.fillMaxWidth())
                     }
                     IconButton(onClick = onRefreshCalendars, enabled = !loading) {
@@ -178,24 +179,24 @@ internal fun CalendarPage(
             Column {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     itemVerticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
-                        FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
+                    Segments(listOf("Day", "Month"), if (view == "day") 0 else 1,
+                        Modifier.width(if (showEventLabel) 184.dp else 164.dp)) {
+                        view = if (it == 0) "day" else "month"
                     }
                     if (wide) sources(Modifier.widthIn(max = if (short) 172.dp else 360.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = ::goToNow) {
+                        TextButton(onClick = ::goToNow, contentPadding = PaddingValues(horizontal = 8.dp)) {
                             Text(if (view == "day" && date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Now" else "Today")
                         }
                         if (showEventLabel) {
-                            FilledTonalButton(onClick = { openCalendarEditor() },
+                            Button(onClick = { openCalendarEditor() },
                                 modifier = Modifier.semantics { contentDescription = "New event in calendar app" },
                                 contentPadding = PaddingValues(horizontal = 12.dp)) {
                                 Icon(painterResource(R.drawable.ic_plus_outline), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Event")
                             }
-                        } else FilledTonalIconButton(onClick = { openCalendarEditor() }) {
+                        } else FilledIconButton(onClick = { openCalendarEditor() }) {
                             Icon(painterResource(R.drawable.ic_plus_outline), "New event in calendar app")
                         }
                     }
@@ -218,9 +219,17 @@ internal fun CalendarPage(
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         if (!hasAccess) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Allow calendar access to see your events.")
-                Button(onClick = onRequestAccess) { Text("Allow calendar access") }
+            Column(Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Surface(shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Icon(painterResource(R.drawable.ic_calendar_outline), null, tint = MaterialTheme.colorScheme.primary)
+                        Text("See your day", style = MaterialTheme.typography.titleLarge)
+                        Text("Show events from calendars on this device and see how much time you have between them.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = onRequestAccess) { Text("Allow calendar access") }
+                    }
+                }
             }
         } else if (view == "day") {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -253,7 +262,7 @@ internal fun CalendarPage(
                         VerticalDivider()
                     }
                     DayTimelineView(dayEvents, date, zone, now, !loading && error == null,
-                        nowRequest = nowRequest, modifier = Modifier.weight(1f),
+                        nowRequest = nowRequest, modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surface),
                         onAdd = { openCalendarEditor(at = it) }, onEvent = { selectedEvent = it })
                 }
             }
@@ -283,11 +292,13 @@ internal fun CalendarPage(
         val canCountDown = current && !event.allDay && !event.declined && event.start <= now && event.end > now
         AlertDialog(onDismissRequest = { selectedEvent = null }, title = { Text("Event details") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EventAgenda(event, calendars.firstOrNull { it.id == event.calendarId },
                         rules, enabled, status, now, zone, snoozeAccess, reminderAccess, onEditRule)
                     if (!loading && !current) Text("This event changed or is unavailable. Reopen it from the calendar.")
-                    TextButton(onClick = { openCalendarEditor(event) }, enabled = current) {
+                    FilledTonalButton(onClick = { openCalendarEditor(event) }, enabled = current, shape = MaterialTheme.shapes.medium) {
+                        Icon(painterResource(R.drawable.ic_edit_outline), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text("Move or edit in calendar app")
                     }
                     if (!event.busy) Text("Marked free", style = MaterialTheme.typography.bodySmall)
@@ -344,12 +355,15 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate,
                         val chosen = date == selected
                         Surface(onClick = { onSelect(date) }, modifier = Modifier.weight(1f).height(52.dp)
                             .semantics { contentDescription = "$date, $count ${if (count == 1) "event" else "events"}" },
-                            color = if (chosen) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                            color = if (chosen) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                            contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                             shape = MaterialTheme.shapes.medium) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Text(day.toString(), fontWeight = if (date == LocalDate.now()) FontWeight.Bold else FontWeight.Normal)
+                                Text(day.toString(), maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                                    12.sp, 16.sp),
+                                    fontWeight = if (date == LocalDate.now() || chosen) FontWeight.Bold else FontWeight.Normal)
                                 Box(Modifier.height(6.dp).width(6.dp).background(
-                                    if (count > 0) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                                    if (count == 0) androidx.compose.ui.graphics.Color.Transparent else if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                                     androidx.compose.foundation.shape.CircleShape))
                             }
                         }

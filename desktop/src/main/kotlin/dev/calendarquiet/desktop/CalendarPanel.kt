@@ -12,7 +12,7 @@ import javax.swing.*
 import javax.swing.border.MatteBorder
 
 internal fun compactButton(text: String, action: () -> Unit) = button(text) { action() }.apply {
-    putClientProperty(FlatClientProperties.STYLE, "arc: 10; margin: 6,9,6,9; minimumWidth: 0")
+    putClientProperty(FlatClientProperties.STYLE, "arc: 16; margin: 7,7,7,7; minimumWidth: 0")
     font = face(13, true)
 }
 
@@ -30,21 +30,27 @@ internal class CalendarPanel(
     private val timeline = Timeline(::choose, ::drop, ::edit) { navigate(it, 1) }
     private val commands = CalendarCommands(this)
     private val hint = label("", 12, muted)
+    private val period = label("", 12, accent, true)
     private val details = compactButton("Edit", ::openSelection)
     private val duplicate = compactButton("Duplicate", ::duplicateSelection)
     private val undo = compactButton("Undo local", ::undoLocal).apply { toolTipText = "Undo last local change" }
-    private val remove = compactButton("Delete", ::deleteSelection)
+    private val remove = compactButton("Delete", ::deleteSelection).apply { foreground = danger }
     private val calendarScroll = JScrollPane(timeline).apply {
         setColumnHeaderView(timeline.header)
         border = null
-        verticalScrollBar.unitIncrement = 36
+        verticalScrollBar.unitIncrement = ui(36)
         horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+        // Let the calendar's Previous / Next commands handle arrows while the grid has focus.
+        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).apply {
+            put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), "none")
+            put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0), "none")
+        }
     }
     private val timer = compactButton("‹  Timer", back)
-    private val heading = label("", 21, ink, true)
+    private val heading = label("", 19, ink, true)
     private val monthLabel = label("", 14, ink, true)
     private val mini = JPanel(GridLayout(7, 7, 0, 1)).apply { isOpaque = false }
-    private val calendars = panel("insets 0, fillx, gapy 4, wrap 1", "[grow,fill]")
+    private val calendars = column("insets 0, fillx, gapy 4, wrap 1", "[0:0,grow,fill]")
     private val sourceChecks = linkedMapOf<CalendarSource, JCheckBox>()
     private val shown = label("", 12, muted)
     private val all = compactButton("All") { model.showAll(true, ::problem) }
@@ -52,11 +58,11 @@ internal class CalendarPanel(
     private val status = label("", 12, muted)
     private var saved = ""
     private val clearSaved = Timer(3500) { saved = ""; updateStatus() }.apply { isRepeats = false }
-    private val day = compactButton("Day") { navigate(chosen, 1) }
-    private val week = compactButton("Week") { navigate(chosen, 7) }
+    private val day = compactButton("Day") { changeView(1) }
+    private val week = compactButton("Week") { changeView(7) }
     private val setup = compactButton("Connect calendar") { connections.show(this) }
     val connections = CalendarConnections(model)
-    private val refresh = compactButton("Refresh") { model.refresh() }
+    private val refresh = compactButton("Refresh") { model.refresh() }.quiet().withSymbol(Symbol.REFRESH).apply { background = paper }
     private val create = compactButton("+ Event", ::newEvent).primary()
     private var initialized = false
     private val first get() = if (days == 1) chosen else chosen.monday()
@@ -65,48 +71,56 @@ internal class CalendarPanel(
         background = surface
         model.onSaved = { saved = it; clearSaved.restart() }
 
-        val sidebar = panel("insets 15 13 14 13, fill, wrap, gapy 10", "[grow,fill]",
-            "[][4!][][160!][4!][][][grow,fill][][]").apply {
+        val sidebar = Column(net.miginfocom.swing.MigLayout("insets 12 14, fill, wrap, gapy 8",
+            "[0:0,grow,fill]", "[][4!][][182!][4!][][][grow,fill][][]")).apply {
             isOpaque = true
             background = paper
-            preferredSize = Dimension(248, 580)
             border = MatteBorder(0, 0, 0, 1, line)
-            add(timer, "h 34!")
+            add(timer, "h 40!")
             add(JSeparator())
             add(monthLabel, "split 3, growx")
             add(compactButton("‹") { month = month.minusMonths(1); monthView() }.apply { toolTipText = "Previous month" })
             add(compactButton("›") { month = month.plusMonths(1); monthView() }.apply { toolTipText = "Next month" })
             add(mini)
             add(JSeparator())
-            add(label("Show in Time Left", 15, strong = true), "split 2, growx")
+            add(label("Calendars", 16, strong = true), "split 2, growx")
             add(shown)
-            add(label("Calendar & timer", 12, muted), "split 3, growx")
+            add(label("Show in timer", 12, muted), "split 3, growx")
             add(all)
             add(none)
-            add(JScrollPane(calendars).apply {
-                border = null
-                viewport.background = paper
-                verticalScrollBar.unitIncrement = 20
-                horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
-            }, "wmin 0, hmin 45")
+            add(verticalScroll(calendars, paper), "wmin 0, hmin 42")
             add(status, "split 2, growx, wmin 0, h 21!")
             add(refresh)
-            add(setup, "h 38!")
+            add(setup.withSymbol(Symbol.CALENDAR), "h 40!")
         }
-        val controls = panel("insets 15 16 15 16, fillx, gap 6", "[grow,fill][][][][][][]").apply {
+        val controls = panel("insets 12 12, fillx, gap 4", "[grow,fill][][][][][]").apply {
             border = MatteBorder(0, 0, 1, 0, line)
             add(heading, "wmin 0")
+            addComponentListener(object : java.awt.event.ComponentAdapter() {
+                override fun componentResized(e: java.awt.event.ComponentEvent) {
+                    val placement = if (width < ui(530)) "span, wrap" else "wmin 0"
+                    (layout as net.miginfocom.swing.MigLayout).setComponentConstraints(heading, placement)
+                    revalidate()
+                }
+            })
             add(compactButton("Today") { today() })
             add(compactButton("‹") { step(-1) }.apply { toolTipText = "Previous (←)" })
             add(compactButton("›") { step(1) }.apply { toolTipText = "Next (→)" })
-            add(day, "gapleft 4")
-            add(week)
-            add(create, "gapleft 5, h 35!, w 94!")
+            add(panel("insets 3, gap 0, fill", "[][]").apply {
+                isOpaque = true
+                background = strip
+                putClientProperty(FlatClientProperties.STYLE, "arc: 22")
+                add(day.choice(Tone.SURFACE))
+                add(week.choice(Tone.SURFACE))
+            }, "gapleft 4")
+            add(create, "gapleft 4, h 42!, w 100!")
         }
-        val bottom = panel("insets 6 12 6 12, fillx, gap 5, hidemode 3", "[grow,fill][][][][][][]").apply {
-            border = MatteBorder(1, 0, 0, 0, line)
+        val description = panel("insets 0, fillx, gap 8, hidemode 3", "[grow,fill][][]").apply {
             add(hint, "wmin 0")
+            add(period)
             add(undo)
+        }
+        val actions = panel("insets 0, gap 5, hidemode 3").apply {
             add(details)
             add(duplicate)
             add(remove)
@@ -115,7 +129,23 @@ internal class CalendarPanel(
                 toolTipText = if (mac) "Find events (⌘F)" else "Find events (Ctrl+F)"
             })
         }
-        add(sidebar, BorderLayout.WEST)
+        val bottom = panel("insets 6 12, fillx, gap 8 4", "[grow,fill][]").apply {
+            border = MatteBorder(1, 0, 0, 0, line)
+            add(description, "wmin 0")
+            add(actions, "alignx right")
+            addComponentListener(object : java.awt.event.ComponentAdapter() {
+                override fun componentResized(e: java.awt.event.ComponentEvent) {
+                    val stack = width < ui(780)
+                    val rows = layout as net.miginfocom.swing.MigLayout
+                    rows.setComponentConstraints(description, if (stack) "span, wrap, wmin 0" else "wmin 0")
+                    rows.setComponentConstraints(actions, if (stack) "span, right" else "right")
+                    revalidate()
+                }
+            })
+        }
+        add(verticalScroll(sidebar, paper).apply {
+            preferredSize = Dimension(ui(248), ui(580))
+        }, BorderLayout.WEST)
         add(JPanel(BorderLayout()).apply {
             background = surface
             add(controls, BorderLayout.NORTH)
@@ -135,8 +165,8 @@ internal class CalendarPanel(
             bind(KeyEvent.VK_N, "New event", action = ::newEvent)
             bind(KeyEvent.VK_C, "Create event", action = ::newEvent)
             bind(KeyEvent.VK_T, "Today", action = ::today)
-            bind(KeyEvent.VK_D, "Day view") { navigate(chosen, 1) }
-            bind(KeyEvent.VK_W, "Week view") { navigate(chosen, 7) }
+            bind(KeyEvent.VK_D, "Day view") { changeView(1) }
+            bind(KeyEvent.VK_W, "Week view") { changeView(7) }
             bind(KeyEvent.VK_L, "Event list", action = ::listEvents)
             bind(KeyEvent.VK_F, "Find events", mod, ::listEvents)
             bind(KeyEvent.VK_1, "Back to timer", mod, back)
@@ -180,11 +210,13 @@ internal class CalendarPanel(
             event == null -> "Drag to create   ·   $copyKey-drag to copy   ·   Shift-click local events to group"
             else -> {
                 val source = model.sources.singleOrNull { it.id == event.calendar }?.name ?: "Unavailable"
-                (if (event.editable) "" else "Read only   ·   ") + source + "   ·   " + event.title
+                event.title + (if (event.editable) "" else "   ·   Read only") + "   ·   " + source
             }
         }
         hint.font = textFace(hint.text, 12)
-        hint.toolTipText = hint.text
+        period.isVisible = event != null
+        period.text = event?.period().orEmpty()
+        hint.toolTipText = if (event != null) hint.text + "   ·   " + period.text else hint.text
         revalidate()
     }
 
@@ -254,6 +286,7 @@ internal class CalendarPanel(
     fun open() {
         navigate(chosen, days)
         update()
+        timeline.requestFocusInWindow()
         if (!initialized) {
             initialized = true
             SwingUtilities.invokeLater { timeline.scrollToNow() }
@@ -278,6 +311,13 @@ internal class CalendarPanel(
 
     private fun step(n: Int) = navigate(chosen.plusDays(n.toLong() * days), days)
 
+    private fun changeView(count: Int) {
+        val event = timeline.selection.singleOrNull()
+        val date = if (count == 1 && event != null) maxOf(first, local(event.start).toLocalDate()) else chosen
+        navigate(date, count)
+        if (event != null && event in visibleEvents()) select(event)
+    }
+
     private fun navigate(date: LocalDate, count: Int) {
         select(null)
         chosen = date
@@ -285,8 +325,10 @@ internal class CalendarPanel(
         month = YearMonth.from(chosen)
         model.visit(chosen)
         heading.text = date.format(DateTimeFormatter.ofPattern(if (days == 1) "d MMM yyyy" else "MMMM yyyy"))
-        day.background = if (days == 1) tint else surface
-        week.background = if (days == 7) tint else surface
+        day.isSelected = days == 1
+        week.isSelected = days == 7
+        day.background = if (day.isSelected) surface else strip
+        week.background = if (week.isSelected) surface else strip
         monthView()
         updateGrid()
     }

@@ -227,6 +227,7 @@ class TimerSmokeRunner : Instrumentation() {
                         val clock = view.findViewById<TextView>(R.id.widget_idle)
                         check(clock.layout.getEllipsisCount(0) == 0 && clock.layout.getLineEnd(0) == clock.text.length)
                         val action = view.findViewById<TextView>(R.id.widget_primary)
+                        check(action.background.isStateful) { "Widget actions must show press and focus feedback" }
                         val rect = android.graphics.Rect()
                         action.getDrawingRect(rect)
                         (view as ViewGroup).offsetDescendantRectToMyCoords(action, rect)

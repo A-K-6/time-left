@@ -76,9 +76,9 @@ try:
             width = msg.width
         elif msg.type == X.MapNotify:
             mapped.append(width)
-    assert mapped == [405], mapped
+    assert mapped == [460], mapped
     size = window.get_geometry()
-    assert (size.width, size.height) == (405, 116), "Tray loss revealed the agenda"
+    assert (size.width, size.height) == (460, 116), "Tray loss revealed the agenda"
     close_window()
     assert app.wait(timeout=5) == 0, "Could not quit after tray loss"
     print("PASS Launching again restores the hidden timer and XEmbed host loss recovers privately")

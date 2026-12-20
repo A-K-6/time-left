@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextDirection
-import java.time.format.DateTimeFormatter
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
@@ -193,28 +193,34 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
     }
 
-    fun LazyListScope.progress(shortLabel: Boolean) {
+    fun LazyListScope.progress(shortLabel: Boolean, inlineName: Boolean = false) {
         item("today") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Surface(onClick = onProgress, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    color = MaterialTheme.colorScheme.background, shape = MaterialTheme.shapes.small) {
-                    Column(Modifier.padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    color = androidx.compose.ui.graphics.Color.Transparent, shape = MaterialTheme.shapes.small) {
+                    Column(Modifier.padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
                         val description = "$completed of $goal ${if (goal == 1) "session" else "sessions"} today"
                         Text(if (shortLabel) "$completed/$goal today" else description,
                             Modifier.semantics { contentDescription = description }, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LinearProgressIndicator(progress = { (completed.toFloat() / goal).coerceAtMost(1f) }, drawStopIndicator = {},
-                            modifier = Modifier.widthIn(max = 224.dp).fillMaxWidth(), trackColor = MaterialTheme.colorScheme.outlineVariant)
+                        GoalTrack(completed, goal)
                     }
                 }
-                IconButton(onClick = { showOutside = true }) {
-                    Icon(painterResource(R.drawable.ic_widgets_outline), "Widgets and notifications", Modifier.size(22.dp))
+                if (inlineName && active == null && chosenKind == TimerKind.FOCUS && !showLabel && focusTitle.isEmpty()) {
+                    TextButton(onClick = { showLabel = true }, modifier = Modifier.semantics {
+                        contentDescription = "+ Give this focus a name"
+                    }) {
+                        Icon(painterResource(R.drawable.ic_edit_outline), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Name")
+                    }
                 }
                 IconButton(onClick = { showSoundSettings = true }) {
                     Icon(painterResource(R.drawable.ic_sound_outline), "Sounds & vibration", Modifier.size(22.dp))
                 }
-                IconButton(onClick = { showPomodoroSettings = true }) {
-                    Icon(painterResource(R.drawable.ic_settings_outline), "Customize Pomodoro", Modifier.size(22.dp))
+                TextButton(onClick = { showPomodoroSettings = true },
+                    modifier = Modifier.semantics { contentDescription = "Customize Pomodoro" }) {
+                    Text("Defaults")
                 }
             }
         }
@@ -229,25 +235,13 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     fun LazyListScope.phases() {
         if (active == null || active.canPause) item("phases") {
             val selectedKind = active?.kind ?: chosenKind
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    listOf(TimerKind.FOCUS to "Focus", TimerKind.BREAK to "Break", TimerKind.LONG_BREAK to "Long break").forEach { (kind, label) ->
-                        val selectedPhase = selectedKind == kind
-                        TextButton(onClick = {
-                            if (active == null) chosenKind = kind
-                            else if (!selectedPhase) switchTo = kind
-                        }, enabled = !busy,
-                            modifier = Modifier.weight(1f).semantics { this.selected = selectedPhase }, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.textButtonColors(containerColor = if (selectedPhase) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent,
-                                contentColor = if (selectedPhase) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                disabledContainerColor = if (selectedPhase) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent,
-                                disabledContentColor = if (selectedPhase) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)) {
-                            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-                                maxLines = 2, autoSize = TextAutoSize.StepBased(12.sp, 14.sp))
-                        }
-                    }
-                }
+            val kinds = listOf(TimerKind.FOCUS, TimerKind.BREAK, TimerKind.LONG_BREAK)
+            Segments(listOf("Focus", "Break", "Long break"), kinds.indexOf(selectedKind),
+                Modifier.fillMaxWidth(), enabled = !busy,
+                accent = if (selectedKind == TimerKind.FOCUS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary) {
+                val kind = kinds[it]
+                if (active == null) chosenKind = kind
+                else if (selectedKind != kind) switchTo = kind
             }
         }
     }
@@ -257,11 +251,11 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             if (active != null) {
                 val left = rememberRemaining(active, boot, lifecycle, !fullScreen) { perform { timers.refresh() } }
                 val end = active.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot)
-                SessionClock({ left.longValue }, active.durationMillis,
-                    if (active.isPaused) "Paused · ${active.title}" else active.title,
-                    if (active.isPaused) "Resume when you’re ready" else "Ends at ${dayTime(end, date)}",
+                val heading = if (compact && active.canPause) "" else active.title
+                SessionClock({ left.longValue }, active.durationMillis, heading,
+                    if (active.isPaused) "Paused" else "Ends at ${dayTime(end, date)}",
                     active.kind == TimerKind.BREAK || active.kind == TimerKind.LONG_BREAK, clockWidth,
-                    plan = plan)
+                    plan = plan?.takeIf { it.free != null || it.rest != null })
             } else {
                 val duration = minutes * MINUTE
                 val phase = when (chosenKind) {
@@ -285,64 +279,34 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
     }
 
-    fun LazyListScope.controls(choiceCount: Int, stacked: Boolean) {
-        if (conflict != null) item("overlap") {
-            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text("Starts before your focus ends · ${dayTime(conflict.start, date)}", style = MaterialTheme.typography.labelLarge)
-                    Text(conflict.title.ifBlank { "Upcoming event" }, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        if (active == null) item("plan") {
-            val options = chosenKind.durationChoices(defaultLength, choiceCount)
-            val values = options + listOf<Int?>(null)
-            for (row in values.chunked(if (stacked) 2 else values.size)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (value in row) {
-                        if (value == null) TimerChoice("Custom", minutes !in options, canStart) { customLength = true }
-                        else TimerChoice("$value min", minutes == value, canStart) { selectedLength = value }
+    fun LazyListScope.controls(choiceCount: Int, stacked: Boolean, compact: Boolean, inlineName: Boolean = false) {
+        item("controls") {
+            val colors = MaterialTheme.colorScheme
+            val restPhase = (active?.kind ?: chosenKind) != TimerKind.FOCUS
+            val accent = if (restPhase) colors.tertiary else colors.primary
+            val ink = if (restPhase) colors.onTertiary else colors.onPrimary
+            if (active != null) {
+                if (active.canPause) {
+                    PhaseAction(if (active.isPaused) "Resume" else "Pause", !busy,
+                        Modifier.fillMaxWidth(), showPause = !active.isPaused, accent = accent, ink = ink) {
+                        perform { timers.pauseOrResume(active.id) }
                     }
                 }
-            }
-            if (chosenKind == TimerKind.FOCUS) {
-                Spacer(Modifier.height(6.dp))
-                val rests = state.restChoices()
-                if (stacked) Text("Rest after focus", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!stacked) Text(if (choiceCount == 3) "Rest" else "After focus", Modifier.weight(1.3f), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TimerChoice("Later", plannedRest == null, canStart) { plannedRest = null }
-                    for (rest in rests) TimerChoice(if (choiceCount == 3) "${rest}m" else "$rest min rest",
-                        plannedRest == rest, enabled = canStart, spoken = "$rest min rest") { plannedRest = rest }
-                }
-            }
-        }
-        item("controls") {
-            if (active != null) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.fillMaxWidth().padding(top = if (active.canPause) 6.dp else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     if (active.canPause) {
-                        Button(onClick = { perform { timers.pauseOrResume(active.id) } }, enabled = !busy,
-                            modifier = Modifier.weight(1f).widthIn(min = 112.dp).heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium) {
-                            Text(if (active.isPaused) "Resume" else "Pause", style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(onClick = { perform { timers.extend(active.id, 1) } },
+                        TextButton(onClick = { perform { timers.extend(active.id, 1) } },
                             enabled = !busy && active.canExtendBy(1),
-                            shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("+1 min") }
-                        IconButton(onClick = { fullScreenId = active.id }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_expand_outline), "Full screen", Modifier.size(20.dp))
-                        }
+                            contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+1 min") }
                     } else {
                         OutlinedButton(onClick = { confirmStop = active.id }, modifier = Modifier.weight(1f)) { Text("Stop countdown") }
-                        IconButton(onClick = { fullScreenId = active.id }) { Icon(painterResource(R.drawable.ic_expand_outline), "Full screen") }
                     }
-                }
-                if (active.canPause) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    TextButton(onClick = { confirmStop = active.id }, enabled = !busy) {
-                        Text("End session", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { fullScreenId = active.id }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(R.drawable.ic_expand_outline), "Full screen", Modifier.size(20.dp))
+                    }
+                    if (active.canPause) TextButton(onClick = { confirmStop = active.id }, enabled = !busy) {
+                        Text("End session", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
@@ -352,16 +316,11 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                     chosenKind == TimerKind.LONG_BREAK -> "Start long break"
                     else -> "Start short break"
                 }
-                Button(onClick = {
+                PhaseAction(label, canStart, Modifier.fillMaxWidth(), accent = accent, ink = ink) {
                     val kind = chosenKind
                     val title = if (kind == TimerKind.FOCUS) focusTitle else null
                     val rest = plan?.rest
                     perform { timers.startDuration(kind, minutes, rememberDuration = false, title = title, plannedBreak = rest) }
-                }, enabled = canStart,
-                    shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Icon(painterResource(R.drawable.ic_play_outline), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(label, style = MaterialTheme.typography.labelLarge)
                 }
                 state.completed?.let { completedTimer ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -370,16 +329,57 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                         }
                     }
                 }
-                if (chosenKind == TimerKind.FOCUS) {
-                    if (showLabel || focusTitle.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(focusTitle, { focusTitle = it.take(120) }, Modifier.fillMaxWidth(),
-                            label = { Text("Name this focus · optional") }, shape = MaterialTheme.shapes.medium, singleLine = true, enabled = canStart)
-                    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextButton(onClick = { showLabel = true }) { Text("+ Give this focus a name", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (compact && active?.kind == TimerKind.FOCUS && active.title != "Focus") {
+            item("focus-name") {
+                Text(active.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (conflict != null) item("overlap") {
+            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text("Starts before your focus ends · ${dayTime(conflict.start, date)}", style = MaterialTheme.typography.labelLarge)
+                    Text(conflict.title.ifBlank { "Upcoming event" }, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (active == null) item("plan") {
+            val options = chosenKind.durationChoices(defaultLength, choiceCount)
+            val values = options + listOf<Int?>(null)
+            for (row in values.chunked(if (stacked) 2 else values.size)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (value in row) {
+                        if (value == null) TimerChoice("Custom", minutes !in options, canStart) { customLength = true }
+                        else TimerChoice("$value min", minutes == value, canStart, rest = chosenKind != TimerKind.FOCUS) { selectedLength = value }
                     }
                 }
+            }
+            if (chosenKind == TimerKind.FOCUS) {
+                HorizontalDivider(Modifier.padding(vertical = 3.dp))
+                val rests = state.restChoices()
+                if (stacked) Text("Rest after focus", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (!stacked) Text(if (choiceCount == 3) "Rest" else "After focus", Modifier.weight(1.3f), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TimerChoice("Later", plannedRest == null, canStart) { plannedRest = null }
+                    for (rest in rests) TimerChoice(if (choiceCount == 3) "${rest}m" else "$rest min rest",
+                        plannedRest == rest, enabled = canStart, spoken = "$rest min rest", rest = true) { plannedRest = rest }
+                }
+            }
+        }
+        if (active == null && chosenKind == TimerKind.FOCUS && (!inlineName || showLabel || focusTitle.isNotEmpty())) item("title") {
+            if (showLabel || focusTitle.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(focusTitle, { focusTitle = it.take(120) }, Modifier.fillMaxWidth(),
+                    label = { Text("Name this focus · optional") }, shape = MaterialTheme.shapes.medium, singleLine = true, enabled = canStart)
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                TextButton(onClick = { showLabel = true }) { Text("+ Give this focus a name", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }
@@ -447,80 +447,85 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
 
     fun LazyListScope.setup() {
         if (!notificationAccess || !exactAccess) item {
-            OutlinedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Timer alerts", style = MaterialTheme.typography.titleMedium)
                     if (!notificationAccess) {
-                        Text("See your timer and hear finish alerts outside the app.")
+                        Text("See your timer and hear finish alerts outside the app.", style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { requestAccess("reminders") }) { Text("Allow notifications") }
                     }
                     if (!exactAccess) {
-                        Text("Android may delay alerts and widget updates without precise timing.")
+                        Text("Android may delay alerts and widget updates without precise timing.", style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = { requestAccess("timing") }) { Text("Enable precise timing") }
                     }
                 }
             }
         }
         item {
-            TextButton(onClick = { showOutside = true }) {
+            TextButton(onClick = { showOutside = true },
+                modifier = Modifier.semantics { contentDescription = "Widgets and notifications" }) {
                 Icon(painterResource(R.drawable.ic_widgets_outline), null, Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Widgets and notifications")
             }
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val scale = LocalDensity.current.fontScale
         val short = maxHeight < 410.dp && maxWidth >= 560.dp
         val wide = !short && maxWidth >= 720.dp + 240.dp * (scale - 1f).coerceAtLeast(0f)
         val column = if (wide || short) maxWidth / 2 else maxWidth
-        val choiceCount = if (column >= 366.dp * scale) 4 else 3
-        val stacked = column < 236.dp * scale || column < 290.dp
-        val compact = !short && (stacked || maxHeight < 580.dp)
-        val clockWidth = (maxHeight * .43f).coerceIn(if (short) 142.dp else 176.dp, when {
-            short -> 188.dp
-            compact -> 194.dp
-            wide -> 316.dp
-            else -> 260.dp
-        })
+        val choiceCount = if (column >= (if (wide) 396.dp else 366.dp) * scale) 4 else 3
+        // Four duration choices need space for "Custom" even at intermediate font scales.
+        val stacked = column < 260.dp * scale || column < 290.dp
+        val dial = (maxHeight * .46f).coerceIn(248.dp, if (wide) 376.dp else 284.dp)
+        val compact = !short && (stacked || maxHeight < 414.dp || !dial.fitsDial(scale))
+        val clockWidth = when {
+            short -> 224.dp
+            compact -> 210.dp
+            else -> dial
+        }
         val spacing = Arrangement.spacedBy(when {
             short -> 4.dp
-            compact || wide && maxHeight < 640.dp -> 8.dp
+            compact || !wide || maxHeight < 640.dp -> 8.dp
             else -> 12.dp
         })
-        val inset = if (short) 12.dp else 20.dp
+        val inset = if (short) 12.dp else if (wide) 24.dp else 16.dp
         val padding = PaddingValues(start = inset, end = inset, top = if (short) 4.dp else 8.dp, bottom = 24.dp)
         fun LazyListScope.timer() {
-            progress(choiceCount == 3)
+            val inlineName = !wide && column >= 352.dp * scale
             phases()
             clock(clockWidth, compact)
-            controls(choiceCount, stacked)
+            controls(choiceCount, stacked, compact, inlineName)
+            progress(choiceCount == 3 || inlineName, inlineName)
         }
         if (wide || short) {
-            Row(Modifier.widthIn(max = 1160.dp).fillMaxSize()) {
-                LazyColumn(Modifier.weight(1f), state = listState, contentPadding = padding, verticalArrangement = spacing) {
+            Row(Modifier.widthIn(max = 1160.dp).fillMaxSize().imePadding().padding(horizontal = if (short) 0.dp else 16.dp)) {
+                LazyColumn(Modifier.weight(if (short) 1f else 1.12f)
+                    .then(if (short) Modifier else Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.large)), state = listState, contentPadding = padding, verticalArrangement = spacing) {
                     if (short) {
+                        clock(clockWidth, true)
                         progress(true)
-                        clock(clockWidth, false)
                         schedule(false)
                     } else {
                         timer()
                         extras()
                     }
                 }
-                VerticalDivider()
+                Spacer(Modifier.width(if (short) 8.dp else 16.dp))
                 val side = if (short) rememberLazyListState() else agendaState
                 if (short) LaunchedEffect(active?.id, state.completed?.id) { side.scrollToItem(0) }
                 LazyColumn(Modifier.weight(1f), state = side, contentPadding = padding, verticalArrangement = spacing) {
                     if (short) {
                         phases()
-                        controls(choiceCount, stacked)
+                        controls(choiceCount, stacked, compact = true)
                         extras()
                     } else schedule(true)
                     setup()
                 }
             }
         } else {
-            LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), state = listState,
+            LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize().imePadding(), state = listState,
                 contentPadding = padding, verticalArrangement = spacing) {
                 timer()
                 schedule(false)
@@ -544,7 +549,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                     label = { Text("Minutes (1–180)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }, confirmButton = {
-                TextButton(enabled = value != null && value in 1..180, onClick = {
+                Button(enabled = value != null && value in 1..180, onClick = {
                     selectedLength = value
                     closeDuration()
                 }) { Text("Set duration") }
@@ -571,7 +576,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             val minutes = length.toIntOrNull()
             AlertDialog(onDismissRequest = { switchTo = null }, title = { Text("Switch to $label?") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Switching ends this session without counting it. Your usual duration stays the same.")
                         OutlinedTextField(length, { length = it.filter(Char::isDigit).take(3) }, Modifier.width(240.dp),
                             label = { Text("Minutes (1–180)") }, singleLine = true,
@@ -579,7 +584,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = !busy && minutes != null && minutes in 1..180, onClick = {
+                    Button(enabled = !busy && minutes != null && minutes in 1..180, onClick = {
                         if (minutes != null) perform { timers.switchDuration(active.id, kind, minutes) }
                         switchTo = null
                     }) { Text("Switch and start") }
@@ -589,8 +594,8 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     }
     confirmStop?.let { id ->
         AlertDialog(onDismissRequest = { confirmStop = null }, title = { Text("Stop this timer?") },
-            text = { Text("This session will not count as completed. Your finished sessions are kept.") },
-            confirmButton = { TextButton(onClick = { perform { timers.clear(id) }; confirmStop = null }) { Text("Stop timer") } },
+            text = { Text("This session will not count as completed. Your finished sessions are kept.", Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { perform { timers.clear(id) }; confirmStop = null }) { Text("Stop timer", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmStop = null }) { Text("Keep going") } })
     }
     if (fullScreen) CountdownFullScreen(active, boot, foreground, busy, revision, lifecycle, plan,
@@ -629,20 +634,23 @@ internal fun rememberRemaining(timer: Countdown, boot: Int, lifecycle: androidx.
 }
 
 @Composable
-private fun RowScope.TimerChoice(label: String, chosen: Boolean, enabled: Boolean, spoken: String? = null, onClick: () -> Unit) {
+private fun RowScope.TimerChoice(label: String, chosen: Boolean, enabled: Boolean, spoken: String? = null, rest: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val accent = if (rest) colors.tertiary else colors.primary
     TextButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
             selected = chosen
             if (spoken != null && spoken != label) contentDescription = spoken
         },
         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.small,
+        border = if (chosen) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .48f)) else null,
         colors = ButtonDefaults.textButtonColors(
-            containerColor = if (chosen) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
-            contentColor = if (chosen) colors.primary else colors.onSurfaceVariant)) {
+            containerColor = if (!chosen) androidx.compose.ui.graphics.Color.Transparent
+                else if (rest) colors.tertiaryContainer else colors.primaryContainer,
+            contentColor = if (chosen) accent else colors.onSurfaceVariant)) {
         Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
-            maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 14.sp))
+            maxLines = if (' ' in label) 2 else 1, autoSize = TextAutoSize.StepBased(12.sp, 14.sp))
     }
 }
 
@@ -651,19 +659,16 @@ private fun SessionClock(left: () -> Long, total: Long, heading: String, detail:
     rest: Boolean, width: Dp, plan: SessionPlan? = null) {
     val colors = MaterialTheme.colorScheme
     val phase = if (rest) colors.tertiary else colors.primary
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (heading.isNotEmpty()) Text(heading, style = MaterialTheme.typography.titleMedium, color = phase,
-            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        BoxWithConstraints(Modifier.widthIn(max = width).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CountdownDigits(left, colors.onSurface, maxWidth)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        SessionDial(left, total, heading, detail, width, phase, colors)
+        if (plan != null || !width.fitsDial(LocalDensity.current.fontScale)) {
+            Spacer(Modifier.height(12.dp))
+            SessionRail(left, total, plan, phase, colors)
         }
-        Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        Spacer(Modifier.height(if (width < 200.dp) 12.dp else 20.dp))
-        SessionRail(left, total, plan, phase, colors)
         if (plan != null) {
             val warning = (plan.spare ?: 0) < 0
             val caption = if (warning) colors.tertiary else colors.onSurfaceVariant
-            if (plan.rest != null && plan.spare != null && LocalDensity.current.fontScale > 1.15f) {
+            if (LocalDensity.current.fontScale > 1.15f && plan.labels().size > 1) {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp)
                     .clearAndSetSemantics { text = AnnotatedString(plan.summary) }) {
                     for (part in plan.labels(twoLines = true)) {
@@ -683,7 +688,7 @@ private fun SessionClock(left: () -> Long, total: Long, heading: String, detail:
 internal fun SessionRail(left: () -> Long, total: Long, plan: SessionPlan?,
     phase: androidx.compose.ui.graphics.Color, colors: ColorScheme) {
     if (plan != null) {
-        Row(Modifier.fillMaxWidth().height(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().height(7.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val track = if (plan.isBreak) colors.tertiaryContainer else colors.primaryContainer
             DurationBar(left, total, phase, track, Modifier.weight(plan.minutes.toFloat()))
             for ((minutes, color) in listOf(plan.rest to colors.tertiary, plan.spare to colors.outlineVariant)) {
@@ -727,20 +732,27 @@ private fun PomodoroSettingsDialog(state: TimerState, onDismiss: () -> Unit, onS
     var every by rememberSaveable { mutableStateOf<String?>(null) }
     fun validEdit(text: String?, max: Int) = text == null || text.toIntOrNull()?.let { it in 1..max } == true
     val valid = validEdit(focus, 180) && validEdit(short, 180) && validEdit(long, 180) && validEdit(every, 12)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Pomodoro defaults") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SettingsPanel("Pomodoro defaults", onDismiss, closeLabel = "Cancel") {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("These apply to new sessions in the app and widgets.")
             listOf(Triple("Focus · minutes", focus ?: state.focusMinutes.toString(), { v: String -> focus = v.take(3) }),
                 Triple("Short break · minutes", short ?: state.breakMinutes.toString(), { v: String -> short = v.take(3) }),
                 Triple("Long break · minutes", long ?: state.longBreakMinutes.toString(), { v: String -> long = v.take(3) }),
                 Triple("Sessions per long break", every ?: state.longBreakEvery.toString(), { v: String -> every = v.take(2) })).forEach { (label, value, change) ->
-                OutlinedTextField(value, { change(it.filter(Char::isDigit)) }, Modifier.width(240.dp),
-                    label = { Text(label) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                    OutlinedTextField(value, { change(it.filter(Char::isDigit)) },
+                        Modifier.fillMaxWidth().semantics { contentDescription = label }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
             }
             Text("Choose 1–180 minutes per session and a long break every 1–12 sessions. Breaks start when you’re ready.")
         }
-    }, confirmButton = { TextButton(onClick = { if (valid) onSave(
-        focus?.toInt(), short?.toInt(), long?.toInt(), every?.toInt()) }, enabled = valid) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        HorizontalDivider()
+        Button(enabled = valid, onClick = {
+            onSave(focus?.toInt(), short?.toInt(), long?.toInt(), every?.toInt())
+        }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp).heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.medium) { Text("Save") }
+    }
 }

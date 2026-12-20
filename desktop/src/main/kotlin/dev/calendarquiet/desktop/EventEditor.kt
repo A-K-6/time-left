@@ -32,7 +32,9 @@ internal class EventEditor(
         if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
     }
     private val calendar = JComboBox(sources.toTypedArray())
-    private val message = label("", 12, danger)
+    private val message = label("", 13, danger)
+    private val actions = panel("insets 0 24 20 24, fillx, gap 8, wrap 3", "[grow,left][][]")
+    private val fields = column("insets 20 24 8 24, wrap 3, gap 12 10, fillx", "[76!][grow,fill][92!,fill]")
     private val dialog = JDialog(SwingUtilities.getWindowAncestor(parent), when {
         !canEdit -> "Event details"
         original != null -> "Edit event"
@@ -90,25 +92,30 @@ internal class EventEditor(
         }
         allDay.addActionListener { times() }
         times()
-        val fields = panel("insets 20, wrap 3, gap 10 12, fillx", "[70!][grow,fill][85!,fill]").apply {
+        fields.apply {
             background = surface
             isOpaque = true
-            add(title, "span, growx, h 42!")
+            add(label(dialog.title, 21, strong = true).apply {
+                icon = Symbol.CALENDAR
+                iconTextGap = 9
+            }, "span, gapbottom 4")
+            add(title, "span, growx, wmin 0, h 46!")
             add(label("Calendar").apply { labelFor = calendar })
-            add(calendar, "span 2, growx, wmax 296, h 34!")
+            add(calendar, "span 2, growx, wmin 0, h 36!")
             if (canEdit) add(destination, "span, wmin 0")
             if (copyOf != null) add(label("Independent copy · No guests or invitations", 13, muted), "span")
+            add(JSeparator(), "span, growx, gapy 4")
             add(allDay, if (canEdit) "span, split 3, growx" else "span")
             if (canEdit) {
                 add(earlier)
                 add(later)
             }
             add(label("Starts").apply { labelFor = startDate })
-            add(startDate)
-            add(startTime)
+            add(startDate, "h 36!, wmin 0")
+            add(startTime, "h 36!")
             add(label("Ends").apply { labelFor = endDate })
-            add(endDate)
-            add(endTime)
+            add(endDate, "h 36!, wmin 0")
+            add(endTime, "h 36!")
             add(label("YYYY-MM-DD     HH:mm    ·    " + ZoneId.systemDefault().id, 12, muted), "span")
             if (!canEdit) add(label(if (mac && draft.calendar.startsWith(SYSTEM))
                 "Read-only here. Manage this event in Apple Calendar." else "Read-only event", 13, muted), "span")
@@ -124,14 +131,19 @@ internal class EventEditor(
                     } else { dialog.dispose(); timeEvent(original) }
                 }, "span, growx")
             }
-            add(message, "span, hmin 18, w 360!, growx")
-            add(panel("insets 0, fillx, gap 8", "[grow,left][][]").apply {
-                add(remove.apply { isVisible = original?.deletable == true })
-                add(cancel)
-                if (canEdit) add(save, "w 92!, h 38!")
-            }, "span, growx")
         }
-        dialog.contentPane = fields
+        actions.apply {
+            add(message, "span, hmin 18, wmin 0, growx")
+            add(remove.apply { isVisible = original?.deletable == true })
+            add(cancel)
+            if (canEdit) add(save, "w 112!, h 44!")
+        }
+        dialog.contentPane = panel("insets 0, wrap, gapy 0, fill", "[grow,fill]", "[grow,fill][]").apply {
+            background = surface
+            isOpaque = true
+            add(verticalScroll(fields), "hmin 0, wmin 0")
+            add(actions)
+        }
         dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
         dialog.rootPane.defaultButton = if (canEdit) save else cancel
         dialog.rootPane.registerKeyboardAction({ if (!model.working) dialog.dispose() },
@@ -144,6 +156,7 @@ internal class EventEditor(
             }
         }
         dialog.pack()
+        dialog.fit(500, if (original != null || copyOf != null) 530 else 470, 440, 340)
         dialog.setLocationRelativeTo(parent)
         SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }
         dialog.isVisible = true
@@ -226,7 +239,7 @@ internal class EventEditor(
             }
         }
         dialog.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
-        val controls = dialog.contentPane.components.filter { it.isEnabled }
+        val controls = (fields.components + actions.components).filter { it.isEnabled && it !== message }
         controls.forEach { it.isEnabled = false }
         dialog.glassPane.isVisible = true
         message.text = "Saving…"

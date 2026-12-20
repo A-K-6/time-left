@@ -1,24 +1,24 @@
 # Android guide
 
-This guide covers the Android app. [Release notes](../RELEASE_0.9.4_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [Release notes](../RELEASE_0.9.5_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86.apk)
 
-## In 0.9.4
+## In 0.9.5
 
-After updating, open **Devices → Bluetooth sync** on both paired devices and allow **Nearby devices** when prompted. A phone using mobile data can catch up with a nearby computer on Wi-Fi. Look for **Bluetooth · Up to date** on both. Local network sync still works if you decline. [Bluetooth setup and troubleshooting](nearby-devices.md#catch-up-over-bluetooth)
+The timer opens on **Today**. Pick a duration under **Start focus**. Pause and resume in the same part of the screen. On a small phone, scroll for your daily goal and agenda. Wide tablets have a navigation rail and show the timer beside the agenda.
 
-On Today, tap the progress bar and choose **Screen time → Review → Manage** to record daily totals or share them with your other devices. [Screen time and browser setup](screen-time.md) covers Usage Access, background updates, private site tokens and deletion. Under **Devices**, enable **Automatic links** on all devices for introductions through a phone. Devices [reconnect on local networks](nearby-devices.md#moving-between-networks) without a server.
+If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over.
 
-**Today** opens on your timer. If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over. The app keeps your usual lengths.
+Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. [Screen time and browser setup](screen-time.md)
 
-Tap the progress bar to see your daily goal and history. On a wide tablet the agenda sits beside the timer. **Devices** opens [nearby pairing and sync](nearby-devices.md).
+**Devices** opens [nearby pairing and sync](nearby-devices.md). Existing devices stay paired. To catch up with a nearby computer on Wi-Fi while your phone uses mobile data, enable [Bluetooth sync](nearby-devices.md#catch-up-over-bluetooth) on both. Sharing screen time is a separate choice.
 
 ## Android timers
 

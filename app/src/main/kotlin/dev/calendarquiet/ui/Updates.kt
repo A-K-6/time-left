@@ -58,14 +58,15 @@ internal fun UpdateCard(updates: Updates) {
     val context = LocalContext.current
     val checks = updates.checks
     var browserError by remember { mutableStateOf(false) }
-    OutlinedCard {
+    Surface(shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("App updates · " + updates.version, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Switch(checked = checks.enabled, onCheckedChange = { updates.save(ReleaseChecks(enabled = it)) },
                     modifier = Modifier.semantics { contentDescription = "Check GitHub for updates" })
             }
-            Text("Check GitHub daily while the app is open. GitHub sees your IP address. No personal records are sent. You choose when to download and install.")
+            Text("Check GitHub daily while the app is open. GitHub sees your IP address. No personal records are sent. You choose when to download and install.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (checks.failed) Text("Couldn’t check GitHub. We’ll retry later.")
             val offer = updates.offer
             if (offer != null) {

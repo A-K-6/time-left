@@ -2,13 +2,13 @@
 
 Pick the day and the device you want to review. **Apps** and **Sites** rank time by duration. Check any row that you consider distracting. You can uncheck it later. The two distraction totals change immediately for every day you view on this device. Nothing is marked by default.
 
-![Day review with example app totals and two distractions selected](../site/screenshots/0.9.2/review.png)
+![Day review with app durations and separate distraction totals for apps and sites](../site/screenshots/0.9.5/review.png)
 
 *Example desktop report with synthetic data.*
 
 ## Set up each device
 
-Recording and sharing start off on a new installation or when upgrading from a version before 0.9.2. If you already set them up in 0.9.2, your choices and saved days carry over.
+Recording and sharing start off on a new installation or when upgrading from a version before 0.9.2. If you already use them, your choices and saved days carry over.
 
 - **Android phone or tablet** — Tap the progress bar on Today, then **Screen time → Review → Manage**. Open **Usage Access** and allow Time Left. Back in the app, enable **Save app and screen time**. You can also preview Android history without saving daily totals. Android can limit the events and app names available to Time Left.
 - **Mac** — Choose **History → Recording & privacy → Record time by app**. Leave Time Left running. Use the packaged app, which includes the foreground helper.

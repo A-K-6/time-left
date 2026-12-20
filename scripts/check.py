@@ -60,7 +60,7 @@ def run(tasks, *, plan=False, offline=False, release=False):
         for path in (ROOT / "desktop/src/main/resources").glob("*.py"):
             compile(path.read_bytes(), str(path), "exec")
     if ":app:testDebugUnitTest" in tasks:
-        print("Android instrumentation compiles only. No JVM tests in the current app module.")
+        print("Android instrumentation compiles only. Run Compose checks separately with -PtimeLeftUiTests=true.")
     if ":core:test" in tasks:
         print("Full local checks. Native packages and devices need separate verification.")
         if not plan:

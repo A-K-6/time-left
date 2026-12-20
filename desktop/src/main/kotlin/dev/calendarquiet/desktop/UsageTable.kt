@@ -52,7 +52,7 @@ internal fun usageRows(
         }
     }
     return JTable(model).apply {
-        rowHeight = 50
+        rowHeight = ui(54)
         background = surface
         foreground = ink
         selectionBackground = tint
@@ -60,16 +60,31 @@ internal fun usageRows(
         setShowGrid(false)
         tableHeader.reorderingAllowed = false
         tableHeader.resizingAllowed = false
+        font = face(14, true)
         tableHeader.font = face(13, true)
+        tableHeader.preferredSize = java.awt.Dimension(0, ui(38))
         tableHeader.foreground = muted
-        tableHeader.background = paper
+        tableHeader.background = surface
+        tableHeader.defaultRenderer = object : DefaultTableCellRenderer() {
+            override fun getTableCellRendererComponent(table: JTable, value: Any?, selected: Boolean,
+                                                      focus: Boolean, row: Int, column: Int): Component {
+                text = value.toString()
+                font = table.tableHeader.font
+                foreground = muted
+                background = surface
+                horizontalAlignment = if (column == 0) SwingConstants.LEFT else SwingConstants.CENTER
+                border = BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, line),
+                    BorderFactory.createEmptyBorder(0, ui(10), 0, ui(10)))
+                return this
+            }
+        }
         columnModel.getColumn(0).cellRenderer = UsageBar(items, marks)
         columnModel.getColumn(1).apply {
-            minWidth = 116
-            maxWidth = 116
+            minWidth = ui(116)
+            maxWidth = ui(116)
             cellRenderer = DefaultTableCellRenderer().apply { horizontalAlignment = SwingConstants.CENTER }
         }
-        columnModel.getColumn(2).apply { minWidth = 112; maxWidth = 112 }
+        columnModel.getColumn(2).apply { minWidth = ui(120); maxWidth = ui(120) }
         accessibleContext.accessibleName = if (site) "Site time by domain" else "Time by app"
     }
 }
@@ -86,7 +101,7 @@ private class UsageBar(private val items: List<UsageItem>, private val marks: Li
         index = row
         val item = items[row]
         font = textFace(item.name, 14, true)
-        border = BorderFactory.createEmptyBorder(0, 10, 10, 12)
+        border = BorderFactory.createEmptyBorder(0, ui(10), ui(10), ui(12))
         toolTipText = if (item.name == item.id) item.name else "${item.name} · ${item.id}"
         return this
     }
@@ -94,12 +109,12 @@ private class UsageBar(private val items: List<UsageItem>, private val marks: Li
     override fun paintComponent(graphics: Graphics) {
         super.paintComponent(graphics)
         val g = graphics.smooth()
-        val track = (width - 22).coerceAtLeast(1)
+        val track = (width - ui(22)).coerceAtLeast(1)
         g.color = strip
-        g.fillRoundRect(10, height - 11, track, 5, 5, 5)
+        g.fillRoundRect(ui(10), height - ui(11), track, ui(5), ui(5), ui(5))
         g.color = if (marks[index]) Tone.REST_BAR.color else accent
         val length = (track.toDouble() * items[index].ms / items.first().ms.coerceAtLeast(1)).roundToInt()
-        g.fillRoundRect(10, height - 11, length.coerceAtLeast(3), 5, 5, 5)
+        g.fillRoundRect(ui(10), height - ui(11), length.coerceAtLeast(3), ui(5), ui(5), ui(5))
         g.dispose()
     }
 }

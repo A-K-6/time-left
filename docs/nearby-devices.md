@@ -5,7 +5,7 @@ Available from Android 0.8.0 and desktop 0.4.0. Local sync is off by default.
 ## Pair once
 
 1. Open **Devices** on the timer. In earlier versions, use **Setup → Nearby devices** on Android or **Settings → Nearby devices** on desktop. Turn on local sync on each device. Give them recognizable names.
-2. On one device choose **Show QR**. With trusted devices already present, Android shows this under **Pair or reconnect a device**. On the other use **Scan QR** on Android, **Read QR image** on desktop or paste the displayed code. Keep the image and text private. An invitation expires in two minutes.
+2. On one device choose **Show QR**. If you already have trusted devices, open **Pair or reconnect a device** first. On the other use **Scan QR** on Android, **Read QR image** on desktop or paste the displayed code. Keep the image and text private. An invitation expires in two minutes.
 3. Compare the ten characters on the requesting device with the approval screen. Approve only a match. Stay on this screen until both sides say **Connected · Up to date**. On Today, **Devices · 1/2** means one of two trusted peers has confirmed the current state.
 4. Pair a phone with each computer and tablet that should exchange changes with it. For a direct connection between the other devices, enable automatic links as described below or pair them manually.
 
@@ -31,7 +31,7 @@ If the network blocks discovery and both devices have new addresses, open **Devi
 
 ## Catch up over Bluetooth
 
-Bluetooth sync starts off, including after an upgrade. Install 0.9.4 or newer on both devices. A shared private network is still required for the initial pairing.
+Bluetooth sync starts off. An upgrade keeps your existing choice. Install 0.9.4 or newer on both devices. A shared private network is still required for the initial pairing.
 
 1. Pair on a shared private network once. Keep existing pairings. For a Mac and tablet already paired to your phone, enable **Automatic links** on all three and let the phone introduce them.
 2. Open **Devices** on each one and turn on **Bluetooth sync**. On Android allow **Nearby devices**. On a Mac allow Bluetooth access when asked. Linux needs BlueZ, Python 3 with PyGObject, and an adapter that supports Bluetooth Low Energy channels.
@@ -67,4 +67,4 @@ Local sync works offline. Discovery can announce a stable certificate fingerprin
 
 Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Reopen after reboot or force-stop. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.4.md) for test commands and hardware checks.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.5.md) for test commands and hardware checks.

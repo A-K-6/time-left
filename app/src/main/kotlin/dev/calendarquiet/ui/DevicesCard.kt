@@ -10,11 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.res.painterResource
+import dev.calendarquiet.R
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -100,14 +102,27 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     }
     DeviceSheet(snapshot, busy, ::close) { status ->
         var name by remember(status.name) { mutableStateOf(status.name) }
-        Text("This device · " + status.name, style = MaterialTheme.typography.titleMedium)
-        if (!status.joining) status.id?.let {
-            Text("Your device ID · " + it.take(10), style = MaterialTheme.typography.bodySmall)
+        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(painterResource(R.drawable.ic_devices), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text("This device · " + status.name, style = MaterialTheme.typography.titleMedium)
+                    if (!status.joining) status.id?.let {
+                        Text("Your device ID · " + it.take(10), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
         if (status.enabled || status.message != "Off") Text(status.message,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!status.enabled) Text("Share a timer, presets, goal and recent progress. Event titles and focus names stay private. Screen time sharing is a separate choice in Progress. Sync uses an ongoing notification.",
-            style = MaterialTheme.typography.bodyMedium)
+        if (!status.enabled) {
+            Text("Share a timer, presets, goal and recent progress. Sync uses an ongoing notification.",
+                style = MaterialTheme.typography.bodyMedium)
+            Text("Event titles and focus names stay private. Screen time sharing is a separate choice in Progress.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         val toggle = {
             val enable = !status.enabled
             perform {
@@ -120,20 +135,23 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         else {
             if (status.meshEnabled) Text("Automatic links will resume.")
             if (status.bluetoothEnabled) Text("Bluetooth sync will resume.")
-            Button(enabled = !busy, onClick = toggle) { Text("Turn on local sync") }
+            Button(enabled = !busy, onClick = toggle, shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Turn on local sync") }
         }
         if (status.enabled && status.id == null) {
             TextButton(enabled = !busy, onClick = { perform { NearbyService.start(context) } }) { Text("Retry") }
         }
+        val pairing = status.joining || status.request != null || status.code != null
+        if (!pairing) TrustedDevices(status, visible, busy) { revoking = it }
         status.id?.let { id ->
             HorizontalDivider()
             val code = status.code
             val request = status.request
             when {
-                request != null -> {
-                    Text("Pairing request", style = MaterialTheme.typography.titleMedium)
+                request != null -> PairingStep(request.id) {
+                    Text("Pairing request", style = MaterialTheme.typography.titleLarge)
                     Text(request.name)
-                    Text("Check the ID on your other device · " + request.id.take(10))
+                    Text("Check the ID on your other device · " + request.id.take(10), style = MaterialTheme.typography.titleMedium)
                     FlowRow {
                         Button(enabled = !busy, onClick = { perform { nearby.approve(request.id) } }) { Text("Approve") }
                         TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Decline") }
@@ -142,21 +160,27 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 code != null -> {
                     var legacy by remember(code) { mutableStateOf(false) }
                     val displayed = if (legacy) code.substringBefore('@') else code
-                    Text("Scan on your other device within two minutes. Keep this code private.")
-                    key(displayed) { PairingImage(displayed, visible) }
-                    SelectionContainer { Text(displayed, style = MaterialTheme.typography.bodySmall) }
+                    PairingStep(code) {
+                        Text("Scan on your other device within two minutes. Keep this code private.", style = MaterialTheme.typography.titleMedium)
+                        key(displayed) { PairingImage(displayed, visible) }
+                    }
+                    SelectionContainer {
+                        Text(displayed, style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr))
+                    }
                     if ('@' in code) TextButton(onClick = { legacy = !legacy }) {
                         Text(if (legacy) "Use direct pairing" else "Show code for older versions")
                     }
                     TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel pairing") }
                 }
-                status.joining -> {
+                status.joining -> PairingStep(id) {
                     Text("Your device ID · " + id.take(10), style = MaterialTheme.typography.titleMedium)
                     TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel request") }
                 }
                 else -> {
                     var showForm by remember(status.devices.isEmpty()) { mutableStateOf(status.devices.isEmpty()) }
-                    if (status.devices.isEmpty()) Text("Pair another device", style = MaterialTheme.typography.titleMedium)
+                    if (status.devices.isEmpty()) Text("Pair another device", style = MaterialTheme.typography.titleLarge)
                     else TextButton(onClick = { showForm = !showForm }) {
                         Text(if (showForm) "Hide pairing options" else "Pair or reconnect a device")
                     }
@@ -188,6 +212,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 }
             }
         }
+        if (pairing) TrustedDevices(status, visible, busy) { revoking = it }
         if (status.enabled && !status.joining && status.code == null) {
             HorizontalDivider()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -225,39 +250,6 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         }
         if (error) Text("Couldn’t complete that step. Check your code, storage or network, then try again.",
             color = MaterialTheme.colorScheme.error)
-        if (status.devices.isNotEmpty()) {
-            HorizontalDivider()
-            Text("Trusted devices", style = MaterialTheme.typography.titleMedium)
-            if (status.enabled && status.devices.any { !it.online }) {
-                Text(if (status.bluetoothEnabled) "Changes sync when your devices reconnect over Bluetooth or Wi-Fi."
-                    else "Changes sync automatically when your devices share a local network again.",
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(visible) {
-                while (visible) {
-                    now = System.currentTimeMillis()
-                    delay(dev.calendarquiet.core.MINUTE)
-                }
-            }
-            status.devices.forEach { device ->
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            TextButton(enabled = !busy, onClick = { revoking = device }) {
-                                Text("Revoke", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
-                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        device.introducedBy?.let { Text("Linked through $it", style = MaterialTheme.typography.bodySmall) }
-                        Text(device.lastUpdate(maxOf(now, device.lastSync)), style = MaterialTheme.typography.bodySmall)
-                        if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    }
-                }
-            }
-        }
         if (status.canReset) TextButton(enabled = !busy, onClick = { resetting = true }) {
             Text("Reset pairing…", color = MaterialTheme.colorScheme.error)
         }
@@ -273,7 +265,8 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         AlertDialog(onDismissRequest = { confirmLinks = false },
             title = { Text(if (enable) "Enable automatic links?" else "Remove automatic links?") },
             text = { Text(if (enable) "Devices you paired directly can introduce other devices you own. They exchange names, IDs and local connection addresses. Each linked device can change the timer and exchange screen time if both opt in."
-                else "This device will keep only the devices you paired manually. It will stop introducing them to one another.") },
+                else "This device will keep only the devices you paired manually. It will stop introducing them to one another.",
+                Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = {
                 confirmLinks = false
                 perform { nearby.setMeshEnabled(enable) }
@@ -282,14 +275,16 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     }
     revoking?.let { device ->
         AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.displayName + "?") },
-            text = { Text("Removes this device and links it introduced. To add it again, pair manually. Copies on other devices remain.") },
-            confirmButton = { TextButton(onClick = { revoking = null; perform { nearby.revoke(device.id) } }) { Text("Revoke") } },
+            text = { Text("Removes this device and links it introduced. To add it again, pair manually. Copies on other devices remain.",
+                Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { revoking = null; perform { nearby.revoke(device.id) } }) { Text("Revoke", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { revoking = null }) { Text("Cancel") } })
     }
     if (resetting) AlertDialog(
         onDismissRequest = { resetting = false },
         title = { Text("Reset pairing?") },
-        text = { Text("Forget all pairings and remove this device’s ID? Timers and progress stay here. Remove the old pairing on each other device before pairing again.") },
+        text = { Text("Forget all pairings and remove this device’s ID? Timers and progress stay here. Remove the old pairing on each other device before pairing again.",
+                Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { resetting = false; perform { nearby.resetPairing() } }) {
             Text("Reset pairing", color = MaterialTheme.colorScheme.error)
         } },
@@ -297,24 +292,61 @@ internal fun DevicesDialog(onClose: () -> Unit) {
 }
 
 @Composable
-private fun DeviceSheet(snapshot: NearbyStatus?, busy: Boolean, onClose: () -> Unit,
-    content: @Composable ColumnScope.(NearbyStatus) -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.padding(12.dp).widthIn(max = 520.dp).fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.imePadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+private fun TrustedDevices(status: NearbyStatus, visible: Boolean, busy: Boolean, revoke: (Device) -> Unit) {
+    if (status.devices.isEmpty()) return
+    HorizontalDivider()
+    Text("Trusted devices", style = MaterialTheme.typography.titleLarge)
+    if (status.enabled && status.devices.any { !it.online }) {
+        Text(if (status.bluetoothEnabled) "Changes sync when your devices reconnect over Bluetooth or Wi-Fi."
+            else "Changes sync automatically when your devices share a local network again.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(visible) {
+        while (visible) {
+            now = System.currentTimeMillis()
+            delay(dev.calendarquiet.core.MINUTE)
+        }
+    }
+    status.devices.forEach { device ->
+        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Nearby devices", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onClose) { Text("Close") }
-                }
-                if (busy || snapshot == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                snapshot?.let { status ->
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        content(status)
+                    Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(enabled = !busy, onClick = { revoke(device) },
+                        modifier = Modifier.semantics { contentDescription = "Revoke ${device.displayName}" }) {
+                        Text("Revoke", color = MaterialTheme.colorScheme.error)
                     }
                 }
+                Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
+                    MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                device.introducedBy?.let { Text("Linked through $it", style = MaterialTheme.typography.bodySmall) }
+                Text(device.lastUpdate(maxOf(now, device.lastSync)), style = MaterialTheme.typography.bodySmall)
+                if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
+}
+
+@Composable
+private fun DeviceSheet(snapshot: NearbyStatus?, busy: Boolean, onClose: () -> Unit,
+    content: @Composable ColumnScope.(NearbyStatus) -> Unit) {
+    SettingsPanel("Nearby devices", onClose, closeLabel = "Close") {
+        if (busy || snapshot == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        snapshot?.let { status ->
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) { content(status) }
+        }
+    }
+}
+
+@Composable
+private fun PairingStep(id: String, content: @Composable ColumnScope.() -> Unit) {
+    val reveal = remember { BringIntoViewRequester() }
+    // The trusted list moves below the active step. Preserve manual scrolling on status refresh.
+    LaunchedEffect(id) { reveal.bringIntoView() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(reveal),
+        verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
 
 @Composable

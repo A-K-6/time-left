@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,38 +90,41 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         ProgressMilestone("A week of focus", "Focus on 7 consecutive days", summary.bestStreak.toLong(), 7),
         ProgressMilestone("Making room", "Complete 50 focuses", summary.totalFocuses, 50),
         ProgressMilestone("One hundred moments", "Complete 100 focuses", summary.totalFocuses, 100)) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    fun LazyListScope.goal() {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = MaterialTheme.shapes.large) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Today’s goal", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Today’s goal", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = { goalDialog = true }) { Text("Edit goal") }
+            }
+        }
+        item {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${summary.todayFocuses} of ${progress.dailyGoal} focus ${if (progress.dailyGoal == 1) "session" else "sessions"}",
                         style = MaterialTheme.typography.headlineSmall)
-                    LinearProgressIndicator(progress = { (summary.todayFocuses.toFloat() / progress.dailyGoal).coerceAtMost(1f) },
-                        modifier = Modifier.fillMaxWidth(), drawStopIndicator = {},
-                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
+                    GoalTrack(summary.todayFocuses, progress.dailyGoal)
                     if (summary.todayFocuses >= progress.dailyGoal) Text("Goal reached today", style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenTimer, shape = MaterialTheme.shapes.medium) { Text("Back to timer") }
-                        TextButton(onClick = { goalDialog = true }) { Text("Edit goal") }
+                    TextButton(onClick = onOpenTimer, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text("Back to timer", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
+    }
+    fun LazyListScope.history() {
         item {
-            OutlinedCard {
+            Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Focus history", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        Text("Focus history", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                         TextButton(onClick = ::chooseDay) { Text("Choose day") }
                     }
-                    Text("Swipe to explore the past year", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FocusHeatmap(progress, today, selected, { selectedIso = it.toString() }, ::chooseDay)
                     HorizontalDivider()
                     val count = progress.days[selected] ?: 0
-                    Text(if (selected == today) "Today" else selected.format(formatter), style = MaterialTheme.typography.titleMedium)
+                    Text(if (selected == today) "Today" else selected.format(formatter),
+                        style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(if (count == 0 && selected < progress.trackedFrom) "No saved history for this day"
                         else "$count completed focus${if (count == 1) "" else "es"} · ${count * 10L} XP")
                     Text("Tracking since ${progress.trackedFrom.format(formatter)}. Earlier days may be incomplete.",
@@ -128,7 +132,15 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
                 }
             }
         }
-        item { DeviceUsage(context, selected, today, revision, ::chooseDay) { selectedIso = it.toString() } }
+    }
+    // Both layouts own the same report. Moving it to another list must not dismiss Manage.
+    val reportState = rememberUsageView()
+    fun LazyListScope.reports() {
+        item("screen-time") {
+            DeviceUsage(context, selected, today, revision, reportState, ::chooseDay) { selectedIso = it.toString() }
+        }
+    }
+    fun LazyListScope.rewards() {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Level ${summary.level}", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -155,11 +167,12 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         }
         items(milestones, key = { it.title }) { milestone ->
             val earned = milestone.count >= milestone.target
-            OutlinedCard {
+            Surface(shape = MaterialTheme.shapes.large) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Surface(shape = RoundedCornerShape(12.dp), color = if (earned) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
-                        Text(if (earned) "✓" else "○", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+                        Text(if (earned) "✓" else "○", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleLarge)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(milestone.title, style = MaterialTheme.typography.titleMedium)
@@ -171,6 +184,25 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
             }
         }
         item { TextButton(onClick = { rulesDialog = true }) { Text("How progress works") } }
+    }
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth >= 740.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val spacing = Arrangement.spacedBy(16.dp)
+        val padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+        if (wide) {
+            Row(Modifier.widthIn(max = 1180.dp).fillMaxSize()) {
+                LazyColumn(Modifier.weight(1.1f), contentPadding = padding, verticalArrangement = spacing) { goal(); history() }
+                LazyColumn(Modifier.weight(1f), contentPadding = padding, verticalArrangement = spacing) {
+                    reports()
+                    rewards()
+                }
+            }
+        } else LazyColumn(Modifier.widthIn(max = 680.dp).fillMaxSize(), contentPadding = padding, verticalArrangement = spacing) {
+            goal()
+            reports()
+            history()
+            rewards()
+        }
     }
     if (dateDialog) {
         val window = LocalWindowInfo.current.containerSize
@@ -201,7 +233,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         var goal by remember { mutableIntStateOf(progress.dailyGoal) }
         AlertDialog(onDismissRequest = { if (!saving) goalDialog = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer,
             title = { Text("Daily focus target") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("$goal completed focus${if (goal == 1) "" else "es"} per day", style = MaterialTheme.typography.titleMedium)
                 Slider(value = goal.toFloat(), onValueChange = { goal = it.toInt() }, valueRange = 1f..12f, steps = 10, enabled = !saving)
                 Text("Your target changes the heatmap shading. Earned XP and streaks stay the same.")
@@ -267,6 +299,7 @@ private fun FocusHeatmap(progress: FocusProgress, today: LocalDate, selected: Lo
     val palette = listOf(empty, primary.copy(alpha = .22f), primary.copy(alpha = .44f), primary.copy(alpha = .7f), primary)
     val paint = remember(density, muted) { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = muted.toArgb(); textSize = with(density) { 11.sp.toPx() } } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (scroll.maxValue > 0) Text("Swipe to explore the past year", style = MaterialTheme.typography.bodySmall, color = muted)
         Row {
             Column(Modifier.width(30.dp).padding(top = topDp)) {
                 repeat(7) { row -> Text(if (row in listOf(0, 2, 4)) listOf("M", "T", "W", "T", "F", "S", "S")[row] else "",

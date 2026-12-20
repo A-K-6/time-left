@@ -10,18 +10,16 @@ import javax.swing.*
 import kotlin.math.max
 import kotlin.math.min
 
-private const val GUTTER = 57
-private const val HOUR_PX = 64
 private val todayRed get() = Tone.NOW.color
 private val grid get() = Tone.GRID.color
 private val faint get() = Tone.WEEKEND.color
 
 private fun Graphics2D.clipText(value: String, x: Int, y: Int, space: Int, size: Int, strong: Boolean) {
-    if (space < 7) return
+    if (space < ui(7)) return
     font = textFace(value, size, strong)
     var end = value.length
     if (fontMetrics.stringWidth(value) > space) {
-        end = min(end, space / 3)
+        end = min(end, space / ui(3))
         while (end > 0 && fontMetrics.stringWidth(value.substring(0, end) + "…") > space) end--
     }
     drawString(if (end == value.length) value else value.take(end) + "…", x, y)
@@ -33,6 +31,10 @@ internal class Timeline(
     private val open: (Appointment?, Appointment) -> Unit,
     private val selectDay: (LocalDate) -> Unit,
 ) : JPanel() {
+    // Paint, hit testing, drag deltas, and scroll positions use the same scaled grid.
+    private val gutter = ui(57)
+    private val hourHeight = ui(64)
+    private val allDayTop = ui(46)
     private var first = LocalDate.now()
     private var count = 7
     private var colors = emptyMap<String, Color>()
@@ -66,10 +68,10 @@ internal class Timeline(
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             addMouseListener(object : MouseAdapter() {
                 override fun mouseClicked(e: MouseEvent) {
-                    if (e.x < GUTTER) return
+                    if (e.x < gutter) return
                     val day = column(e.x)
                     val entries = allDay[day]
-                    if (e.y < 48) selectDay(first.plusDays(day.toLong()))
+                    if (e.y < allDayTop) selectDay(first.plusDays(day.toLong()))
                     else if (entries.isEmpty()) {
                         val date = first.plusDays(day.toLong())
                         open(null, Appointment("", "", date.midnight(), date.plusDays(1).midnight(), allDay = true))
@@ -94,32 +96,43 @@ internal class Timeline(
             g.color = surface
             g.fillRect(0, 0, width, height)
             g.color = muted
-            g.font = face(11)
-            g.drawString(now.offset.id.replace("Z", "UTC"), 8, 29)
-            g.drawString("All day", 8, 63)
+            g.font = textFace("", 11)
+            g.drawString(now.offset.id.replace("Z", "UTC"), ui(8), ui(29))
+            g.drawString("All day", ui(8), ui(63))
+            val format = DateTimeFormatter.ofPattern(if (count == 1) "EEEE" else "EEE")
+            val labels = List(count) { first.plusDays(it.toLong()).format(format) }
+            val widest = labels.maxOf { g.getFontMetrics(textFace(it, 13, true)).stringWidth(it) }
+            val stacked = edge(1) - edge(0) < widest + ui(38)
             for (i in 0 until count) {
                 val x = edge(i)
                 val right = edge(i + 1)
                 val date = first.plusDays(i.toLong())
                 val today = date == now.toLocalDate()
                 g.color = grid
-                g.drawLine(x, 48, x, height)
-                val dow = date.format(DateTimeFormatter.ofPattern(if (count == 1) "EEEE" else "EEE"))
-                g.font = face(13, true)
+                g.drawLine(x, allDayTop, x, height)
+                val dow = labels[i]
+                g.font = textFace(dow, 13, true)
                 val num = date.dayOfMonth.toString()
-                val center = (x + right + g.fontMetrics.stringWidth(dow) + 5) / 2
+                val labelWidth = g.fontMetrics.stringWidth(dow)
+                val center = (x + right) / 2
+                val dateX = if (stacked) center else center + (labelWidth + ui(5)) / 2
+                val dateY = ui(if (stacked) 32 else 25)
                 g.color = if (today) accent else muted
-                g.drawString(dow, center - 17 - g.fontMetrics.stringWidth(dow), 29)
+                if (stacked) {
+                    val space = right - x - ui(4)
+                    g.clipText(dow, center - min(space, labelWidth) / 2, ui(14), space, 13, true)
+                } else g.drawString(dow, dateX - ui(17) - labelWidth, ui(29))
                 if (today) {
-                    g.fillRoundRect(center - 14, 11, 28, 28, 12, 12)
+                    val radius = ui(if (stacked) 12 else 14)
+                    g.fillRoundRect(dateX - radius, dateY - radius, 2 * radius, 2 * radius, ui(12), ui(12))
                     g.color = surface
                 } else g.color = ink
                 g.font = face(15, true)
-                g.drawString(num, center - g.fontMetrics.stringWidth(num) / 2, 30)
+                g.drawString(num, dateX - g.fontMetrics.stringWidth(num) / 2, dateY + ui(5))
                 val entries = allDay[i]
                 if (entries.isNotEmpty()) {
                     val text = if (entries.size == 1) entries.first().title else "${entries.size} events"
-                    chip(g, Rectangle(x + 3, 46, right - x - 6, 22), entries.first(), text)
+                    chip(g, Rectangle(x + ui(3), allDayTop, right - x - ui(6), ui(22)), entries.first(), text)
                 }
             }
             g.color = line
@@ -130,8 +143,8 @@ internal class Timeline(
 
     init {
         isFocusable = true
-        preferredSize = Dimension(0, HOUR_PX * 24)
-        header.preferredSize = Dimension(0, 74)
+        preferredSize = Dimension(0, hourHeight * 24)
+        header.preferredSize = Dimension(0, ui(74))
         cursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
         getAccessibleContext().accessibleName = "Schedule. Press N to create an event or use the day list."
         addFocusListener(object : FocusAdapter() {
@@ -152,7 +165,7 @@ internal class Timeline(
         })
         val mouse = object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
-                if (!SwingUtilities.isLeftMouseButton(e) || e.x < GUTTER || e.isPopupTrigger) return
+                if (!SwingUtilities.isLeftMouseButton(e) || e.x < gutter || e.isPopupTrigger) return
                 requestFocusInWindow()
                 val event = hit(e.point)
                 if (e.isShiftDown && event?.calendar == LOCAL && selection.all { it.calendar == LOCAL && !it.allDay }) {
@@ -177,7 +190,7 @@ internal class Timeline(
                 val current = drag ?: return
                 current.point = e.point
                 if (e.isAltDown && current.originals.isNotEmpty()) current.copying = true
-                if (current.start.distance(e.point) >= 4) current.moved = true
+                if (current.start.distance(e.point) >= ui(4)) current.moved = true
                 scrollRectToVisible(Rectangle(0, e.y.coerceIn(0, height - 1), 1, 1))
                 preview(current)
             }
@@ -186,9 +199,9 @@ internal class Timeline(
                 if (!SwingUtilities.isLeftMouseButton(e)) return
                 val current = drag ?: return
                 cancelDrag()
-                if (e.x !in GUTTER until width || !visibleRect.contains(e.point)) return
+                if (e.x !in gutter until width || !visibleRect.contains(e.point)) return
                 val original = current.originals.firstOrNull()
-                if (!current.moved && current.start.distance(e.point) < 4) {
+                if (!current.moved && current.start.distance(e.point) < ui(4)) {
                     if (original == null) create(current.start, current.start)?.let { open(null, it) }
                     else if (e.clickCount == 2) open(original, original)
                     else choose(listOf(original))
@@ -206,7 +219,7 @@ internal class Timeline(
                     EditKind.END -> Cursor.S_RESIZE_CURSOR
                     else -> when {
                         item != null -> Cursor.HAND_CURSOR
-                        e.x < GUTTER -> Cursor.DEFAULT_CURSOR
+                        e.x < gutter -> Cursor.DEFAULT_CURSOR
                         else -> Cursor.CROSSHAIR_CURSOR
                     }
                 })
@@ -233,7 +246,7 @@ internal class Timeline(
 
     private fun plan(current: Drag): CalendarChange? {
         val point = current.point
-        if (point.x !in GUTTER until width || !visibleRect.contains(point)) return null
+        if (point.x !in gutter until width || !visibleRect.contains(point)) return null
         val start = current.start
         val event = current.originals.firstOrNull()
         if (event == null) {
@@ -241,16 +254,16 @@ internal class Timeline(
             return CalendarChange(EditKind.CREATE, emptyList(), listOf(item))
         }
         val minutes = (column(point.x) - column(start.x)) * 1440L +
-            ((point.y - start.y) * 4.0 / HOUR_PX).roundToLong() * 15
+            ((point.y - start.y) * 4.0 / hourHeight).roundToLong() * 15
         val kind = if (current.copying) EditKind.COPY else current.kind
         return shiftBlocks(current.originals, kind, minutes, sources.copyTarget(event))
     }
 
-    private fun edge(i: Int) = GUTTER + i * (width - GUTTER) / count
-    private fun column(x: Int) = ((x - GUTTER + 1) * count - 1).div(max(1, width - GUTTER)).coerceIn(0, count - 1)
+    private fun edge(i: Int) = gutter + i * (width - gutter) / count
+    private fun column(x: Int) = ((x - gutter + 1) * count - 1).div(max(1, width - gutter)).coerceIn(0, count - 1)
     private fun create(start: Point, point: Point): Appointment? {
         fun slot(p: Point) = first.plusDays(column(p.x).toLong()).atStartOfDay()
-            .plusMinutes((p.y * 4L / HOUR_PX) * 15)
+            .plusMinutes((p.y * 4L / hourHeight) * 15)
         val a = slot(start)
         val b = slot(point)
         val begin = minOf(a, b).gridTime() ?: return null
@@ -290,19 +303,19 @@ internal class Timeline(
         val viewport = visibleRect.height.coerceAtLeast(1)
         val minute = now.hour * 60 + now.minute
         // Leave the first hour label clear of the fixed all-day header.
-        val inset = 12
-        val target = minute * HOUR_PX / 60 - viewport / 3
-        val firstHour = (target + inset + HOUR_PX / 2) / HOUR_PX
-        val y = (firstHour * HOUR_PX - inset).coerceIn(0, max(0, height - viewport))
+        val inset = ui(12)
+        val target = minute * hourHeight / 60 - viewport / 3
+        val firstHour = (target + inset + hourHeight / 2) / hourHeight
+        val y = (firstHour * hourHeight - inset).coerceIn(0, max(0, height - viewport))
         scrollRectToVisible(Rectangle(0, y, 1, viewport))
     }
 
     private fun bounds(day: Int, block: Block): Rectangle {
-        val space = edge(day + 1) - edge(day) - 3
-        val x = edge(day) + 2 + space * block.lane / block.lanes
-        val end = edge(day) + 2 + space * (block.lane + 1) / block.lanes
-        val y = block.from * HOUR_PX / 60
-        return Rectangle(x, y, max(2, end - x - 2), max(8, block.to * HOUR_PX / 60 - y - 2))
+        val space = edge(day + 1) - edge(day) - ui(3)
+        val x = edge(day) + ui(2) + space * block.lane / block.lanes
+        val end = edge(day) + ui(2) + space * (block.lane + 1) / block.lanes
+        val y = block.from * hourHeight / 60
+        return Rectangle(x, y, max(2, end - x - ui(2)), max(ui(8), block.to * hourHeight / 60 - y - ui(2)))
     }
 
     private fun handle(point: Point): EditKind? {
@@ -311,7 +324,7 @@ internal class Timeline(
         val day = column(point.x)
         val date = first.plusDays(day.toLong())
         val rect = bounds(day, slots[day].first { it.event == event })
-        val tolerance = min(6, rect.height / 3)
+        val tolerance = min(ui(6), rect.height / 3)
         return when {
             point.y - rect.y < tolerance && event.start >= date.midnight() -> EditKind.START
             rect.y + rect.height - point.y <= tolerance && event.end <= date.plusDays(1).midnight() -> EditKind.END
@@ -320,7 +333,7 @@ internal class Timeline(
     }
 
     private fun hit(point: Point): Appointment? {
-        if (point.x < GUTTER) return null
+        if (point.x < gutter) return null
         val day = column(point.x)
         return slots[day].lastOrNull { bounds(day, it).contains(point) }?.event
     }
@@ -332,23 +345,23 @@ internal class Timeline(
         c.color = surface
         c.fillRect(0, 0, rect.width, rect.height)
         c.color = Color(color.red, color.green, color.blue, if (item.busy) 40 else 13)
-        c.fillRoundRect(0, 0, rect.width, rect.height, 9, 9)
+        c.fillRoundRect(0, 0, rect.width, rect.height, ui(9), ui(9))
         c.color = color
-        c.fillRoundRect(0, 0, 4, rect.height, 4, 4)
+        c.fillRoundRect(0, 0, ui(4), rect.height, ui(4), ui(4))
         c.color = ink
-        c.clipText(title, 8, min(16, rect.height / 2 + 4), rect.width - 12, 12, true)
-        if (rect.height >= 37) {
-            val period = if (rect.width >= 94) time(item.start) + " – " + time(item.end) else time(item.start)
-            c.clipText(period, 8, 32, rect.width - 12, 11, false)
+        c.clipText(title, ui(8), min(ui(16), rect.height / 2 + ui(4)), rect.width - ui(12), 12, true)
+        if (rect.height >= ui(37)) {
+            val period = if (rect.width >= ui(94)) time(item.start) + " – " + time(item.end) else time(item.start)
+            c.clipText(period, ui(8), ui(32), rect.width - ui(12), 11, false)
         }
         if (item in selection) {
             c.color = color
-            c.stroke = BasicStroke(2f)
-            c.drawRoundRect(1, 1, rect.width - 3, rect.height - 3, 8, 8)
-            if (item.editable && !item.allDay && rect.height >= 20 && selection.size == 1) {
+            c.stroke = BasicStroke(ui(2).toFloat())
+            c.drawRoundRect(ui(1), ui(1), rect.width - ui(3), rect.height - ui(3), ui(8), ui(8))
+            if (item.editable && !item.allDay && rect.height >= ui(20) && selection.size == 1) {
                 val date = first.plusDays(column(rect.x).toLong())
-                if (item.start >= date.midnight()) c.fillRoundRect(rect.width / 2 - 9, 2, 18, 3, 3, 3)
-                if (item.end <= date.plusDays(1).midnight()) c.fillRoundRect(rect.width / 2 - 9, rect.height - 5, 18, 3, 3, 3)
+                if (item.start >= date.midnight()) c.fillRoundRect(rect.width / 2 - ui(9), ui(2), ui(18), ui(3), ui(3), ui(3))
+                if (item.end <= date.plusDays(1).midnight()) c.fillRoundRect(rect.width / 2 - ui(9), rect.height - ui(5), ui(18), ui(3), ui(3), ui(3))
             }
         }
         c.dispose()
@@ -370,25 +383,25 @@ internal class Timeline(
             g.drawLine(edge(i), 0, edge(i), height)
         }
         val index = (now.toLocalDate().toEpochDay() - first.toEpochDay()).toInt()
-        val nowY = (now.hour * 60 + now.minute) * HOUR_PX / 60
-        g.font = face(11)
+        val nowY = (now.hour * 60 + now.minute) * hourHeight / 60
+        g.font = textFace("", 11)
         for (i in 0 until 24) {
-            val y = i * HOUR_PX
+            val y = i * hourHeight
             g.color = grid
-            g.drawLine(GUTTER - 5, y, width, y)
-            if (index !in 0 until count || kotlin.math.abs(y - nowY) >= 18) {
+            g.drawLine(gutter - ui(5), y, width, y)
+            if (index !in 0 until count || kotlin.math.abs(y - nowY) >= ui(18)) {
                 g.color = muted
-                g.drawString("%02d:00".format(i), 11, if (i == 0) 12 else y + 4)
+                g.drawString("%02d:00".format(i), ui(11), if (i == 0) ui(12) else y + ui(4))
             }
         }
         slots.forEachIndexed { day, blocks ->
             for (block in blocks) chip(g, bounds(day, block), block.event, block.event.title)
         }
         if (index in 0 until count) {
-            g.font = face(11, true)
+            g.font = textFace("", 11, true)
             g.color = todayRed
-            g.drawString(now.format(DateTimeFormatter.ofPattern("HH:mm")), 10, (nowY + 4).coerceIn(12, 24 * HOUR_PX - 3))
-            g.fillOval(edge(index) - 4, nowY - 4, 8, 8)
+            g.drawString(now.format(DateTimeFormatter.ofPattern("HH:mm")), ui(10), (nowY + ui(4)).coerceIn(ui(12), 24 * hourHeight - ui(3)))
+            g.fillOval(edge(index) - ui(4), nowY - ui(4), ui(8), ui(8))
             g.drawLine(edge(index), nowY, edge(index + 1), nowY)
         }
         drag?.takeIf { it.moved }?.let { feedback(g, it) }
@@ -400,8 +413,8 @@ internal class Timeline(
         val event = change?.items?.first()
         val conflicts = change?.conflicts(events) ?: 0
         val color = if (change == null || conflicts > 0) warning else accent
-        var top = current.point.y - 12
-        var bottom = current.point.y + 12
+        var top = current.point.y - ui(12)
+        var bottom = current.point.y + ui(12)
         val message = if (change == null || event == null) {
             if (current.originals.firstOrNull()?.editable == false && !current.copying)
                 "Read only   ·   Hold $copyKey to copy"
@@ -415,13 +428,13 @@ internal class Timeline(
                         bottom = r.y + r.height
                     }
                     g.color = Color(surface.red, surface.green, surface.blue, 215)
-                    g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
+                    g.fillRoundRect(r.x, r.y, r.width, r.height, ui(9), ui(9))
                     g.color = Color(color.red, color.green, color.blue, 48)
-                    g.fillRoundRect(r.x, r.y, r.width, r.height, 9, 9)
+                    g.fillRoundRect(r.x, r.y, r.width, r.height, ui(9), ui(9))
                     g.color = color
-                    if (r.height >= 20) g.clipText(block.event.title, r.x + 8, r.y + 16, r.width - 14, 12, true)
-                    g.stroke = BasicStroke(2f)
-                    g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 9, 9)
+                    if (r.height >= ui(20)) g.clipText(block.event.title, r.x + ui(8), r.y + ui(16), r.width - ui(14), 12, true)
+                    g.stroke = BasicStroke(ui(2).toFloat())
+                    g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, ui(9), ui(9))
                 }
             }
             val target = sources.singleOrNull { it.id == event.calendar }?.name ?: "Choose calendar"
@@ -430,17 +443,18 @@ internal class Timeline(
             change.kind.verb + count + "   ·   " + event.period() + warning + "   ·   " + target
         }
         g.font = textFace(message, 13, true)
-        val size = min(width - 12, g.fontMetrics.stringWidth(message) + 28)
-        val x = (current.point.x - size / 2).coerceIn(6, width - size - 6)
+        val margin = min(ui(6), width / 2)
+        val size = min(width - 2 * margin, g.fontMetrics.stringWidth(message) + ui(28))
+        val x = (current.point.x - size / 2).coerceIn(margin, width - size - margin)
         val view = visibleRect
         val y = when {
-            top - 42 >= view.y -> top - 42
-            bottom + 42 <= view.y + view.height -> bottom + 8
-            else -> max(view.y + 4, current.point.y - 50)
+            top - ui(42) >= view.y -> top - ui(42)
+            bottom + ui(42) <= view.y + view.height -> bottom + ui(8)
+            else -> max(view.y + ui(4), current.point.y - ui(50))
         }
         g.color = color
-        g.fillRoundRect(x, y, size, 34, 14, 14)
+        g.fillRoundRect(x, y, size, ui(34), ui(14), ui(14))
         g.color = surface
-        g.clipText(message, x + 14, y + 22, size - 24, 13, true)
+        g.clipText(message, x + ui(14), y + ui(22), size - ui(24), 13, true)
     }
 }

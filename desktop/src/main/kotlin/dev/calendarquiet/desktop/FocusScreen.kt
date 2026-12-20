@@ -35,7 +35,7 @@ internal class FocusScreen(owner: JFrame, primary: () -> Unit, secondary: () -> 
             add(progress, "w 64%, h 5!, gapbottom 20")
             add(detail, "wmax 85%")
             add(panel("insets 0, gapx 12, hidemode 3").apply {
-                add(action, "w 210!, h 54!")
+                add(action, "w 262!, h 54!")
                 add(more, "w 112!, h 54!")
             }, "gaptop 28")
             add(messages)
@@ -53,14 +53,14 @@ internal class FocusScreen(owner: JFrame, primary: () -> Unit, secondary: () -> 
         heading.text = title
         heading.foreground = if (onBreak) Tone.BREAK.color else accent
         val size = minOf(height / 4, width * 10 / (time.length * 8)).coerceIn(48, 320)
-        if (digits.font.size != size) digits.font = face(size, true)
+        if (digits.font.size != size) digits.font = face(160, true).deriveFont(size.toFloat())
         digits.text = time
         if (detail.text != hint) {
             detail.text = hint
             detail.font = textFace(hint, 20)
         }
         progress.display(fraction, onBreak, plan)
-        action.text = primary
+        action.timerAction(primary)
         action.isEnabled = enabled
         more.text = secondary.orEmpty()
         more.isVisible = secondary != null

@@ -48,42 +48,39 @@ internal fun UsageSettings(context: Context, options: UsageOptions, busy: Boolea
     var delete by remember { mutableStateOf(false) }
     var reveal by remember { mutableStateOf(false) }
     val app = context.quietApp
-    AlertDialog(onDismissRequest = onClose, containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = { Text("Screen time on this device") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (failed) Text("Couldn’t save your change. Try again.", color = MaterialTheme.colorScheme.error)
-                Text("Keep daily totals here for 30 days. Each option works independently.",
-                    style = MaterialTheme.typography.bodyMedium)
-                Setting("Save app and screen time", options.monitoring,
-                    !busy && (options.status.allowed || options.monitoring)) { enable ->
-                    onChange {
-                        enableMonitoring(enable)
-                        if (enable) AndroidUsage.refresh(app, this) else AndroidUsage.reset(app)
-                    }
-                }
-                UsageHint("Imports today and yesterday from Android, including time while paused. Updates in the background. Turn off to pause and keep saved days.")
-                if (!options.status.allowed) UsageAccess(context, options.monitoring)
-                HorizontalDivider()
-                Setting("Save sites", options.sites, !busy) { onChange { enableSites(it) } }
-                UsageHint("Android doesn’t provide URLs. Connect the Time Left companion in a supported browser, such as Firefox for Android where available. It sends domains and active time to this device while Time Left is running.")
-                if (options.sites) {
-                    UsageHint(if (options.listening) "Listening on this device. Paste the private token into the companion."
-                        else "Not listening. Reopen Time Left or turn sites off and on to issue a new token.")
-                    TextButton(onClick = { reveal = true }, enabled = !busy) { Text("Reveal private token") }
-                }
-                HorizontalDivider()
-                Setting("Share screen time", options.sharing, !busy) { onChange { enableSharing(it) } }
-                UsageHint("Exchange 7 days of app names, IDs, site domains and time totals with every linked device that also opts in. This includes automatically linked devices. Turning off clears received summaries here.")
-                if (!options.sync) UsageHint("Device sync is off. Connect devices separately to exchange summaries.")
-                HorizontalDivider()
-                TextButton(onClick = { delete = true }, enabled = !busy) {
-                    Text("Delete screen time data", color = MaterialTheme.colorScheme.error)
+    SettingsPanel("Screen time on this device", onClose) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (failed) Text("Couldn’t save your change. Try again.", color = MaterialTheme.colorScheme.error)
+            Text("Keep daily totals here for 30 days. Each option works independently.",
+                style = MaterialTheme.typography.bodyMedium)
+            Setting("Save app and screen time", options.monitoring,
+                !busy && (options.status.allowed || options.monitoring)) { enable ->
+                onChange {
+                    enableMonitoring(enable)
+                    if (enable) AndroidUsage.refresh(app, this) else AndroidUsage.reset(app)
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Done") } })
+            UsageHint("Imports today and yesterday from Android, including time while paused. Updates in the background. Turn off to pause and keep saved days.")
+            if (!options.status.allowed) UsageAccess(context, options.monitoring)
+            HorizontalDivider()
+            Setting("Save sites", options.sites, !busy) { onChange { enableSites(it) } }
+            UsageHint("Android doesn’t provide URLs. Connect the Time Left companion in a supported browser, such as Firefox for Android where available. It sends domains and active time to this device while Time Left is running.")
+            if (options.sites) {
+                UsageHint(if (options.listening) "Listening on this device. Paste the private token into the companion."
+                    else "Not listening. Reopen Time Left or turn sites off and on to issue a new token.")
+                TextButton(onClick = { reveal = true }, enabled = !busy) { Text("Reveal private token") }
+            }
+            HorizontalDivider()
+            Setting("Share screen time", options.sharing, !busy) { onChange { enableSharing(it) } }
+            UsageHint("Exchange 7 days of app names, IDs, site domains and time totals with every linked device that also opts in. This includes automatically linked devices. Turning off clears received summaries here.")
+            if (!options.sync) UsageHint("Device sync is off. Connect devices separately to exchange summaries.")
+            HorizontalDivider()
+            TextButton(onClick = { delete = true }, enabled = !busy) {
+                Text("Delete screen time data", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete screen time data?") },
         text = { Text("Stops collection and sharing. Removes saved days, received reports and distracting marks here. Android history and copies on other devices remain.",
             Modifier.verticalScroll(rememberScrollState())) },

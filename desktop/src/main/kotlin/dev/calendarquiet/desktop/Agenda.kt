@@ -30,29 +30,21 @@ internal class Agenda(
     private val shortFocus: (Int) -> Unit,
     newEvent: (() -> Unit)? = null,
 ) {
-    private val list = panel("insets 0, wrap 1, gapy 6, fillx, hidemode 3", "[grow,fill]")
-    private val later = panel("insets 10 0 0 0, wrap 2, gap 12 7, fillx", "[][grow,fill]")
-    private val scroll = JScrollPane(list).apply {
-        border = BorderFactory.createEmptyBorder()
-        viewport.background = surface
-        viewport.addComponentListener(object : java.awt.event.ComponentAdapter() {
-            override fun componentResized(e: java.awt.event.ComponentEvent) {
-                later.isVisible = viewport.height >= 240
-            }
-        })
-        verticalScrollBar.unitIncrement = 18
-        horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
-    }
+    private val list = column("insets 2, wrap 1, gapy 6, fillx, hidemode 3", "[grow,fill]")
+    private val later = panel("insets 8 0 0 0, wrap 2, gap 12 9, fillx", "[][grow,fill]")
+    private val scroll = verticalScroll(list)
     private val create = newEvent?.let { open ->
-        button("+ Event") { open() }.quiet().apply { toolTipText = "Add an event today" }
+        button("+ Event") { open() }.quiet(4).apply { toolTipText = "Add an event today" }
     }
-    val view = panel("insets 0, fill, wrap 1, gapy 8", "[grow,fill]", "[][grow,fill]").apply {
-        add(label("Agenda", 17, strong = true), if (create == null) "split 2, growx" else "split 3, growx")
-        create?.let { add(it) }
-        add(button("Open calendar") { showCalendar() }.quiet().apply {
-            toolTipText = if (mac) "Open calendar (⌘2)" else "Open calendar (Ctrl+2)"
-        })
-        add(scroll, "wmin 0")
+    val view = panel("insets 0, fill, wrap 1, gapy 10", "[grow,fill]", "[][grow,fill]").apply {
+        add(ActionRow("insets 0, gapx 4, fillx").apply {
+            add(label("Agenda", 16, ink, true), "growx, wmin 0")
+            create?.let { add(it) }
+            add(button("Open calendar") { showCalendar() }.quiet(4).withSymbol(Symbol.CALENDAR).apply {
+                toolTipText = if (mac) "Open calendar (⌘2)" else "Open calendar (Ctrl+2)"
+            })
+        }, "wmin 0")
+        add(scroll, "wmin 0, hmin 0")
     }
 
     private var rendered: TimerSuggestions? = null
@@ -99,11 +91,16 @@ internal class Agenda(
             val title = event.title.ifBlank { "Busy" }
             val item = model.appointmentFor(event)
             val source = model.sources.singleOrNull { it.id == item?.calendar }
-            val titleLabel = label(title, 17, strong = true).apply { toolTipText = title }
+            val group = panel("insets 6 12 10 8, wrap, gapy 2, fillx", "[grow,fill]").apply {
+                background = paper
+                isOpaque = true
+                border = BorderFactory.createMatteBorder(0, ui(4), 0, 0, source?.let { sourceColor(it.color) } ?: accent)
+            }
+            val titleLabel = label(title, 16, strong = true).apply { toolTipText = title }
             if (ready && item != null) {
-                list.add(titleLabel, "split 2, growx, wmin 0")
+                group.add(titleLabel, "split 2, growx, wmin 0")
                 val action = if (item.editable) "Edit" else "Details"
-                list.add(button(action) {
+                group.add(button(action) {
                     if (ready && model.appointmentFor(event) === item) {
                         EventEditor(view, model, item, item, state().timers.active == null, { selected ->
                             until(TimerKind.EVENT, selected.title, selected.end)
@@ -113,17 +110,20 @@ internal class Agenda(
                         update(System.currentTimeMillis(), suggestFocus)
                     }
                 }.quiet().apply {
+                    background = paper
                     toolTipText = "$action · $title"
                     accessibleContext.accessibleName = toolTipText
-                }, "h 28!")
-            } else list.add(titleLabel, "wmin 0")
+                }, "h 32!, w pref!")
+            } else group.add(titleLabel, "wmin 0")
             val whenText = endLabel(event.start, now) + " – " + endLabel(event.end, now)
-            note(if (source == null) whenText else whenText + "  ·  " + source.name)
+            val context = if (source == null) whenText else whenText + "  ·  " + source.name
+            group.add(label(context, 13, muted).apply { toolTipText = context }, "wmin 0")
+            list.add(group, "wmin 0, gapbottom 4")
         }
         when {
             model.signingIn -> note("Finish Google sign-in in your browser.")
             model.issue != null -> {
-                note("Calendar needs attention")
+                note("Calendar needs attention", warning)
                 connect("Review calendar setup")
             }
             model.working -> note("Saving calendar changes…")
@@ -133,8 +133,8 @@ internal class Agenda(
                 list.add(button("Choose calendars") { showCalendar() })
             }
             empty && !model.hasExternalCalendar -> {
-                list.add(label("Plan around your meetings", 16, ink, true), "wmin 0")
-                note("See your next gap or add an event locally.")
+                list.add(label("No upcoming meetings", 17, ink, true), "wmin 0, gaptop 24")
+                note("Add an event here or link a calendar.")
             }
             empty -> {
                 note(if (model.usingDevice && model.deviceSources.isEmpty()) "No device calendars found."
@@ -176,13 +176,13 @@ internal class Agenda(
                         val fresh = suggestions(at)
                         if (ready && fresh.next == next && fresh.focusFit(at) == fit) shortFocus(fit)
                         else { invalidate(); update(at, suggestFocus) }
-                    }.quiet().apply {
+                    }.quiet(4).apply {
                         background = tint
                         toolTipText = "This session only. Leaves at least five minutes to prepare."
                     }
                     val sameDay = local(next.start).toLocalDate() == local(now).toLocalDate()
-                    list.add(focus, (if (sameDay) "split 2, growx, sgx time, " else "") + "gaptop 4, h 38!, wmin 0")
-                    list.add(free.quiet(), if (sameDay) "growx, sgx time, gaptop 4, h 38!, wmin 0" else "wmin 0")
+                    list.add(focus, (if (sameDay) "split 2, growx, " else "") + "gaptop 4, h 38!, wmin 0")
+                    list.add(free.quiet(4), if (sameDay) "growx, gaptop 4, h 38!, wmin 0" else "wmin 0")
                 }
             }
             if (ready && suggestions.current.isEmpty()) {
@@ -191,12 +191,11 @@ internal class Agenda(
                 if (events.isNotEmpty()) {
                     later.removeAll()
                     later.add(label("Later today", 13, muted, true), "span 2")
-                    for (event in events.take(2)) {
+                    for (event in events.take(3)) {
                         later.add(label(time(event.start), 13, muted))
                         val title = event.title.ifBlank { "Busy" }
                         later.add(label(title).apply { toolTipText = title }, "wmin 0")
                     }
-                    later.isVisible = scroll.viewport.height >= 240
                     list.add(later, "wmin 0")
                 }
             }

@@ -45,11 +45,14 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
             fileSettings()
         }
         val done = button("Done") { window.dispose() }
-        val body = panel("insets 24, fillx, wrap 1, gapy 8, hidemode 3", "[460!,fill]").apply {
+        val body = column("insets 24, fillx, wrap 1, gapy 10, hidemode 3", "[grow,fill]").apply {
             background = surface
             isOpaque = true
-            add(label("Google Calendar", 24, ink, true))
-            add(label(if (apple) "Connect through your Mac" else "Connect through GNOME", 15, accent, true))
+            add(label("Calendar setup", 22, ink, true).apply {
+                icon = Symbol.CALENDAR
+                iconTextGap = 10
+            })
+            add(label(if (apple) "Google Calendar through your Mac" else "Google Calendar through GNOME", 16, accent, true))
             add(label(if (apple) "1    In Apple Calendar, choose Calendar → Add Account → Google."
                       else "1    In Online Accounts, add Google and enable Calendars.", 13), "gaptop 10")
             add(label(if (apple) "2    Sign in and check that your events appear in Apple Calendar."
@@ -96,14 +99,15 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
                 apple -> "${sources.size} found · $writable writable. Choose which to show in the calendar sidebar."
                 else -> "${sources.size} calendars found. Choose which ones to show in the calendar sidebar."
             }
-            window.pack()
+            body.revalidate()
         }
-        window.contentPane = body
+        window.contentPane = verticalScroll(body)
         window.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
         window.rootPane.registerKeyboardAction({ window.dispose() }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
         update()
-        window.isResizable = false
+        window.pack()
+        window.fit(560, 480, 530, 350)
         window.setLocationRelativeTo(parent)
         try { window.isVisible = true } finally {
             refreshView = null

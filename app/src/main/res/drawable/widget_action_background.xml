@@ -1,4 +1,8 @@
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/timer_widget_button" />
-    <corners android:radius="12dp" />
-</shape>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#32000000">
+    <item>
+        <shape>
+            <solid android:color="@color/timer_widget_button" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+</ripple>

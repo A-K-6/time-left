@@ -13,44 +13,53 @@
 <body>
   <header>
     <a class="brand" href="./"><img src="icon.svg" width="38" height="38" alt="">Time Left</a>
-    <nav aria-label="Main"><a href="#download">Download</a><a href="#questions">FAQ</a><a href="https://github.com/A-K-6/time-left">GitHub ↗</a></nav>
+    <nav aria-label="Main"><a href="#preview">Tour</a><a href="#download">Download</a><a href="#questions">FAQ</a><a href="https://github.com/A-K-6/time-left">GitHub ↗</a></nav>
   </header>
   <main>
     <section class="hero" aria-labelledby="headline">
       <div>
         <h1 id="headline">Find time<br>for <em>focus.</em></h1>
-        <p>Have 45 minutes before a meeting? Focus for 25, rest for 15 and keep five minutes free. Or use all 45 for focus.</p>
+        <p>Have 45 minutes before a meeting? Focus for 25, rest for 15 and keep five to spare. Or use the whole gap.</p>
         <a class="cta" href="#download">Get Time Left <span aria-hidden="true">↓</span></a>
-        <small>Free and open source · No account required</small>
+        <small>Android, macOS and Linux · Free and open source</small>
       </div>
       <div class="demo" hidden>
         <div class="face">
-          <span class="mode" aria-live="polite">Focus</span>
-          <span role="timer" id="time">25:00</span>
+          <div class="dial">
+            <svg viewBox="0 0 240 240" fill="none" aria-hidden="true">
+              <circle cx="120" cy="120" r="116" stroke="var(--line)" stroke-width="5"/>
+              <circle id="progress" cx="120" cy="120" r="116" pathLength="100" stroke="currentColor"
+                stroke-width="5" stroke-dasharray="100" stroke-linecap="round" transform="rotate(-90 120 120)"/>
+              <circle cx="120" cy="120" r="107" pathLength="60" stroke="var(--spare)" stroke-width="4" stroke-dasharray=".1 .9"/>
+              <circle cx="120" cy="120" r="106" pathLength="12" stroke="var(--muted)" stroke-width="6" stroke-dasharray=".02 .98"/>
+            </svg>
+            <span class="mode" aria-live="polite">Focus</span>
+            <span role="timer" id="time">25:00</span>
+          </div>
           <div class="timeline" aria-hidden="true">
             <span class="focus-segment"></span><span class="rest-segment"></span><span class="spare-segment"></span>
           </div>
           <span id="summary">25 min focus · 15 min rest · 5 min spare</span>
-          <div class="presets" role="group" aria-label="Try a timer in this tab">
-            <button data-minutes="25" data-rest="15" aria-pressed="true" aria-label="25 minutes of focus and 15 minutes of rest">25 + 15</button>
-            <button data-minutes="45" aria-pressed="false">45 min</button>
-            <button data-minutes="5" data-break aria-pressed="false">5 min break</button>
-          </div>
           <div class="actions">
             <button id="toggle">Start focus</button>
             <button id="reset" aria-label="Reset timer" title="Reset timer">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
             </button>
           </div>
+          <div class="presets" role="group" aria-label="Try a timer in this tab">
+            <button data-minutes="25" data-rest="15" aria-pressed="true" aria-label="25 minutes of focus and 15 minutes of rest">25 + 15</button>
+            <button data-minutes="45" aria-pressed="false">45 min</button>
+            <button data-minutes="5" data-break aria-pressed="false">5 min break</button>
+          </div>
         </div>
-        <small>Try the timer here. It runs in this tab.</small>
+        <small>Try it here. This timer stays in your tab.</small>
       </div>
-      <noscript><img src="icon.svg" width="180" height="180" alt=""></noscript>
+      <noscript><a href="#preview"><img src="screenshots/0.9.5/today.png" alt="See the timer and agenda"></a></noscript>
     </section>
     <section id="download" class="block">
       <div><h2>Get Time Left</h2>
-        <p>Stable release · 0.9.4</p>
-        <p><a href="#preview">See how it works ↓</a></p>
+        <p>Stable release · 0.9.5</p>
+        <p><a href="#preview">Explore the app ↓</a></p>
       </div>
       <div>
         <article>
@@ -59,16 +68,16 @@
               <h3>Android <small>13 or later</small></h3>
               <p>One signed APK for phones and tablets. Open it to install or update.</p>
             </div>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4.apk">Universal APK ↓ <small>3.4 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5.apk">Universal APK ↓</a>
           </div>
           <details class="abis">
             <summary>Android APKs by processor</summary>
             <p>If you’re unsure which one fits, choose Universal.</p>
             <div class="abi-list">
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-arm64-v8a.apk">arm64-v8a ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-armeabi-v7a.apk">armeabi-v7a ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86_64.apk">x86_64 ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-0.9.4-x86.apk">x86 ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-arm64-v8a.apk">arm64-v8a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-armeabi-v7a.apk">armeabi-v7a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86_64.apk">x86_64 ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86.apk">x86 ↓</a>
             </div>
           </details>
         </article>
@@ -76,9 +85,9 @@
           <h3>macOS <small>12 or later</small></h3>
           <p>Check <strong>About This Mac</strong> for your chip or choose Universal. All three installers are unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p>
           <div class="mac-builds">
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-arm64.pkg">Apple silicon ↓ <small>51.8 MB</small></a>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-x86_64.pkg">Intel ↓ <small>46.6 MB</small></a>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos.pkg">Universal ↓ <small>89.7 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-arm64.pkg">Apple silicon ↓</a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-x86_64.pkg">Intel ↓</a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos.pkg">Universal ↓</a>
           </div>
         </article>
         <article>
@@ -86,65 +95,75 @@
           <p>Choose the DEB for Debian or Ubuntu, or use the portable archive. Run <code>uname -m</code> to check your processor.</p>
           <div class="linux-builds">
             <span>Intel / AMD <small>x86_64</small></span>
-            <a aria-label="DEB for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_amd64.deb">DEB ↓</a>
-            <a aria-label="Portable archive for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-x86_64.tar.gz">Portable ↓</a>
+            <a aria-label="DEB for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_amd64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-x86_64.tar.gz">Portable ↓</a>
             <span>ARM64 <small>aarch64</small></span>
-            <a aria-label="DEB for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_arm64.deb">DEB ↓</a>
-            <a aria-label="Portable archive for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-aarch64.tar.gz">Portable ↓</a>
+            <a aria-label="DEB for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_arm64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-aarch64.tar.gz">Portable ↓</a>
           </div>
         </article>
-        <article>
-          <h3>Optional tools</h3>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-browser-0.9.4.zip">Chromium extension ZIP ↓</a> for site time. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/browser-extension/README.md">Installation guide</a></p>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-browser-firefox-android-0.9.4.zip">Firefox Android ZIP ↓</a> for experimental development installs.</p>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-gnome-0.9.4.zip">GNOME extension ZIP ↓</a> for app time on Wayland. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/desktop/gnome/README.md">Setup and permissions</a></p>
-        </article>
-        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/tag/v0.9.4">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.4/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
+        <details class="companions">
+          <summary>Optional tools for screen time</summary>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-browser-0.9.5.zip">Chromium extension ZIP ↓</a> for site time. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/browser-extension/README.md">Installation guide</a></p>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-browser-firefox-android-0.9.5.zip">Firefox Android ZIP ↓</a> for experimental development installs.</p>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-gnome-0.9.5.zip">GNOME extension ZIP ↓</a> for app time on Wayland. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/desktop/gnome/README.md">Setup and permissions</a></p>
+        </details>
+        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/tag/v0.9.5">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.5/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
       </div>
     </section>
     <section id="preview" class="block" aria-labelledby="preview-title">
       <div class="tour">
         <div>
           <small>Explore Time Left</small>
-          <h2 id="preview-title">Plan your next hour.</h2>
-          <p>See how a break fits before your next event. If you pause or add a minute, the timeline shows how much room is left.</p>
+          <h2 id="preview-title">See what fits.</h2>
+          <p>Pick a focus length and a break. The timeline shows how much room you’ll have before your next event, even if you pause or add a minute.</p>
         </div>
         <div id="views" role="group" aria-label="Choose a screenshot" hidden></div>
-        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.4">What’s new in 0.9.4 ↗</a>
+        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.5">What’s new in 0.9.5 ↗</a>
       </div>
       <div id="screens" aria-live="polite">
         <figure data-view="Today">
-          <a href="screenshots/0.9.1/today.png"><img src="screenshots/0.9.1/today.png" width="964" height="716" loading="lazy"
+          <a href="screenshots/0.9.5/today.png"><img src="screenshots/0.9.5/today.png" width="1024" height="740" loading="lazy"
             alt="Today on Linux with 25 minutes for focus, 15 for rest and five minutes spare before Design review"></a>
-          <figcaption>Today brings your next event, focus goal and timer together.</figcaption>
+          <figcaption>Keep your next event beside the timer, or scroll down to Today in a narrow window.</figcaption>
         </figure>
         <figure data-view="Day review">
-          <a href="screenshots/0.9.2/review.png"><img src="screenshots/0.9.2/review.png" width="670" height="720" loading="lazy"
+          <a href="screenshots/0.9.5/review.png"><img src="screenshots/0.9.5/review.png" width="720" height="720" loading="lazy"
             alt="Example day review showing app durations and separate distraction totals for apps and sites"></a>
           <figcaption>Choose a day and device. Mark the apps and sites you find distracting. Shown with example data.</figcaption>
         </figure>
         <figure data-view="Week">
-          <a href="screenshots/0.9.1/week.png"><img src="screenshots/0.9.1/week.png" width="1180" height="780" loading="lazy"
-            alt="A desktop week with overlapping appointments, a month picker and calendar visibility controls"></a>
+          <a href="screenshots/0.9.5/week.png"><img src="screenshots/0.9.5/week.png" width="1180" height="780" loading="lazy"
+            alt="A desktop week with appointments, a month picker and calendar visibility controls"></a>
           <figcaption>Drag to schedule, move or copy events. Review changes before saving to an external calendar.</figcaption>
         </figure>
         <figure data-view="Tablet">
-          <a href="screenshots/0.9.1/tablet.png"><img src="screenshots/0.9.1/tablet.png" width="1280" height="800" loading="lazy"
+          <a href="screenshots/0.9.5/tablet.png"><img src="screenshots/0.9.5/tablet.png" width="1120" height="800" loading="lazy"
             alt="An Android tablet showing the focus timeline beside today’s appointments"></a>
           <figcaption>Keep the timer and the rest of the day side by side on a tablet.</figcaption>
         </figure>
         <figure data-view="Phone">
-          <a href="screenshots/0.9.1/phone.png"><img src="screenshots/0.9.1/phone.png" width="640" height="1280" loading="lazy"
+          <a href="screenshots/0.9.5/phone-timer.png"><img src="screenshots/0.9.5/phone-timer.png" width="784" height="1664" loading="lazy"
+            alt="Android focus timer with 45 minutes until the next event and three of four focus sessions completed"></a>
+          <figcaption>Start a focus, give it a name or choose a session that fits before your next event.</figcaption>
+        </figure>
+        <figure data-view="Day view">
+          <a href="screenshots/0.9.5/tablet-calendar.png"><img src="screenshots/0.9.5/tablet-calendar.png" width="1120" height="800" loading="lazy"
+            alt="An Android tablet showing the month, agenda and day timeline with two overlapping events"></a>
+          <figcaption>Pick a date or an appointment while keeping the day’s timeline in view.</figcaption>
+        </figure>
+        <figure data-view="Large text">
+          <a href="screenshots/0.9.5/phone.png"><img src="screenshots/0.9.5/phone.png" width="640" height="1280" loading="lazy"
             alt="Time Left on a narrow Android screen in dark mode with enlarged text"></a>
           <figcaption>Start a focus on a small screen, even with larger text turned on.</figcaption>
         </figure>
-        <figure data-view="Panel">
-          <a href="screenshots/0.9.1/panel.png"><img src="screenshots/0.9.1/panel.png" width="312" height="440" loading="lazy"
-            alt="Ubuntu panel showing 24:59 left and controls to pause, add a minute or open the mini timer"></a>
-          <figcaption>Pause, extend or end a timer from a supported Ubuntu panel. Mac users have a menu bar timer.</figcaption>
+        <figure data-view="Mini timer">
+          <a href="screenshots/0.9.5/mini.png"><img src="screenshots/0.9.5/mini.png" width="460" height="116" loading="lazy"
+            alt="A compact desktop timer with Pause, an extra minute and Expand"></a>
+          <figcaption>Keep just the clock and its controls in view. You can also use the Mac menu bar or a supported Linux panel.</figcaption>
         </figure>
         <figure data-view="Focus">
-          <a href="screenshots/0.9.1/focus.png"><img src="screenshots/0.9.1/focus.png" width="1600" height="1000" loading="lazy"
+          <a href="screenshots/0.9.5/focus.png"><img src="screenshots/0.9.5/focus.png" width="1600" height="1000" loading="lazy"
             alt="A full-screen desktop countdown with pause and one-minute extension controls"></a>
           <figcaption>Press F11 to go full screen. Escape returns to Today without stopping the timer.</figcaption>
         </figure>
@@ -160,21 +179,21 @@
         <details><summary>How can I see the timer while I work?</summary>
           <p>On Android, choose Widgets and notifications. Resize the Timer controls widget for more actions. On Mac and Linux, use the mini timer or turn on the menu bar or panel timer in Settings. Choose During sessions, Always or Off. Some Linux panels show only the icon.</p></details>
         <details><summary>Can I use one timer across devices?</summary>
-          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
+          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
         <details><summary>Do I need to scan a code for every pair?</summary>
           <p>If your Mac and tablet are each paired directly with your phone, turn on <strong>Automatic links</strong> in Devices on all three. Your phone can introduce them without another scan. Only devices that opt in participate.</p>
           <p>Once linked, the Mac and tablet can sync directly over a shared network or Bluetooth, even if your phone is away.</p></details>
         <details><summary>Can nearby devices sync on different networks?</summary>
-          <p>Yes. Pair them on a private network once, then turn on <strong>Devices → Bluetooth sync</strong> on both. Allow Bluetooth access and keep Time Left running. Your phone can use mobile data while your Mac uses Wi-Fi. Look for <strong>Bluetooth · Up to date</strong> on both. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/docs/nearby-devices.md#catch-up-over-bluetooth">Bluetooth setup</a></p></details>
+          <p>Yes. Pair them on a private network once, then turn on <strong>Devices → Bluetooth sync</strong> on both. Allow Bluetooth access and keep Time Left running. Your phone can use mobile data while your Mac uses Wi-Fi. Look for <strong>Bluetooth · Up to date</strong> on both. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/docs/nearby-devices.md#catch-up-over-bluetooth">Bluetooth setup</a></p></details>
         <details><summary>What happens when I switch Wi-Fi networks?</summary>
           <p>Time Left saves changes on each device and catches up over a shared network or Bluetooth. Your phone can carry timer changes between home and work. Screen time reports travel only between the two devices that agreed to share them.</p>
           <p>Device sync uses no server or account. When devices are far apart on different networks, changes wait until they reconnect.</p></details>
         <details><summary>Where can I see my screen time?</summary>
           <p>Open <strong>Progress → Screen time → Review</strong> on an Android phone or tablet, or <strong>History → Recording &amp; privacy</strong> on Mac or Linux. Mark distracting apps and sites separately. Their totals stay separate so browser time doesn’t count twice.</p>
           <p>App monitoring starts off. Android reads existing system records with Usage Access. On desktop, Time Left tracks the foreground app only while running. Linux tracking needs X11 or the optional GNOME extension.</p>
-          <p>Enable the desktop browser extension to record active domains locally. It skips private windows. Android Usage Access doesn’t provide browsing URLs. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/docs/screen-time.md">Screen time guide</a></p></details>
+          <p>Enable the desktop browser extension to record active domains locally. It skips private windows. Android Usage Access doesn’t provide browsing URLs. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/docs/screen-time.md">Screen time guide</a></p></details>
         <details><summary>How do I connect a Google calendar?</summary>
-          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.4/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
+          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.5/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
         <details><summary>What stays on my device?</summary>
           <p>Time Left has no accounts or hosted sync. Local sync starts off. Paired devices can share the timer, presets, daily goal and recent completions. Personal labels and calendar details stay out of sync. Calendar providers handle their own sync.</p>
           <p>Time Left keeps 30 days of screen time locally. Sharing requires a separate opt-in on both paired devices. They then exchange seven days of per-device summaries, including app names and website hostnames.</p></details>

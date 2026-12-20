@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import dev.calendarquiet.R
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -53,20 +55,30 @@ private fun loadReview(context: Context, date: LocalDate, preview: Boolean): Rev
     return Review(reports, marks(false), marks(true), options, once)
 }
 
+internal class UsageView(
+    val expanded: MutableState<Boolean>, val settings: MutableState<Boolean>,
+    val device: MutableState<String?>, val sites: MutableState<Boolean>
+)
+
 @Composable
-internal fun DeviceUsage(context: Context, date: LocalDate, today: LocalDate, revision: Int,
+internal fun rememberUsageView() = UsageView(
+    rememberSaveable { mutableStateOf(false) }, rememberSaveable { mutableStateOf(false) },
+    rememberSaveable { mutableStateOf(null) }, rememberSaveable { mutableStateOf(false) }
+)
+
+@Composable
+internal fun DeviceUsage(context: Context, date: LocalDate, today: LocalDate, revision: Int, view: UsageView,
                         chooseDay: () -> Unit, select: (LocalDate) -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var settings by rememberSaveable { mutableStateOf(false) }
+    var expanded by view.expanded
     val visible = rememberUiStarted(context)
-    OutlinedCard {
+    Surface(shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Screen time", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    Text("Screen time", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     if (!expanded) UsageHint("Apps and sites by day and device")
                 }
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide" else "Review") }
+                FilledTonalButton(onClick = { expanded = !expanded }, shape = MaterialTheme.shapes.medium) { Text(if (expanded) "Hide" else "Review") }
             }
             if (!expanded || !visible) return@Column
             val formatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
@@ -74,25 +86,25 @@ internal fun DeviceUsage(context: Context, date: LocalDate, today: LocalDate, re
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { select(date.minusDays(1)) }, enabled = date > today.minusDays(364),
                     modifier = Modifier.width(48.dp).semantics { contentDescription = "Previous day" },
-                    contentPadding = PaddingValues(0.dp)) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+                    contentPadding = PaddingValues(0.dp)) { Icon(painterResource(R.drawable.ic_earlier_outline), null) }
                 TextButton(onClick = chooseDay, modifier = Modifier.weight(1f)) {
                     Text(if (date == today) "Today · ${date.format(formatter)}" else date.format(formatter))
                 }
                 TextButton(onClick = { select(date.plusDays(1)) }, enabled = date < today,
                     modifier = Modifier.width(48.dp).semantics { contentDescription = "Next day" },
-                    contentPadding = PaddingValues(0.dp)) { Text("›", style = MaterialTheme.typography.headlineSmall) }
+                    contentPadding = PaddingValues(0.dp)) { Icon(painterResource(R.drawable.ic_later_outline), null) }
             }
-            UsageReview(context, date, revision, settings) { settings = it }
+            UsageReview(context, date, today, revision, view)
         }
     }
 }
 
 @Composable
-private fun UsageReview(context: Context, date: LocalDate, revision: Int, settings: Boolean,
-                        showSettings: (Boolean) -> Unit) {
+private fun UsageReview(context: Context, date: LocalDate, today: LocalDate, revision: Int, view: UsageView) {
     val app = context.quietApp
     val log = app.timers.nearby.screenTime
-    var device by rememberSaveable { mutableStateOf<String?>(null) }
+    var device by view.device
+    var settings by view.settings
     var preview by remember(date, revision) { mutableStateOf(false) }
     var review by remember(date, revision) { mutableStateOf<Result<Review>?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -158,7 +170,7 @@ private fun UsageReview(context: Context, date: LocalDate, revision: Int, settin
                 else -> "App monitoring on"
             })
         }
-        OutlinedButton(onClick = { showSettings(true) }) { Text("Manage") }
+        OutlinedButton(onClick = { settings = true }) { Text("Manage") }
     }
     if (failed) Text("Couldn’t save your change. Try again.", color = MaterialTheme.colorScheme.error)
     if (day.local) {
@@ -167,21 +179,22 @@ private fun UsageReview(context: Context, date: LocalDate, revision: Int, settin
             !options.monitoring -> TextButton(onClick = { preview = !preview }) {
                 Text(if (localPreview) "Close preview" else "Preview Android usage without saving")
             }
-            !options.status.imported -> UsageHint("Couldn’t update today’s Android usage. Saved totals may be incomplete.")
+            date == today && !options.status.imported -> UsageHint("Couldn’t update today’s Android usage. Saved totals may be incomplete.")
         }
-        if (options.monitoring && options.status.allowed && !options.status.scheduled)
+        if (date == today && options.monitoring && options.status.allowed && !options.status.scheduled)
             UsageHint("Background updates unavailable. Open Time Left to refresh.")
         if (options.sharing && data.reports.size == 1) UsageHint("No shared reports for this day.")
-        if (!localPreview && date < LocalDate.now().minusDays(29)) UsageHint("Saved screen time covers the last 30 days.")
+        if (!localPreview && date < today.minusDays(29)) UsageHint("Saved screen time covers the last 30 days.")
     }
     if (!localPreview && day.updatedAt > 0) {
         val updated = Instant.ofEpochMilli(day.updatedAt).atZone(ZoneId.systemDefault())
-        UsageHint("Updated ${updated.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))}")
+        val label = if (day.local) "Last saved" else "Updated"
+        UsageHint("$label ${updated.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))}")
     }
-    ReportDetails(day, data, busy, onSites = { showSettings(true) }) { id, site, value ->
+    ReportDetails(day, data, busy, view, onSites = { settings = true }) { id, site, value ->
         change { mark(id, site, value) }
     }
-    if (settings) UsageSettings(context, options, busy, failed, onClose = { showSettings(false) },
+    if (settings) UsageSettings(context, options, busy, failed, onClose = { settings = false },
         onChange = { action -> preview = false; change(action) },
         onDelete = {
             preview = false
@@ -204,15 +217,16 @@ private fun duration(ms: Long): String {
 }
 
 @Composable
-private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, onSites: () -> Unit,
+private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, view: UsageView, onSites: () -> Unit,
                           onMark: (String, Boolean, Boolean) -> Unit) {
-    var sites by rememberSaveable { mutableStateOf(false) }
+    var sites by view.sites
     var all by remember(day.deviceId, day.date, sites) { mutableStateOf(false) }
     val options = data.options
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (day.local) "Screen on" else "Screen time", style = MaterialTheme.typography.labelLarge)
-            Text(day.screenMs?.let(::duration) ?: "Unavailable", style = MaterialTheme.typography.headlineSmall)
+            Text(day.screenMs?.let(::duration) ?: "Unavailable", style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary)
             HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .2f))
             Text("Distracting apps · " + if (day.apps.isEmpty()) "—" else duration(day.distractingMs),
                 style = MaterialTheme.typography.bodyMedium)
@@ -220,13 +234,8 @@ private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, onSites: 
                 style = MaterialTheme.typography.bodyMedium)
         }
     }
-    UsageHint("Times may be partial. Apps can overlap in split screen, and site time overlaps browser time.")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf("Apps", "Sites").forEachIndexed { index, label ->
-            SegmentedButton(selected = sites == (index == 1), onClick = { sites = index == 1 },
-                shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(label) }
-        }
-    }
+    UsageHint("Totals may be partial. Split-screen apps can overlap. Site time also counts as browser time.")
+    Segments(listOf("Apps", "Sites"), if (sites) 1 else 0, Modifier.fillMaxWidth()) { sites = it == 1 }
     val items = remember(day, sites) { (if (sites) day.sites else day.apps).sortedByDescending { it.ms } }
     val marked = if (sites) data.markedSites else data.markedApps
     if (sites && day.local) {
@@ -248,13 +257,13 @@ private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, onSites: 
             onMark(item.id, sites, it)
         }
     }
-    UsageHint("Check a row to mark it as distracting. Bars compare time with the top entry.")
+    UsageHint("Mark distracting $label. Bars compare time with the top entry.")
     items.take(5).forEach { row(it) }
     if (items.size > 5) TextButton(onClick = { all = true }) { Text("Show all ${items.size} $label") }
     if (all) AlertDialog(onDismissRequest = { all = false }, title = { Text("All $label") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { UsageHint("Check a row to mark it as distracting.") }
+                item { UsageHint("Mark distracting $label.") }
                 items(items, key = { it.id }) { row(it) }
             }
         }, confirmButton = { TextButton(onClick = { all = false }) { Text("Done") } })
@@ -271,11 +280,12 @@ private fun UsageRow(item: UsageItem, max: Long, duplicate: Boolean, marked: Boo
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(item.name, Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
-                Text(duration(item.ms), style = MaterialTheme.typography.labelMedium)
+                Text(duration(item.ms), style = MaterialTheme.typography.labelLarge,
+                    color = if (marked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (duplicate) UsageHint(item.id)
             LinearProgressIndicator(progress = { item.ms.toFloat() / max.coerceAtLeast(1L) },
-                modifier = Modifier.fillMaxWidth().clearAndSetSemantics { }, drawStopIndicator = {},
+                modifier = Modifier.fillMaxWidth().height(6.dp).clearAndSetSemantics { }, drawStopIndicator = {},
                 color = if (marked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.outlineVariant)
         }

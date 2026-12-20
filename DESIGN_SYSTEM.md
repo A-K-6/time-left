@@ -4,6 +4,8 @@
 
 Give the clock the most space. Show the end time, then the relationship between this session and the next commitment. Keep one primary action close to those numbers. Progress, calendar details and settings come after the decision to start.
 
+The dial shows time remaining in the current phase. The segmented bar below it shows how the plan fits before a meeting. Keep the digits, phase and end time readable without color. When the window is too short or text too large for the dial, keep the digits and action in view.
+
 With 45 minutes until a meeting, a 25-minute focus and a 15-minute rest leave five minutes. Show those durations as three labeled segments on one scale. Someone who wants the whole window can choose **45 min** or start a countdown to the event. Only the duration timer can pause.
 
 ## Color
@@ -32,9 +34,13 @@ Use white on the light theme’s filled action and dark ink on the dark theme’
 - Use Inter on desktop, system sans on Android and script-aware fallback for user content. Keep countdown digits stable and left-to-right. Scale down for hours. Support mixed-script event titles.
 - Use 20–24 units for headings, 14–16 for body copy and 12–14 for supporting text. Use a four-unit grid with 8 between related items, 12–16 within a section and 20–32 around a page. Round controls more than progress bars.
 - Keep primary actions at least 48 units tall, touch targets at least 48 dp and ordinary desktop controls about 32 units tall or larger. Give icon actions a spoken name. Preserve selection, hover, pressed and keyboard-focus feedback. Aim for 4.5:1 normal text contrast in either theme.
-- On a phone, use one scrolling column. On a short landscape phone, put the controls beside the clock. On a tablet or desktop, let the agenda scroll independently. At large font sizes, wrap choices into rows and align the duration labels in columns.
+- On a phone, use one scrolling column. On a short landscape phone, put the controls beside the clock. Give the timer and agenda their own columns only when both fit. In a stacked window, keep the timer and agenda on one scroll path. On a wide tablet, keep navigation on the side. At large font sizes, wrap choices into rows and align the duration labels in columns.
 - Keep **Start focus**, **Pause** and **Resume** in the same area. Move the time display only when the layout changes. Update digits and the elapsed portion of the timeline without rebuilding the whole page every second.
 - Keep one way to choose the next phase. Give a change of mode during a session a clear exit. Choosing a replacement never awards a completion. After a focus, show the next break, its length and any remaining gap. Wait for a deliberate start. **Done** keeps earned credit.
+
+## Reading a day
+
+Separate the date and device from report totals. Keep app names in the widest column, align durations and offer a named control for each distraction mark. Keep site and app totals separate because website time can overlap browser time. Distinguish an unavailable measure from a measured zero. Show the last saved results when refresh fails and provide a route back to recording controls.
 
 ## Timing and calendar
 

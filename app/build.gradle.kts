@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Keep the large Android framework images out of ordinary builds and device tests.
+val uiTests = providers.gradleProperty("timeLeftUiTests").orNull == "true"
 android {
     namespace = "dev.calendarquiet"
     compileSdk = 36
@@ -12,8 +14,8 @@ android {
             "dev.calendarquiet.PerformanceRunner" else "dev.calendarquiet.TimerSmokeRunner"
         minSdk = 33
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.9.4"
+        versionCode = 22
+        versionName = "0.9.5"
     }
     // Opt in for a separate assembleRelease run. App bundles handle ABI selection themselves.
     if (providers.gradleProperty("timeLeftAbiSplits").orNull == "true") {
@@ -25,6 +27,10 @@ android {
         }
     }
     buildFeatures { compose = true }
+    if (uiTests) {
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets["test"].java.srcDir("src/uiTest/kotlin")
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -47,4 +53,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    if (uiTests) {
+        testImplementation("junit:junit:4.13.2")
+        testImplementation("org.robolectric:robolectric:4.18.1")
+        testImplementation("androidx.compose.ui:ui-test-junit4")
+        testImplementation("androidx.test.ext:junit:1.1.5")
+    }
 }

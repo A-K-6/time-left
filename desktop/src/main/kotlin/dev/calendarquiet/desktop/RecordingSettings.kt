@@ -81,17 +81,16 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
             null, arrayOf("Delete", "Cancel"), "Cancel")
         if (confirmed == 0) save { clear() }
     }
-    val view = panel("insets 8 22 8 22, wrap, gapy 8, fillx", "[grow,fill]").apply {
+    val view = column("insets 12 24, wrap, gapy 8, fillx", "[grow,fill]").apply {
         fun section(check: JCheckBox) {
             check.foreground = ink
             check.font = face(16, true)
             add(check, "h 34!")
         }
-        fun note(text: String) = add(label(text, 13, muted), "wmin 0")
+        fun note(text: String) = add(paragraph(text), "wmin 0")
         section(recording)
         note("While Time Left runs, it checks the active app every 5 seconds.")
-        note("It pauses when locked or idle for a minute. Only daily totals, app names")
-        note("and IDs are saved. Window titles and content stay private.")
+        note("It pauses when locked or idle for a minute. Only daily totals, app names and IDs are saved. Window titles and content stay private.")
         when {
             mac -> note("Requires the macOS app with its built-in helper.")
             wayland -> {
@@ -110,9 +109,17 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
         add(copy)
         add(JSeparator(), "gapy 6 2")
         section(share)
-        note("Exchange the last 7 days of totals, app names, IDs and domains with")
-        note("every linked device that opts in, including automatically linked devices.")
-        note("Turning this off clears received reports. Your marks stay on this device.")
+        val scope = "Exchange the last 7 days of totals, app names, IDs and domains with every linked device that opts in, including automatically linked devices."
+        val withdrawal = "Turning this off clears received reports. Your marks stay on this device."
+        note(scope)
+        val lastLine = paragraph(withdrawal)
+        add(lastLine, "wmin 0")
+        share.accessibleContext.accessibleDescription = "$scope $withdrawal"
+        share.addFocusListener(object : java.awt.event.FocusAdapter() {
+            override fun focusGained(e: java.awt.event.FocusEvent) {
+                scrollRectToVisible(share.bounds.union(lastLine.bounds))
+            }
+        })
         add(JSeparator(), "gapy 6 2")
         add(label("Time Left keeps 30 days of reports on this device", 15, strong = true))
         add(clear, "align left")
@@ -120,13 +127,11 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
     dialog.contentPane = panel("insets 0, wrap, fill, gapy 4", "[grow,fill]", "[][grow,fill][]").apply {
         isOpaque = true
         background = surface
-        add(label("Recording & privacy", 22, strong = true), "gap 22 0 18 2")
-        add(JScrollPane(view).apply {
-            border = null
-            viewport.background = surface
-            horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
-            verticalScrollBar.unitIncrement = 18
-        })
+        add(label("Recording & privacy", 22, strong = true).apply {
+            icon = Symbol.LOCK
+            iconTextGap = 10
+        }, "gap 22 0 18 2")
+        add(verticalScroll(view), "hmin 0")
         add(message, "split 2, growx, wmin 0, gap 22 0 4 12")
         add(done, "gap 0 22 4 12")
     }

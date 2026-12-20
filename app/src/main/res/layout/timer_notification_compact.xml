@@ -3,11 +3,11 @@
     <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
         <TextView android:id="@+id/notification_title" android:layout_width="match_parent" android:layout_height="24dp"
             android:includeFontPadding="false" android:gravity="center_vertical"
-            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="11dp" android:autoSizeMaxTextSize="13sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="11dp" android:autoSizeMaxTextSize="13dp"
             android:textSize="13sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:textColor="@color/timer_widget_text" />
         <TextView android:id="@+id/notification_status" android:layout_width="match_parent" android:layout_height="20dp"
             android:includeFontPadding="false" android:gravity="center_vertical"
-            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10dp" android:autoSizeMaxTextSize="11sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10dp" android:autoSizeMaxTextSize="11dp"
             android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/timer_widget_muted" />
     </LinearLayout>
     <Chronometer android:id="@+id/notification_countdown" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"

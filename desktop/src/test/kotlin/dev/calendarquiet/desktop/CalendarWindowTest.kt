@@ -112,6 +112,79 @@ class CalendarWindowTest {
         } finally { edt { dialog()?.dispose(); window.dispose() } }
     }
 
+    @Test fun cancellingAPhaseChangeReturnsToTheRunningTimer() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        org.junit.Assume.assumeTrue(System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
+        val robot = java.awt.Robot().apply { autoDelay = 35 }
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        try {
+            await { window.isFocused }
+            edt { window.button("Start focus").doClick(0) }
+            await { window.rootPane.defaultButton.text == "Pause" && window.rootPane.defaultButton.isEnabled }
+            val id = store.load().timers.active!!.id
+            for (key in listOf(java.awt.event.KeyEvent.VK_SPACE, java.awt.event.KeyEvent.VK_ESCAPE)) {
+                edt {
+                    window.button("Break").doClick(0)
+                    window.button("Cancel").requestFocusInWindow()
+                }
+                await { window.button("Cancel").isFocusOwner }
+                robot.keyPress(key)
+                robot.keyRelease(key)
+                robot.waitForIdle()
+                await { window.rootPane.defaultButton.text == "Pause" && window.rootPane.defaultButton.isFocusOwner }
+                assertEquals(id, store.load().timers.active?.id)
+                assertNull(store.load().pausedMillis)
+            }
+        } finally { edt { window.dispose() } }
+    }
+
+    @Test fun aShortReviewShowsSystemRowsAndSharingExplanations() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        val parent = edt { installAppearance(false); JFrame().apply { isVisible = true } }
+        fun dialog() = parent.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing }
+        try {
+            SwingUtilities.invokeLater {
+                showHistory(parent, { listOf("Notes" to 60_000L) }, model.foreground) { emptyList() }
+            }
+            await { dialog() != null }
+            val review = edt { requireNotNull(dialog()) }
+            edt {
+                review.size = review.minimumSize
+                review.descendants().filterIsInstance<JTabbedPane>().single().selectedIndex = 2
+                review.button(if (mac) "Read app usage" else "Read screen time").doClick(0)
+            }
+            fun result() = review.descendants().filterIsInstance<JLabel>().firstOrNull { it.text == "Notes" }
+            await { result()?.height ?: 0 > 0 }
+            edt {
+                val row = requireNotNull(result())
+                val rows = row.parent.parent as JViewport
+                assertTrue("System history viewport ${rows.height} clips a ${row.height}px row", rows.height >= row.height)
+            }
+            SwingUtilities.invokeLater { review.button("Recording & privacy").doClick(0) }
+            fun privacy() = review.ownedWindows.filterIsInstance<JDialog>().singleOrNull { it.isShowing }
+            await { privacy()?.isFocused == true }
+            val settings = edt { requireNotNull(privacy()) }
+            val share = edt {
+                settings.size = settings.minimumSize
+                settings.validate()
+                settings.descendants().filterIsInstance<JCheckBox>().single { it.text.startsWith("Share daily") }
+            }
+            edt { share.requestFocusInWindow() }
+            await { share.isFocusOwner }
+            edt {
+                val explanation = settings.descendants().filterIsInstance<JTextArea>().single { "7 days" in it.text }
+                assertTrue("Sharing terms hidden", explanation.visibleRect.height == explanation.height)
+                assertEquals(share.height, share.visibleRect.height)
+                assertFalse(share.isSelected)
+            }
+        } finally {
+            edt { dialog()?.dispose(); parent.dispose() }
+            model.close()
+        }
+    }
+
     @Test fun timerAndCalendarOpenTheSameSetupWithoutConnectingOnOpen() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
@@ -797,7 +870,7 @@ class CalendarWindowTest {
         fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
         val updates = open()
         assertFalse(updates.checks.enabled)
-        assertEquals("0.9.4", updates.version)
+        assertEquals("0.9.5", updates.version)
         edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
         assertTrue(open().checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.9.0"}""")
@@ -809,6 +882,8 @@ class CalendarWindowTest {
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.3","releaseVersion":"0.9.3"}""")
         assertNull(open().offer)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.4","releaseVersion":"0.9.4"}""")
+        assertNull(open().offer)
+        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.5","releaseVersion":"0.9.5"}""")
         assertNull(open().offer)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v99.0.0","releaseVersion":"99.0.0"}""")
         val restored = open()

@@ -18,7 +18,7 @@ private val DayColors = lightColorScheme(
     tertiary = Color(0xFFA04B0F), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE7D2), onTertiaryContainer = Color(0xFF603010),
     background = Color(0xFFF7F8FC), onBackground = Color(0xFF17203A),
     surface = Color.White, onSurface = Color(0xFF17203A), surfaceVariant = Color(0xFFE9ECF5), onSurfaceVariant = Color(0xFF576179),
-    surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFE9ECF5), surfaceContainerHigh = Color(0xFFF7F8FC),
+    surfaceContainerLow = Color.White, surfaceContainer = Color.White, surfaceContainerHigh = Color.White,
     surfaceContainerHighest = Color(0xFFE5E9FF), outline = Color(0xFF737F9C), outlineVariant = Color(0xFFDCE1ED),
     error = Color(0xFFB02437),
 )
@@ -35,12 +35,12 @@ internal val NightColors = darkColorScheme(
 )
 private val type = Typography(
     headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.8).sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 26.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
+    headlineSmall = TextStyle(fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 30.sp, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp, fontSize = 20.sp, lineHeight = 26.sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp, fontSize = 16.sp, lineHeight = 22.sp),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 10.sp, lineHeight = 14.sp),
@@ -49,5 +49,6 @@ private val type = Typography(
 @Composable
 fun TimeLeftTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) NightColors else DayColors, typography = type,
-        shapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(18.dp)), content = content)
+        shapes = Shapes(extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp)), content = content)
 }

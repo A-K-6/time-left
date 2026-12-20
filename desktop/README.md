@@ -4,23 +4,23 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Upgrading to 0.9.4
+## Upgrading to 0.9.5
 
-Read the [release notes](../RELEASE_0.9.4_NOTES.md) and quit Time Left before upgrading from 0.9.3 or earlier. The app keeps your timers, calendars, visibility settings, screen time history and device pairings. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
+Read the [release notes](../RELEASE_0.9.5_NOTES.md) and quit Time Left before installing the update. The app keeps your timers, calendars, visibility settings, screen time history and device pairings. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
 To reconnect when nearby devices use different networks, enable [Bluetooth sync](../docs/nearby-devices.md#catch-up-over-bluetooth) in **Devices** on both. On Mac, use the packaged app and allow Bluetooth when asked. Both Linux downloads need a running BlueZ service and a compatible Bluetooth Low Energy adapter for this option. The portable archive also needs Python 3 and PyGObject (`python3-gi` on Debian or Ubuntu). Local network sync works with Bluetooth off.
 
 **Time Left** is the main Mac app. It installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Downloads · 0.9.4
+## Downloads · 0.9.5
 
-Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.4/SHA256SUMS.txt).
+Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.5/SHA256SUMS.txt).
 
 ### Mac
 
 Choose the chip listed in **Apple menu → About This Mac**. Use Universal if you’re unsure or want one installer for both types of Mac. All three require macOS 12 or later.
 
-[Apple silicon · 51.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-arm64.pkg) · [Intel · 46.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos-x86_64.pkg) · [Universal · 89.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-macos.pkg)
+[Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-macos.pkg)
 
 Quit Time Left, double-click the downloaded PKG and open **Time Left** in **Applications**. If the universal version is already installed, you can keep it. The smaller downloads contain the same app.
 
@@ -32,14 +32,16 @@ Run `uname -m` in a terminal to see which row to use. The graphical app requires
 
 | Processor | Downloads |
 | --- | --- |
-| Intel / AMD (`x86_64`) | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_amd64.deb) · [Portable archive · 45.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-x86_64.tar.gz) |
-| ARM64 (`aarch64`) | [Debian / Ubuntu · 33.3 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left_0.9.4-1_arm64.deb) · [Portable archive · 45.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.4/time-left-linux-aarch64.tar.gz) |
+| Intel / AMD (`x86_64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-x86_64.tar.gz) |
+| ARM64 (`aarch64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left_0.9.5-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-linux-aarch64.tar.gz) |
 
 On compatible Debian or Ubuntu systems, install the DEB and open Time Left from the applications menu. For a portable copy, extract the archive to a fresh folder and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together.
 
 ## Use the timer
 
-**Today** shows your goal, recent sessions and next busy event. A suggested focus leaves at least five minutes before that event. A changed schedule can show a warning while a timer is running. It never silently shortens your focus. Set your daily goal and dark appearance in **Settings**. The goal can sync but appearance stays here.
+The timer opens with **Start focus** below the clock. Choose a length and a rest there. **Mini timer**, **Full screen** and **Count down to a time…** are below the timer controls. At narrow widths, scroll down for **Today**. The wider window keeps it beside the clock.
+
+**Today** shows your next busy event, later appointments, daily goal and recent sessions. A suggested focus leaves at least five minutes before that event. A changed schedule can show a warning while a timer is running. It never silently shortens your focus. Set your daily goal and dark appearance in **Settings**. The goal can sync but appearance stays here.
 
 Use ⌘ on Mac or Ctrl on Linux with **1** for Today, **2** for Calendar, **Shift+M** for the mini timer and **F** to search the current calendar view. **F11** opens full-screen focus. **Escape** exits full screen without stopping the timer.
 
@@ -65,7 +67,7 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ## History
 
-**History** shows saved focus completions by day for the last 30 days. Choose **Recording & privacy** to record foreground app time, connect a browser extension or share summaries. [Screen time and privacy](../docs/screen-time.md) explains the separate controls, Linux dependencies and limits.
+**History** opens a day review. Change the date to see saved focus completions for the last 30 days. Choose a device when there are shared reports. On **Apps** or **Sites**, check a row to mark it distracting. Choose **Recording & privacy** to record foreground app time, connect a browser extension or share summaries. [Screen time and privacy](../docs/screen-time.md) explains the separate controls, Linux dependencies and limits.
 
 The **System history** tab is independent of recording. **Read screen time** on GNOME reads existing active-session intervals from the local GNOME Shell history. It cannot attribute that time to individual apps. On Mac, **Read app usage** reads existing local app-duration records when the OS permits. The underlying macOS database is undocumented and may be unavailable or incomplete. These estimates can differ from Screen Time. Check System Settings → Screen Time for Apple’s own report. The history reader does not request Full Disk Access or save copies of OS usage data.
 
@@ -159,7 +161,7 @@ desktop/packaging/macos-installer.sh x86_64
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.4). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.5). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 file=time-left-macos-arm64.pkg  # use your downloaded filename
@@ -168,4 +170,4 @@ grep -F "  $file" SHA256SUMS.txt | shasum -a 256 -c -
 
 Before a new desktop release, update `desktop/src/main/resources/time-left-version.txt` and increment the build number in `desktop/packaging/Info.plist` (`CFBundleVersion`). The installer checks the build number on upgrade.
 
-For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. For a matching combined release such as `v0.9.4`, enter its tag and universal PKG checksum to make smaller installers from that exact payload. Legacy `desktop-v*` and `macos-v*` tags accept the ZIP checksum. The workflow tests installation and launch on Apple silicon and Intel. The `macos-installer` artifact holds the universal PKG. For combined and source builds, `macos-native` holds the other two. Browser quarantine, notifications and audio still need device checks.
+For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. For a matching combined release such as `v0.9.5`, enter its tag and universal PKG checksum to make smaller installers from that exact payload. Legacy `desktop-v*` and `macos-v*` tags accept the ZIP checksum. The workflow tests installation and launch on Apple silicon and Intel. The `macos-installer` artifact holds the universal PKG. For combined and source builds, `macos-native` holds the other two. For source builds, the two `macos-views-*` artifacts contain light and dark timer renders at regular and narrow widths, with a temporary profile. Browser quarantine, notifications and audio still need device checks.

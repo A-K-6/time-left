@@ -81,7 +81,7 @@ try:
     click("Mini timer")
     start = digits()
     wait_for(lambda: digits() != start)
-    assert "405x116" in subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
+    assert "460x116" in subprocess.check_output(["xwininfo", "-root", "-tree"], text=True)
     click("End session…")
     wait_for(lambda: digits() == "")
     click("Quit Time Left")

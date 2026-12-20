@@ -85,7 +85,7 @@ class CalendarGestureTest {
             val panel = CalendarPanel(model, {}, { true }, {})
             window = JFrame().apply {
                 contentPane = panel
-                setBounds(15, 15, 1180, 780)
+                setBounds(15, 15, ui(1180), ui(780))
                 isVisible = true
             }
             grid = panel.descendants().filterIsInstance<Timeline>().single()
@@ -94,7 +94,7 @@ class CalendarGestureTest {
             panel.open()
         }
         robot.waitForIdle()
-        edt { (grid.parent as JViewport).viewPosition = Point(0, 7 * 64) }
+        edt { (grid.parent as JViewport).viewPosition = Point(0, 7 * ui(64)) }
     }
 
     @After fun close() {
@@ -114,7 +114,9 @@ class CalendarGestureTest {
     }
 
     private fun point(day: Int, minute: Int) {
-        val p = edt { grid.locationOnScreen.apply { translate(57 + (grid.width - 57) * (2 * day + 1) / 14, minute * 64 / 60) } }
+        val p = edt { grid.locationOnScreen.apply {
+            translate(ui(57) + (grid.width - ui(57)) * (2 * day + 1) / 14, minute * ui(64) / 60)
+        } }
         robot.mouseMove(p.x, p.y)
     }
 
@@ -131,6 +133,69 @@ class CalendarGestureTest {
         robot.keyRelease(VK_CONTROL)
     }
 
+    @Test fun focusedTimelineNavigatesWithArrowsAndDayFollowsTheSelectedEvent() {
+        val date = if (LocalDate.now() == monday) monday.plusDays(2) else monday
+        val time = date.atTime(9, 0).gridTime()!!
+        val event = original.copy(start = time, end = time + 60 * MINUTE)
+        edt { model.edit(null, event) {} }
+        await { model.events == listOf(event) && grid.isFocusOwner }
+        key(VK_CLOSE_BRACKET)
+        await { grid.selected == event }
+        key(VK_RIGHT)
+        robot.waitForIdle()
+        assertNull("Right should advance to the next week", edt { grid.selected })
+        key(VK_LEFT)
+        key(VK_CLOSE_BRACKET)
+        await { grid.selected == event }
+        key(VK_D)
+        robot.waitForIdle()
+        val day = date.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        assertTrue("Day should open on the selected appointment", edt {
+            window.descendants().filterIsInstance<JLabel>().any { it.isShowing && it.text == day }
+        })
+        assertEquals(event, edt { grid.selected })
+    }
+
+    @Test fun longCalendarNameFitsTheDragPreviewAtFractionalScale() {
+        provider = provider.copy(name = "Long calendar name · ".repeat(18))
+        val event = original.copy(calendar = provider.id, etag = "initial")
+        device.set(listOf(event))
+        edt { model.useDevice(true) {} }
+        await { model.events == listOf(event) }
+        press(0)
+        point(1, 630)
+        robot.waitForIdle()
+        edt {
+            val image = java.awt.image.BufferedImage(grid.width, grid.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val graphics = image.createGraphics()
+            try { grid.paint(graphics) } finally { graphics.dispose() }
+        }
+        key(VK_ESCAPE)
+        release()
+        assertEquals(0, writes)
+    }
+
+    @Test fun commandAndEventListsFitTheirNarrowestDialog() {
+        edt { model.edit(null, original) {} }
+        await { model.events == listOf(original) }
+        for (name in listOf("Shortcuts", "Event list")) {
+            SwingUtilities.invokeLater {
+                window.descendants().filterIsInstance<JButton>().single { it.text == name }.doClick(0)
+            }
+            await { dialog() != null }
+            edt {
+                val picker = requireNotNull(dialog())
+                picker.size = picker.minimumSize
+                picker.validate()
+                val list = picker.descendants().filterIsInstance<JList<*>>().single()
+                val width = (list.parent as JViewport).extentSize.width
+                assertTrue("${picker.title} clips the hint at ${list.width} in $width", list.width <= width)
+            }
+            edt { dialog()!!.dispose() }
+            await { dialog() == null }
+        }
+    }
+
     @Test fun todayShowsTheWholeFirstHourLabelAndKeepsNowInView() {
         edt {
             val today = LocalDate.of(2026, 1, 14)
@@ -139,10 +204,11 @@ class CalendarGestureTest {
                 grid.tick(today.atTime(14, minute).gridTime()!!)
                 grid.scrollToNow()
                 val top = viewport.viewPosition.y
-                val labelOffset = (64 - top % 64) % 64
-                assertTrue("Header clips the first hour at 14:$minute (offset $labelOffset)", labelOffset >= 9)
-                val marker = (14 * 60 + minute) * 64 / 60 - top
-                assertEquals(viewport.height / 3.0, marker.toDouble(), 33.0)
+                val hour = ui(64)
+                val labelOffset = (hour - top % hour) % hour
+                assertTrue("Header clips the first hour at 14:$minute (offset $labelOffset)", labelOffset >= ui(9))
+                val marker = (14 * 60 + minute) * hour / 60 - top
+                assertEquals(viewport.height / 3.0, marker.toDouble(), hour / 2.0 + 1)
             }
             grid.tick(today.atStartOfDay().gridTime()!!)
             grid.scrollToNow()
@@ -150,6 +216,30 @@ class CalendarGestureTest {
             grid.tick(today.atTime(23, 59).gridTime()!!)
             grid.scrollToNow()
             assertEquals(grid.height, viewport.viewPosition.y + viewport.height)
+        }
+    }
+
+    @Test fun scaledWeekKeepsOverlappingLanesAndSelectedTimeAligned() {
+        val second = original.copy(title = "Sketch", id = "second", start = start + 15 * MINUTE)
+        val items = listOf(original, second)
+        edt { model.editLocal(emptyList(), items) {} }
+        await { model.events == items }
+        assertEquals(ui(64) * 24, edt { grid.height })
+        assertTrue(edt { grid.header.height >= ui(68) })
+        for ((lane, item) in items.withIndex()) {
+            val p = edt {
+                grid.locationOnScreen.apply {
+                    translate(ui(57) + (grid.width - ui(57)) * (2 * lane + 1) / 28, 570 * ui(64) / 60)
+                }
+            }
+            robot.mouseMove(p.x, p.y)
+            robot.mousePress(BUTTON1_DOWN_MASK)
+            release()
+            robot.waitForIdle()
+            assertEquals(item, edt { grid.selected })
+            val labels = edt { window.descendants().filterIsInstance<JLabel>().filter { it.isShowing }.map { it.text }.toList() }
+            assertTrue("Selection missing title or time", labels.any { item.title in it } &&
+                labels.any { time(item.start) in it && time(item.end) in it })
         }
     }
 

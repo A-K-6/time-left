@@ -18,7 +18,7 @@
 * { box-sizing: border-box }
 body { margin: auto; width: min(1120px, 88%) }
 h1, h2, h3, p { margin: 0 }
-h1, h2 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.066em; line-height: .96 }
+h1, h2 { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.042em; line-height: .96 }
 h1 { font-size: clamp(72px, 9.2vw, 124px) }
 em { color: var(--primary) }
 h2 { font-size: clamp(41px, 4.2vw, 62px) }
@@ -44,29 +44,36 @@ nav a:hover { text-decoration: underline }
 .cta span { font-size: 23px; line-height: 1 }
 .cta:hover { filter: brightness(.92) }
 .hero small { display: block; margin-top: 14px }
-.demo { width: min(94%, 454px); justify-self: center; text-align: center }
+.demo { width: min(96%, 414px); justify-self: center; text-align: center }
+.hero noscript img { width: 100%; border: 1px solid var(--line); border-radius: 14px }
 .face {
   background: var(--surface);
   color: var(--ink);
-  padding: clamp(24px, 3.2vw, 46px) clamp(18px, 3.2vw, 46px) clamp(20px, 2.4vw, 36px);
+  padding: 26px clamp(18px, 3.2vw, 38px) 18px;
   border: 1px solid var(--line); border-radius: 26px;
   box-shadow: 0 16px 38px -20px #17203a35;
 }
-.mode { font-weight: 600; color: var(--primary) }
-#time { display: block; margin: 14px 0 24px; font: 550 clamp(56px, 8.3vw, 104px)/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.055em; padding-right: .055em }
-.timeline { display: flex; gap: 4px; height: 10px }
+.dial {
+  position: relative; margin: 0 auto 20px; width: min(100%, 286px); aspect-ratio: 1;
+  display: grid; align-content: center; gap: 6px; padding-bottom: 12px;
+}
+.dial svg { position: absolute; inset: 0; width: 100%; color: var(--primary) }
+#progress.resting { color: var(--rest) }
+.mode { font-weight: 600; color: var(--muted); font-size: 15px }
+#time { font: 590 clamp(44px, 6.4vw, 70px)/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.04em; padding-right: .04em }
+.timeline { display: flex; gap: 4px; height: 8px }
 .timeline span { background: var(--spare); border-radius: 10px; overflow: hidden }
 .timeline span::before { content: ''; display: block; height: 100%; background: var(--primary); transform: scaleX(var(--fraction,1)); transform-origin: left }
 .timeline .rest-segment::before { background: var(--rest) }
 .timeline .spare-segment::before { display: none }
 #summary { display: block; font-size: clamp(12px, 3.75vw, 14px); margin-top: 9px; color: var(--muted) }
-.actions { gap: 10px }
+.actions { gap: 10px; margin-top: 20px }
 .actions button { height: 48px; border-radius: 11px; display: grid; place-items: center }
 #toggle { background: var(--primary); color: var(--on-primary); flex: 1; font-weight: 650; font-size: 16px }
 #toggle:hover { filter: brightness(.92) }
 #reset { width: 48px; border: 1px solid var(--line); color: var(--primary) }
 #reset:hover { background: var(--accent-surface) }
-.presets { margin: 26px auto 16px; justify-content: center; font-size: 14px; gap: 4px; flex-wrap: wrap }
+.presets { margin: 10px auto 0; justify-content: center; font-size: 14px; gap: 4px; flex-wrap: wrap }
 .presets button { min-height: 44px; padding: 8px clamp(8px, 1vw, 14px); border-radius: 10px; color: var(--muted); font-weight: 550 }
 .presets [aria-pressed=true] { color: var(--primary); background: var(--accent-surface) }
 .presets button:disabled { cursor: default }
@@ -90,6 +97,8 @@ h3 small { margin-left: .5em }
 .linux-builds { align-items: center; margin: 16px 0 -2px; row-gap: 12px; font-size: 16px; font-weight: 550 }
 .linux-builds small { display: block; font-size: 13px }
 .abi-list a, .linux-builds a { display: inline-flex; min-height: 44px; align-items: center; font-size: 15px; font-weight: 550; color: var(--primary) }
+.companions summary { padding-block: 24px }
+.companions a { font-weight: 550; color: var(--primary) }
 .links { margin-top: 24px; flex-wrap: wrap }
 .tour { padding-right: clamp(24px, 4vw, 60px) }
 .tour small { color: var(--primary); font-weight: 650 }
@@ -103,8 +112,8 @@ h3 small { margin-left: .5em }
 #screens { min-width: 0 }
 figure { margin: 0 }
 figure:not([hidden]) ~ figure:not([hidden]) { margin-top: 30px }
-figure a { display: grid; place-items: center; aspect-ratio: 1.32; background: var(--accent-surface); border-radius: 20px; padding: 4%; overflow: hidden }
-figure img { width: 100%; height: 100%; min-height: 0; object-fit: contain; filter: drop-shadow(0 6px 12px #17203a1f) }
+figure a { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: 1.32; background: var(--accent-surface); border-radius: 20px; padding: 4%; overflow: hidden }
+figure img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 12px #17203a1f) }
 figcaption { font-size: 15px; margin-top: 14px; color: var(--muted) }
 summary { display: flex; justify-content: space-between; align-items: center; padding: 19px 0; font-weight: 550; gap: 14px }
 summary::-webkit-details-marker { display:none }
@@ -147,16 +156,16 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   .brand { font-size: 20px; gap: 6px }
   .brand img { width: 30px; height: 30px }
   nav { gap: 14px; font-size: 14px }
-  nav a:first-child { display: none }
+  nav a:first-child, nav a[href="#questions"] { display: none }
   .hero { grid-template-columns: 1fr; gap: 44px; padding: 52px 0; text-align: center }
   h1 { font-size: clamp(58px, 15vw, 90px) }
   .hero p { margin: 20px auto 22px; max-width: 350px }
   .demo { width: 100%; max-width: 380px }
-  #time { font-size: min(17vw, 80px) }
+  #time { font-size: min(16vw, 70px) }
   .block { padding: 46px 0; gap: 28px }
   .links { gap: 16px; font-size: 14px }
   .presets button { padding-inline: 7px }
-  figure:is([data-view=Phone], [data-view=Panel]) a { aspect-ratio: .75 }
+  figure:is([data-view=Phone], [data-view="Large text"]) a { aspect-ratio: .75 }
 }
 @media (max-width: 520px) {
   .android, .mac-builds { grid-template-columns: 1fr; gap: 10px }

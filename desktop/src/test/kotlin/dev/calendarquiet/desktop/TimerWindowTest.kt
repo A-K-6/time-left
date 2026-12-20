@@ -48,6 +48,182 @@ class TimerWindowTest {
         } finally { SwingUtilities.invokeAndWait { window.dispose() } }
     }
 
+    @Test fun enterOnLaunchStartsTheTimerAndKeepsFocusOnPause() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        org.junit.Assume.assumeTrue(System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
+        val store = StateStore(folder.root.toPath())
+        val model = DesktopModel(store)
+        val robot = java.awt.Robot()
+        lateinit var window: TimerWindow
+        SwingUtilities.invokeAndWait {
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installBasic()
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installSemiBold()
+            installAppearance(false)
+            window = TimerWindow(model).apply { showWindow() }
+        }
+        fun awaitFocus(action: String) {
+            repeat(120) {
+                var ready = false
+                SwingUtilities.invokeAndWait {
+                    val primary = window.rootPane.defaultButton
+                    ready = primary.text == action && primary.isEnabled && primary.isFocusOwner
+                }
+                if (ready) return
+                Thread.sleep(25)
+            }
+            fail("Expected keyboard focus on $action")
+        }
+        fun checkTimer(action: String) {
+            awaitFocus(action)
+            SwingUtilities.invokeAndWait {
+                val buttons = window.contentPane.children().filterIsInstance<JButton>().filter { it.isShowing }.toList()
+                for (name in listOf("Focus", "Break", "Long break", action)) {
+                    val button = buttons.single { it.text == name }
+                    assertTrue("$name clipped with $action: ${button.visibleRect.height}/${button.height}",
+                        button.visibleRect.height >= button.height - 2)
+                }
+            }
+        }
+        try {
+            checkTimer("Start focus")
+            robot.keyPress(java.awt.event.KeyEvent.VK_ENTER)
+            robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER)
+            checkTimer("Pause")
+            assertEquals(TimerKind.FOCUS, store.load().timers.active?.kind)
+
+            val release = java.util.concurrent.CountDownLatch(1)
+            model.session.storage.execute { release.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+            lateinit var history: JButton
+            try {
+                robot.keyPress(java.awt.event.KeyEvent.VK_ENTER)
+                robot.keyRelease(java.awt.event.KeyEvent.VK_ENTER)
+                robot.waitForIdle()
+                SwingUtilities.invokeAndWait {
+                    history = window.contentPane.children().filterIsInstance<JButton>().single { it.text == "History" }
+                    history.requestFocusInWindow()
+                }
+                robot.waitForIdle()
+                SwingUtilities.invokeAndWait { assertTrue(history.isFocusOwner) }
+            } finally { release.countDown() }
+            model.session.change { state, _ -> state }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            robot.waitForIdle()
+            SwingUtilities.invokeAndWait {
+                assertEquals("Resume", window.rootPane.defaultButton.text)
+                assertTrue("Saving stole focus from History", history.isFocusOwner)
+            }
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    @Test fun aLongAgendaTitleCannotPushEditOutsideTheViewport() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val at = System.currentTimeMillis() + 45 * MINUTE
+        val event = Appointment(LOCAL, "جلسه / Design review ".repeat(12), at, at + 30 * MINUTE)
+        savePrivate(folder.root.toPath().resolve("calendar.json"),
+            com.google.gson.Gson().toJson(mapOf("appointments" to listOf(event))))
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                window.validate()
+                val edit = window.contentPane.children().filterIsInstance<JButton>().single { it.text == "Edit" }
+                assertTrue("Edit is clipped: ${edit.visibleRect} of ${edit.bounds}",
+                    edit.width > 0 && edit.visibleRect.width == edit.width)
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun largerTextKeepsAgendaActionsAndTimerToolsInsideThePairedWindow() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val at = System.currentTimeMillis() + 45 * MINUTE
+        val event = Appointment(LOCAL, "Design review ".repeat(10), at, at + 30 * MINUTE)
+        savePrivate(folder.root.toPath().resolve("calendar.json"),
+            com.google.gson.Gson().toJson(mapOf("appointments" to listOf(event))))
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        SwingUtilities.invokeAndWait {
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installBasic()
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installSemiBold()
+            installAppearance(false)
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                for (control in window.contentPane.children()) {
+                    if (control is JButton || control is javax.swing.JLabel)
+                        control.font = control.font.deriveFont(control.font.size2D * 1.3f)
+                }
+                window.setSize(790, 620)
+                window.validate()
+                val buttons = window.contentPane.children().filterIsInstance<JButton>().filter { it.isShowing }.toList()
+                for (name in listOf("Open calendar", "Edit", "Free until", "Mini timer", "Full screen", "Count down to a time")) {
+                    val button = buttons.single { it.text.startsWith(name) }
+                    assertTrue("$name clipped: ${button.visibleRect} of ${button.bounds}",
+                        button.visibleRect.width >= button.preferredSize.width - 2 && button.visibleRect.height > 0)
+                }
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun returningFromMiniKeepsTheOriginalMonitorLimits() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                val initial = window.bounds
+                val minimum = window.minimumSize
+                window.panelAction(PanelAction.MINI)
+                window.panelAction(PanelAction.SHOW)
+                assertEquals(minimum, window.minimumSize)
+                assertEquals(initial, window.bounds)
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun narrowHeaderFitsLargeTextAndBothStatusBadges() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        SwingUtilities.invokeAndWait {
+            installAppearance(false)
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                val controls = window.contentPane.children().filterIsInstance<JButton>()
+                    .filter { it.text in listOf("History", "Devices", "Settings") }.toList()
+                assertEquals(3, controls.size)
+                model.onDevices("Devices · Check")
+                controls.single { it.text == "Settings" }.text = "Settings • Update"
+                for (control in controls) control.font = control.font.deriveFont(control.font.size2D * 1.3f)
+                window.size = window.minimumSize
+                window.validate()
+                for (button in controls) {
+                    assertTrue(button.text, button.isShowing && button.visibleRect.width >= button.preferredSize.width - 1)
+                }
+                val brand = window.contentPane.children().filterIsInstance<javax.swing.JLabel>().single { it.text == "Time Left" }
+                assertTrue("Brand was clipped", !brand.isShowing || brand.width >= brand.preferredSize.width)
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun narrowWindowKeepsStartVisibleAndRestoresItsWidthAfterMini() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                window.setSize(520, 640)
+                fun checkTimer() {
+                    window.validate()
+                    assertEquals(520, window.width)
+                    val action = window.rootPane.defaultButton
+                    assertEquals("Start focus", action.text)
+                    assertTrue(action.visibleRect.height >= 48)
+                    assertEquals(action.width, action.visibleRect.width)
+                }
+                checkTimer()
+                window.panelAction(PanelAction.MINI)
+                window.panelAction(PanelAction.SHOW)
+                checkTimer()
+            } finally { window.dispose() }
+        }
+    }
+
     @Test fun aMissingLocalKeyShowsTheRecoveryHintOnFirstLaunch() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         folder.root.resolve("nearby.properties").writeText("enabled=true\npeer.test=Tablet\n")

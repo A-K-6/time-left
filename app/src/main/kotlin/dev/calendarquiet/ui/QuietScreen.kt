@@ -16,12 +16,19 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.semantics.error
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -30,8 +37,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.TextAutoSize
 import dev.calendarquiet.R
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.automation.QuietNotificationListener
@@ -102,7 +107,11 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     val tabs = rememberSaveableStateHolder()
     var rules by remember { mutableStateOf(initialRules) }
     var enabled by remember { mutableStateOf(automation.store.enabled) }
-    var editing by remember { mutableStateOf<Rule?>(null) }
+    // Keep the draft identity stable so RuleEditor's saveable fields survive a window change.
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = editingId?.let { id ->
+        rules.firstOrNull { it.id == id } ?: Rule(id = id, name = "", marker = "#focus", leadMinutes = 5)
+    }
     var calendars by remember { mutableStateOf(calendarCache.peekSources().orEmpty()) }
     var calendarRevision by remember { mutableIntStateOf(0) }
     var choosingCalendars by rememberSaveable { mutableStateOf(false) }
@@ -210,96 +219,108 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                     automation.updateRules(transform)
                     automation.store.rules()
                 }
-                if (close) editing = null
+                if (close) editingId = null
             } catch (exception: Exception) { error = exception.message ?: "Could not save the rule." }
             finally { busy = false }
         }
     }
 
-    BackHandler(editing != null) { editing = null }
+    BackHandler(editing != null) { editingId = null }
     BackHandler(page == 3 && editing == null) { page = 2 }
-    Scaffold(
-        topBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else when (page) {
-                            0 -> "Today"
-                            1 -> "Calendar"
-                            2 -> "Rules"
-                            5 -> "Progress"
-                            else -> "Setup"
-                        }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
-                        if (editing != null) Text("Choose when and how it runs", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (editing != null) TextButton(onClick = { editing = null }) { Text("Back") }
-                    else if (page == 3) TextButton(onClick = { page = 2 }) { Text("Back to rules") }
-                    else TextButton(onClick = { showingDevices = true }) { Text(deviceHeading) }
-                }
-            }
-        },
-        bottomBar = {
-            // Keep each fixed navigation label readable and on one line even with large system text.
-            val smallestLabel = with(LocalDensity.current) { if (fontScale > 1f) 11.dp.toSp() else 10.sp }
-            if (editing == null) NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-                listOf(0 to "Timer", 1 to "Calendar", 5 to "Progress", 2 to "Rules", 4 to "Setup").forEachIndexed { index, (destination, name) ->
-                    val update = destination == 4 && timerState.active == null && updates.offer != null
-                    NavigationBarItem(selected = page == destination || (destination == 2 && page == 3), onClick = { page = destination },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
-                        icon = { Icon(painterResource(listOf(dev.calendarquiet.R.drawable.ic_timer, dev.calendarquiet.R.drawable.ic_calendar_outline,
-                            dev.calendarquiet.R.drawable.ic_progress_outline, dev.calendarquiet.R.drawable.ic_rules_outline,
-                            dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = if (update) "Setup, update available" else name,
-                            modifier = Modifier.size(22.dp)) },
-                        label = { Text(if (update) "Setup •" else name, maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(smallestLabel, 12.sp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
-                }
-            }
+    val update = timerState.active == null && updates.offer != null
+    Row(Modifier.fillMaxSize()) {
+        val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+        val rail = with(LocalDensity.current) { window.width.toDp() >= 840.dp && window.height.toDp() >= 540.dp }
+        if (rail && editing == null) {
+            Navigation(page, true, update) { page = it }
+            VerticalDivider()
         }
-    ) { padding ->
-        val current = editing
-        if (current != null) {
-            key(current.id) {
-                RuleEditor(context, current, calendars.filter { it.includedByDefault }, busy, Modifier.padding(padding),
-                    onSave = { edited -> editRules({ old -> old.filterNot { it.id == edited.id } + edited }, close = true) },
-                    onDelete = { editRules({ old -> old.filterNot { it.id == current.id } }, close = true) },
-                    isExisting = rules.any { it.id == current.id })
-            }
-        } else when (page) {
-            0 -> tabs.SaveableStateProvider("timer") {
-                TimerPage(context, revision, calendarRevision, calendars, Modifier.padding(padding), ::requestAccess,
-                    onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
-                    onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled,
-                    revealTimer = revealTimer, onRevealed = { revealTimer = false })
-            }
-            5 -> ProgressPage(context, revision, Modifier.padding(padding)) { page = 0 }
-            2 -> RulesPage(rules, enabled, status, access, busy, Modifier.padding(padding),
-                onEnabled = { value ->
-                    if (value && !access.calendar) requestAccess("calendar")
-                    else {
-                        busy = true
-                        scope.launch {
-                            try { withContext(Dispatchers.IO) { automation.setEnabled(value) }; enabled = automation.store.enabled }
-                            catch (exception: Exception) { error = exception.message }
-                            finally { busy = false }
+        Scaffold(
+            topBar = {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    val density = LocalDensity.current
+                    val narrow = with(density) { window.width.toDp() < 360.dp }
+                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Top
+                    )).padding(start = if (narrow) 16.dp else 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else when (page) {
+                                0 -> "Today"
+                                1 -> "Calendar"
+                                2 -> "Rules"
+                                5 -> "Progress"
+                                else -> "Setup"
+                            }, style = MaterialTheme.typography.headlineSmall,
+                                maxLines = if (page == 3 || editing != null) 2 else 1,
+                                autoSize = TextAutoSize.StepBased(with(density) { 17.dp.toSp() }, 25.sp))
+                            if (editing != null) Text("Choose when and how it runs", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (editing != null) TextButton(onClick = { editingId = null }) { Text("Back") }
+                        else if (page == 3) TextButton(onClick = { page = 2 }) {
+                            Text("Back to rules", Modifier.widthIn(max = 112.dp), maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(with(density) { 12.dp.toSp() }, 14.sp))
+                        }
+                        else TextButton(onClick = { showingDevices = true },
+                            modifier = Modifier.widthIn(max = if (narrow) 164.dp else 212.dp)) {
+                            Icon(painterResource(R.drawable.ic_devices), null, Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(deviceHeading, maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(with(density) { 12.dp.toSp() }, 14.sp))
                         }
                     }
-                },
-                onEdit = { editing = it },
-                onToggle = { rule, value -> editRules({ old -> old.map { if (it.id == rule.id) it.copy(enabled = value) else it } }) },
-                onAdd = { editing = Rule(name = "", marker = "#focus", leadMinutes = 5) },
-                onSetup = { page = 4 }, onSchedule = { page = 3 })
-            3 -> SchedulePage(status, enabled, access.exact, Modifier.padding(padding)) {
-                scope.launch { withContext(Dispatchers.IO) { automation.reconcile() } }
+                }
+            },
+            bottomBar = {
+                if (!rail && editing == null) Navigation(page, false, update) { page = it }
             }
-            1 -> tabs.SaveableStateProvider("calendar") {
-                CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
-                    access.snooze, access.reminders, calendars, Modifier.padding(padding), onRequestAccess = { requestAccess("calendar") },
-                    onEditRule = { editing = it }, onOpenTimer = { page = 0 },
-                    onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
+        ) { padding ->
+            val inset = Modifier.padding(padding).consumeWindowInsets(padding)
+            val reading = inset.fillMaxWidth().wrapContentWidth().widthIn(max = 680.dp)
+            val current = editing
+            if (current != null) {
+                key(current.id) {
+                    RuleEditor(context, current, calendars.filter { it.includedByDefault }, busy, reading,
+                        onSave = { edited -> editRules({ old -> old.filterNot { it.id == edited.id } + edited }, close = true) },
+                        onDelete = { editRules({ old -> old.filterNot { it.id == current.id } }, close = true) },
+                        isExisting = rules.any { it.id == current.id })
+                }
+            } else when (page) {
+                0 -> tabs.SaveableStateProvider("timer") {
+                    TimerPage(context, revision, calendarRevision, calendars, inset, ::requestAccess,
+                        onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
+                        onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled,
+                        revealTimer = revealTimer, onRevealed = { revealTimer = false })
+                }
+                5 -> ProgressPage(context, revision, inset) { page = 0 }
+                2 -> RulesPage(rules, enabled, status, access, busy, reading,
+                    onEnabled = { value ->
+                        if (value && !access.calendar) requestAccess("calendar")
+                        else {
+                            busy = true
+                            scope.launch {
+                                try { withContext(Dispatchers.IO) { automation.setEnabled(value) }; enabled = automation.store.enabled }
+                                catch (exception: Exception) { error = exception.message }
+                                finally { busy = false }
+                            }
+                        }
+                    },
+                    onEdit = { editingId = it.id },
+                    onToggle = { rule, value -> editRules({ old -> old.map { if (it.id == rule.id) it.copy(enabled = value) else it } }) },
+                    onAdd = { editingId = java.util.UUID.randomUUID().toString() },
+                    onSetup = { page = 4 }, onSchedule = { page = 3 })
+                3 -> SchedulePage(status, enabled, access.exact, reading) {
+                    scope.launch { withContext(Dispatchers.IO) { automation.reconcile() } }
+                }
+                1 -> tabs.SaveableStateProvider("calendar") {
+                    CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
+                        access.snooze, access.reminders, calendars, inset, onRequestAccess = { requestAccess("calendar") },
+                        onEditRule = { editingId = it.id }, onOpenTimer = { page = 0 },
+                        onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
+                }
+                else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, inset,
+                    ::requestAccess, ::chooseCalendars, onDevices = { showingDevices = true }, onPrivacyPolicy = { showingPrivacyPolicy = true })
             }
-            else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, Modifier.padding(padding),
-                ::requestAccess, ::chooseCalendars, onDevices = { showingDevices = true }, onPrivacyPolicy = { showingPrivacyPolicy = true })
         }
     }
     if (showingDevices) DevicesDialog { showingDevices = false }
@@ -359,48 +380,58 @@ private fun RulesPage(rules: List<Rule>, enabled: Boolean, status: AutomationSta
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (enabled) "Automation on" else "Automation paused", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                        Switch(checked = enabled, onCheckedChange = onEnabled, enabled = !busy)
+                        Text("Quiet automation", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        Switch(checked = enabled, onCheckedChange = onEnabled, enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = "Quiet automation" })
                     }
-                    Text(status.message)
-                    TextButton(onClick = onSchedule) {
+                    Text(status.message, style = MaterialTheme.typography.bodyMedium)
+                    Text("Turning on applies rules to events currently underway.", style = MaterialTheme.typography.bodySmall)
+                    FilledTonalButton(onClick = onSchedule, colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.primary)) {
                         Icon(painterResource(dev.calendarquiet.R.drawable.ic_clock_outline), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("View quiet schedule")
                     }
-                    Text("Turning on applies rules to events currently underway.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         if (status.legacySoundCleanupNeeded || !access.calendar ||
             rules.any { it.hiddenPackages.isNotEmpty() } && !access.snooze ||
             rules.any { it.reminderText.isNotBlank() } && !access.reminders) {
-            item { OutlinedCard(onClick = onSetup) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Finish setup", fontWeight = FontWeight.SemiBold)
-                    Text(if (status.legacySoundCleanupNeeded) "Check sound settings left by a preview."
-                        else "Enable access for the actions you want to use.")
+            item { Surface(onClick = onSetup, shape = MaterialTheme.shapes.medium) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Finish setup", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        Text(if (status.legacySoundCleanupNeeded) "Check sound settings left by a preview."
+                            else "Enable access for the actions you want to use.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Icon(painterResource(R.drawable.ic_later_outline), null)
                 }
             } }
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Your rules", style = MaterialTheme.typography.titleLarge)
+                Text("Your rules", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 FilledTonalButton(onClick = onAdd, enabled = !busy) { Text("+ Add rule") }
             }
         }
         if (rules.isEmpty()) item { Text("Add a rule, then put its marker in a calendar event's title or description.") }
         items(rules, key = { it.id }) { rule ->
-            OutlinedCard(onClick = { onEdit(rule) }) {
+            Surface(onClick = { onEdit(rule) }, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(rule.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(rule.marker, color = MaterialTheme.colorScheme.primary)
+                            Text(rule.marker, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                         }
-                        Switch(rule.enabled, { onToggle(rule, it) }, enabled = !busy && rule.hasActions)
+                        Switch(rule.enabled, { onToggle(rule, it) }, enabled = !busy && rule.hasActions,
+                            modifier = Modifier.semantics { contentDescription = "Enable rule ${rule.name}" })
                     }
-                    Text(ruleSummary(rule), style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(ruleSummary(rule), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Icon(painterResource(R.drawable.ic_edit_outline), "Edit rule " + rule.name,
+                            Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -444,26 +475,20 @@ private fun SchedulePage(status: AutomationStatus, enabled: Boolean, exact: Bool
 @Composable
 private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded: Boolean, calendars: List<CalendarSource>, calendarLoading: Boolean, calendarError: String?,
     modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onDevices: () -> Unit, onPrivacyPolicy: () -> Unit) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    @Composable fun preferences() {
         Text("Enable what you need", style = MaterialTheme.typography.titleLarge)
-        Text("Events come from calendars synced to this phone. Quiet rules and app usage stay on this device.")
-        TextButton(onClick = onPrivacyPolicy) { Text(stringResource(R.string.privacy_policy_title)) }
-        UpdateCard(updates)
-        OutlinedButton(onClick = onDevices) { Text("Nearby devices") }
-        AccessCard("Calendar access", "Required to read event titles, descriptions and times.", access.calendar) { requestAccess("calendar") }
-        if (legacySoundCleanupNeeded) {
-            OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Preview sound settings", style = MaterialTheme.typography.titleMedium)
-                Text("If Calendar Quiet is still on in Do Not Disturb, turn it off in Android Settings. Check your phone’s ringer mode too. Allow Time Left to remove the old rule if Android still lists it.")
-                TextButton(onClick = { requestAccess("dnd_settings") }) { Text("Open Do Not Disturb") }
-                TextButton(onClick = { requestAccess("sound") }) { Text("Manage cleanup access") }
-            } }
+        Text("Quiet rules stay on this device. App and site summaries are shared only when both devices opt in through Progress.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Surface(shape = MaterialTheme.shapes.medium) {
+            Column {
+                SettingsLink(R.drawable.ic_devices, "Nearby devices", onDevices)
+                HorizontalDivider()
+                SettingsLink(R.drawable.ic_rules_outline, stringResource(R.string.privacy_policy_title), onPrivacyPolicy)
+            }
         }
-        AccessCard("Custom reminders", "Allows this app to show your reminder notifications.", access.reminders) { requestAccess("reminders") }
-        AccessCard("Notification snoozing", "Allows access to other apps' notifications. Only your selected apps are snoozed; notification text is not saved.", access.snooze) { requestAccess("snooze") }
-        AccessCard("Alarms & reminders", "Allows precise event-boundary timing. Without it, Android may delay changes.", access.exact) { requestAccess("timing") }
+        UpdateCard(updates)
         if (access.calendar) {
-            OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(shape = MaterialTheme.shapes.medium) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Calendar sources", style = MaterialTheme.typography.titleMedium)
                 if (calendarLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 calendarError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -473,26 +498,80 @@ private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded
                 TextButton(onClick = { requestAccess("calendar_sync") }) { Text("Account sync settings") }
             } }
         }
-        OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Samsung and Xiaomi", style = MaterialTheme.typography.titleMedium)
-            Text("If actions are delayed, check background settings. On Samsung, remove Calendar Quiet from Sleeping and Deep sleeping apps. On Xiaomi, check background autostart and the app's battery restrictions. Menu names vary by version.")
-            TextButton(onClick = { requestAccess("battery") }) { Text("Open app settings") }
-        } }
-        Text("Snoozing happens after a notification arrives, so an initial sound or pop-up may still occur. Time Left skips ongoing notifications and ones marked as calls, alarms or media. Already snoozed notifications keep their original return time if you pause or edit a rule.", style = MaterialTheme.typography.bodySmall)
+    }
+    @Composable fun permissions() {
+        Text("Android permissions", style = MaterialTheme.typography.titleLarge)
+        Surface(shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                AccessRow("Calendar access", "Required to read event titles, descriptions and times.", access.calendar) { requestAccess("calendar") }
+                if (legacySoundCleanupNeeded) {
+                    OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Preview sound settings", style = MaterialTheme.typography.titleMedium)
+                        Text("If Calendar Quiet is still on in Do Not Disturb, turn it off in Android Settings. Check the ringer mode on this device too. Allow Time Left to remove the old rule if Android still lists it.")
+                        TextButton(onClick = { requestAccess("dnd_settings") }) { Text("Open Do Not Disturb") }
+                        TextButton(onClick = { requestAccess("sound") }) { Text("Manage cleanup access") }
+                    } }
+                }
+                HorizontalDivider()
+                AccessRow("Custom reminders", "Allows this app to show your reminder notifications.", access.reminders) { requestAccess("reminders") }
+                HorizontalDivider()
+                AccessRow("Notification snoozing", "Allows access to other apps' notifications. Only your selected apps are snoozed. Notification text is never saved.", access.snooze) { requestAccess("snooze") }
+                HorizontalDivider()
+                AccessRow("Alarms & reminders", "Allows precise event-boundary timing. Without it, Android may delay changes.", access.exact) { requestAccess("timing") }
+            }
+        }
+        Text("Snoozing happens after delivery, so an initial sound or pop-up may still occur. Time Left skips ongoing notifications and calls, alarms or media. Existing snoozes keep their original return time if you pause or edit a rule.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Samsung and Xiaomi", style = MaterialTheme.typography.titleMedium)
+        Text("If actions are delayed, remove Time Left from Samsung’s Sleeping and Deep sleeping apps. On Xiaomi, check background autostart and battery restrictions.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = { requestAccess("battery") }) { Text("Open app settings") }
+    }
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val wide = maxWidth >= 740.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val spacing = Arrangement.spacedBy(14.dp)
+        val column = Modifier.verticalScroll(rememberScrollState()).padding(20.dp)
+        if (wide) {
+            Row(Modifier.widthIn(max = 1120.dp)) {
+                Column(Modifier.weight(1f).then(column), verticalArrangement = spacing) { preferences() }
+                Column(Modifier.weight(1.2f).verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = spacing) { permissions() }
+            }
+        } else Column(Modifier.widthIn(max = 640.dp).then(column), verticalArrangement = spacing) {
+            preferences()
+            permissions()
+        }
     }
 }
 
 @Composable
-private fun AccessCard(title: String, detail: String, granted: Boolean, action: () -> Unit) {
-    OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(if (granted) "Enabled" else "Not enabled", color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+private fun SettingsLink(icon: Int, label: String, action: () -> Unit) {
+    Surface(onClick = action) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Icon(painterResource(R.drawable.ic_later_outline), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(detail, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = action) { Text(if (granted) "Manage" else "Enable") }
-    } }
+    }
 }
+
+@Composable
+private fun AccessRow(title: String, detail: String, granted: Boolean, action: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            val label = if (granted) "Manage" else "Enable"
+            TextButton(onClick = action, modifier = Modifier.semantics { contentDescription = "$label $title" }) { Text(label) }
+        }
+        Text(if (granted) "Enabled" else "Not enabled", color = if (granted) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private enum class RuleField { Name, Marker, Reminder, ReminderOffset, SnoozeOffset, Duration }
+private class RuleError(val field: RuleField, val message: String)
 
 @Composable
 private fun RuleEditor(context: Context, original: Rule, calendars: List<CalendarSource>, busy: Boolean,
@@ -507,48 +586,71 @@ private fun RuleEditor(context: Context, original: Rule, calendars: List<Calenda
     var fixedDuration by rememberSaveable { mutableStateOf(original.hideMinutes != null) }
     var hideDuration by rememberSaveable { mutableStateOf((original.hideMinutes ?: 30).toString()) }
     var picker by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var issue by remember { mutableStateOf<RuleError?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        OutlinedTextField(name, { name = it }, label = { Text("Rule name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(marker, { marker = it }, label = { Text("Event marker") }, supportingText = { Text("For example #focus, in the event title or description") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    @Composable fun field(id: RuleField, label: String, value: String, hint: String? = null,
+        numeric: Boolean = false, change: (String) -> Unit) {
+        val problem = issue?.takeIf { it.field == id }
+        FormField(label, value, {
+            if (problem != null) issue = null
+            change(it)
+        }, numeric = numeric, multiline = id == RuleField.Reminder, hint = hint, problem = problem)
+    }
+
+    Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        field(RuleField.Name, "Rule name", name) { name = it }
+        field(RuleField.Marker, "Event marker", marker, "For example #focus, in the event title or description") { marker = it }
         OutlinedButton(onClick = { picker = "calendars" }, modifier = Modifier.fillMaxWidth()) {
             Text(if (selectedCalendars.isEmpty()) "All visible synced calendars" else "${selectedCalendars.size} calendar(s) selected")
         }
         HorizontalDivider()
-        Text("Custom reminder", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(reminder, { reminder = it }, label = { Text("Reminder text (optional)") }, supportingText = { Text("Use {event} for the event title. Leave empty for no reminder.") }, modifier = Modifier.fillMaxWidth())
-        NumberField("Remind before event (minutes)", reminderLead, { reminderLead = it })
+        Text("Custom reminder", style = MaterialTheme.typography.titleLarge)
+        field(RuleField.Reminder, "Reminder text (optional)", reminder,
+            "Use {event} for the event title. Leave empty for no reminder.") { reminder = it }
+        field(RuleField.ReminderOffset, "Remind before event (minutes)", reminderLead, numeric = true) { reminderLead = it }
         HorizontalDivider()
-        Text("Hide other apps' notifications", style = MaterialTheme.typography.titleMedium)
+        Text("Hide other apps' notifications", style = MaterialTheme.typography.titleLarge)
         OutlinedButton(onClick = { picker = "apps" }, modifier = Modifier.fillMaxWidth()) {
             Text(if (packages.isEmpty()) "Choose apps to snooze" else "${packages.size} app(s) selected")
         }
         if (packages.isNotEmpty()) {
-            NumberField("Start snooze before event (minutes)", lead, { lead = it })
+            field(RuleField.SnoozeOffset, "Start snooze before event (minutes)", lead, numeric = true) { lead = it }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(fixedDuration, { fixedDuration = it })
+                Checkbox(fixedDuration, { fixedDuration = it }, modifier = Modifier.semantics { contentDescription = "Hide for a fixed duration" })
                 Text("Hide for a fixed duration", Modifier.weight(1f))
             }
-            if (fixedDuration) NumberField("Duration from activation (minutes)", hideDuration, { hideDuration = it })
+            if (fixedDuration) field(RuleField.Duration, "Duration from activation (minutes)", hideDuration, numeric = true) { hideDuration = it }
             Text("Each rule snoozes only through its event's scheduled end. Overlapping or back-to-back rules for the same app share a $MAX_SNOOZE_MINUTES-minute limit from the first activation.", style = MaterialTheme.typography.bodySmall)
             Text("Existing snoozes keep their return time if you pause or change the rule.", style = MaterialTheme.typography.bodySmall)
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            val leadNumber = lead.toIntOrNull()
-            val reminderNumber = reminderLead.toIntOrNull()
-            val durationNumber = hideDuration.toIntOrNull()
-            if (leadNumber == null || reminderNumber == null || fixedDuration && packages.isNotEmpty() && durationNumber == null) {
-                error = "Enter whole numbers for timing values."
-            } else {
-                val edited = original.copy(name = name.trim(), marker = marker.trim(),
-                    leadMinutes = leadNumber, reminderText = reminder.trim(), reminderLeadMinutes = reminderNumber,
-                    calendarIds = selectedCalendars.toSet(), hiddenPackages = packages.toSet(),
-                    hideMinutes = if (fixedDuration && packages.isNotEmpty()) durationNumber else null)
-                error = edited.validationError()
-                if (error == null) onSave(edited)
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.medium, onClick = {
+            fun invalidMinutes(field: RuleField) {
+                issue = RuleError(field, "Enter a whole number of minutes.")
+            }
+            val reminderNumber = reminderLead.toIntOrNull() ?: return@Button invalidMinutes(RuleField.ReminderOffset)
+            val leadNumber = if (packages.isEmpty()) original.leadMinutes else
+                lead.toIntOrNull() ?: return@Button invalidMinutes(RuleField.SnoozeOffset)
+            val duration = if (fixedDuration && packages.isNotEmpty())
+                hideDuration.toIntOrNull() ?: return@Button invalidMinutes(RuleField.Duration)
+            else null
+            val edited = original.copy(name = name.trim(), marker = marker.trim(),
+                leadMinutes = leadNumber, reminderText = reminder.trim(), reminderLeadMinutes = reminderNumber,
+                calendarIds = selectedCalendars.toSet(), hiddenPackages = packages.toSet(), hideMinutes = duration)
+            val message = edited.validationError()
+            if (message == null) onSave(edited)
+            else {
+                // Keep marker validation in core, including support for non-Latin letters.
+                val field = when {
+                    edited.name.isBlank() -> RuleField.Name
+                    edited.copy(marker = "#focus").validationError() != message -> RuleField.Marker
+                    edited.reminderLeadMinutes !in 0..1440 -> RuleField.ReminderOffset
+                    edited.leadMinutes !in 0..1440 -> RuleField.SnoozeOffset
+                    edited.hideMinutes != null && edited.hideMinutes !in 1..MAX_SNOOZE_MINUTES -> RuleField.Duration
+                    else -> RuleField.Reminder
+                }
+                issue = RuleError(field, message)
             }
         }) { Text(if (busy) "Saving…" else "Save rule") }
         if (isExisting) TextButton(onClick = { confirmDelete = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Delete rule", color = MaterialTheme.colorScheme.error) }
@@ -564,19 +666,32 @@ private fun RuleEditor(context: Context, original: Rule, calendars: List<Calenda
             SelectionDialog("Choose apps to snooze",
                 if (apps == null) "Loading apps…" else "Select apps whose notifications you can safely delay.",
                 apps.orEmpty().map { Choice(it.packageName, it.label) }, packages.toSet(),
-                onChange = { packages = it.toList() }, onDone = { picker = null })
+                onChange = { packages = it.toList(); issue = null }, onDone = { picker = null })
         }
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this rule?") },
-        text = { Text("Future actions stop. Existing notification snoozes keep their original timer.") },
+        text = { Text("Future actions stop. Existing notification snoozes keep their original timer.", Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep rule") } })
 }
 
+// Keep long labels out of the outline and scroll the label, value and validation message together.
 @Composable
-private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+private fun FormField(label: String, value: String, onChange: (String) -> Unit, numeric: Boolean,
+    multiline: Boolean, hint: String?, problem: RuleError?) {
+    val reveal = remember { BringIntoViewRequester() }
+    Column(Modifier.bringIntoViewRequester(reveal), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(value, onChange, singleLine = !multiline, isError = problem != null,
+            keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                if (problem != null) error(problem.message)
+            })
+        if (problem != null) Text(problem.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        else if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    LaunchedEffect(problem) { if (problem != null) reveal.bringIntoView() }
 }
 
 private data class Choice(val id: String, val label: String)
@@ -584,25 +699,28 @@ private data class Choice(val id: String, val label: String)
 private fun SelectionDialog(title: String, detail: String, choices: List<Choice>, selected: Set<String>,
     onChange: (Set<String>) -> Unit, onDone: () -> Unit) {
     var search by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDone, title = { Text(title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(detail, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(search, { search = it }, label = { Text("Search") }, singleLine = true)
-            Row {
-                TextButton(onClick = { onChange(emptySet()) }) { Text("Clear selection") }
-                Text("${selected.size} selected", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.bodySmall)
-            }
-            LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                items(choices.filter { it.label.contains(search, ignoreCase = true) }, key = { it.id }) { choice ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(choice.id in selected, { checked -> onChange(if (checked) selected + choice.id else selected - choice.id) })
-                        Text(choice.label, style = MaterialTheme.typography.bodyMedium)
-                    }
+    SettingsPanel(title, onDone) {
+        LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text(detail, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
+                    label = { Text("Search") }, singleLine = true)
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onChange(emptySet()) }) { Text("Clear selection") }
+                    Text("${selected.size} selected", style = MaterialTheme.typography.bodySmall)
                 }
-                if (choices.isEmpty()) item { Text("No items found. Check access and calendar sync in Setup.") }
+                HorizontalDivider()
             }
+            items(choices.filter { it.label.contains(search, ignoreCase = true) }, key = { it.id }) { choice ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(choice.id in selected, { checked -> onChange(if (checked) selected + choice.id else selected - choice.id) },
+                        modifier = Modifier.semantics { contentDescription = choice.label })
+                    Text(choice.label, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (choices.isEmpty()) item { Text("No items found. Check access and calendar sync in Setup.") }
         }
-    }, confirmButton = { TextButton(onClick = onDone) { Text("Done") } })
+    }
 }
 
 private fun readAccess(context: Context): Access {

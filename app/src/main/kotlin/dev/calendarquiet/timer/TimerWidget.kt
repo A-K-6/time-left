@@ -62,7 +62,6 @@ open class TimerWidget : AppWidgetProvider() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val views = RemoteViews(context.packageName, layout)
             val timer = state.active
-            val horizontal = layout == R.layout.timer_widget_small
             val now = System.currentTimeMillis()
             val running = timer != null && !timer.isPaused
             // A launcher hosts these views. Send only generic timer kinds to it.
@@ -131,7 +130,7 @@ open class TimerWidget : AppWidgetProvider() {
                     }
                 views.setTextViewText(R.id.widget_detail, detail)
                 views.setTextViewText(R.id.widget_primary, when {
-                    horizontal && next == TimerKind.FOCUS -> "Start"
+                    next == TimerKind.FOCUS -> "Start"
                     compact && next != TimerKind.FOCUS -> "Break"
                     else -> label
                 })
@@ -153,7 +152,7 @@ open class TimerWidget : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_extra, if (extra != null) View.VISIBLE else View.GONE)
                 if (extra != null) {
                     val (label, description) = when (extra) {
-                        TimerReceiver.START_PLAN -> "${state.focusMinutes} + ${state.longBreakMinutes}" to
+                        TimerReceiver.START_PLAN -> "${state.focusMinutes} focus\n+ ${state.longBreakMinutes} rest" to
                             "Start ${state.focusMinutes} minutes of focus with ${state.longBreakMinutes} minutes of rest planned"
                         TimerReceiver.DONE -> "Done" to "Done for now"
                         else -> "+1 min" to "Extend by one minute"
