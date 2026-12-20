@@ -107,6 +107,28 @@ class DesktopSessionTest {
         assertEquals(listOf(file.toFile()), folder.root.listFiles()!!.toList())
     }
 
+    @Test fun damagedCompletionFlagCannotRestartAndDoubleCreditAPastFocus() {
+        val store = StateStore(folder.root.toPath())
+        val file = store.directory.resolve("timer.properties")
+        val done = DesktopState().start(TimerKind.FOCUS, now - 2 * MINUTE, 1).tick(now)
+        store.save(done)
+        val original = Files.readString(file)
+        for ((key, value) in listOf("completed" to "tru", "longBreak" to "missing",
+                "every" to "0", "cycle" to "999", "focus" to "190")) {
+            val damaged = original.replace(Regex("(?m)^$key=.*$"), "$key=$value")
+            assertNotEquals(original, damaged)
+            Files.writeString(file, damaged)
+            assertThrows(key, IOException::class.java) { store.load() }
+            assertEquals(damaged, Files.readString(file))
+        }
+        for (key in listOf("completed", "kind")) {
+            Files.writeString(file, original.replace(Regex("(?m)^$key=.*$"), ""))
+            assertThrows(key, IOException::class.java) { store.load() }
+        }
+        Files.writeString(file, original)
+        assertEquals(1, store.load().tick(now).timers.focusFinishedAt.size)
+    }
+
     @Test fun processExitInsideSnapshotWriteLeavesADurableTimerAndReceiptForTheNextLaunch() {
         val directory = folder.root.toPath()
         val disk = StateStore(directory)

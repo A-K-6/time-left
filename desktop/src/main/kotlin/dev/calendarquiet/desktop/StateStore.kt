@@ -43,11 +43,24 @@ internal class StateStore(val directory: Path) {
         val values = Properties()
         Files.newInputStream(file).use { values.load(it) }
         fun read(key: String) = values.getProperty(key)
+        // A missing preference can predate the feature. A damaged value cannot
+        // safely be rewritten with a default, particularly a completion flag.
+        fun number(key: String, default: Int, range: IntRange): Int {
+            val saved = read(key) ?: return default
+            return saved.toIntOrNull()?.takeIf { it in range } ?: throw IOException("Invalid $key")
+        }
+        fun flag(key: String, default: Boolean): Boolean {
+            val saved = read(key) ?: return default
+            return saved.toBooleanStrictOrNull() ?: throw IOException("Invalid $key")
+        }
         val timer = read("kind")?.let {
             Countdown(read("id"), TimerKind.valueOf(it), read("title"),
                 read("startedAt").toLong(), read("endsAt").toLong(), pausedRemaining = read("paused")?.toLong())
         }
-        val completed = read("completed").toBoolean()
+        val completed = flag("completed", false)
+        if ((timer != null && read("completed") == null) ||
+            (timer == null && (completed || read("id") != null || read("endsAt") != null)))
+            throw IOException("Incomplete timer")
         val replica = read("replica")?.let {
             dev.calendarquiet.core.Replica.restore(it) ?: throw IOException("Unreadable sync history")
         }
@@ -62,19 +75,19 @@ internal class StateStore(val directory: Path) {
         }
         val timers = TimerState(
             replica = replica,
-            mirrored = replica != null && read("mirrored").toBoolean(),
-            longBreakMinutes = read("longBreak")?.toIntOrNull() ?: 15,
-            longBreakEvery = read("every")?.toIntOrNull() ?: 4,
+            mirrored = replica != null && flag("mirrored", false),
+            longBreakMinutes = number("longBreak", 15, 1..180),
+            longBreakEvery = number("every", 4, 1..12),
             active = timer.takeUnless { completed },
             completed = timer.takeIf { completed },
             focusFinishedAt = history,
             progress = progress,
-            focusesInCycle = read("cycle")?.toInt() ?: 0,
-            focusMinutes = read("focus")?.toInt()?.coerceIn(1, 180) ?: 25,
-            breakMinutes = read("break")?.toInt()?.coerceIn(1, 180) ?: 5,
+            focusesInCycle = number("cycle", 0, 0..12),
+            focusMinutes = number("focus", 25, 1..180),
+            breakMinutes = number("break", 5, 1..180),
         )
-        return DesktopState(timers, sound = read("sound") != "false", calendarPath = read("calendar"),
-            dark = read("dark").toBoolean())
+        return DesktopState(timers, sound = flag("sound", true), calendarPath = read("calendar"),
+            dark = flag("dark", false))
     }
 
     fun save(state: DesktopState) {
