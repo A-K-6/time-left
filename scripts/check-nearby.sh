@@ -71,6 +71,7 @@ pair() {
 }
 pair timing publisher scanner
 pair direct direct-publisher direct-scanner
+pair skew skew-publisher skew-scanner
 # The publisher joins a second bridge while running. Only that interface
 # reaches the scanner. Both clients have multicast unavailable.
 mkdir "$data/dual"

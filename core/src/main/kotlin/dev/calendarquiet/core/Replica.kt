@@ -38,6 +38,8 @@ private val editOrder = compareBy<SharedSession>({ it.phase != Phase.ACTIVE }, {
 
 class Replica private constructor(private val settings: List<Setting>, private val session: SharedSession?,
                                   private val finishes: Map<String, Long>) {
+    internal class ClockAhead : IllegalArgumentException()
+
     override fun equals(other: Any?) = other is Replica && settings == other.settings &&
         session == other.session && finishes == other.finishes
     override fun hashCode() = listOf(settings, session, finishes).hashCode()
@@ -77,7 +79,10 @@ class Replica private constructor(private val settings: List<Setting>, private v
         fun decode(encoded: String, now: Long = System.currentTimeMillis()): Replica = parse(encoded, now)
 
         private fun parse(encoded: String, now: Long?): Replica {
-            fun plausible(time: Long) = time >= 0 && (now == null || time <= now + 5 * MINUTE)
+            fun plausible(time: Long): Boolean {
+                if (now != null && time > now + 5 * MINUTE) throw ClockAhead()
+                return time >= 0
+            }
             require(encoded.length <= 70000)
             val input = DataInputStream(ByteArrayInputStream(Base64.getDecoder().decode(encoded)))
             fun id() = input.readUTF().also { require(UUID.fromString(it).toString() == it) }

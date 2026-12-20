@@ -73,6 +73,32 @@ object LanProbe {
                 }
             }
             await("mutual approval") { app.status().devices.singleOrNull()?.online == true }
+            if (mode == "skew") {
+                await("initial agreement") { app.status().devices.single().current }
+                dir.resolve("ready-${args[1]}").createNewFile()
+                await("both ready") { dir.resolve("ready-home").exists() && dir.resolve("ready-phone").exists() }
+                if (!host) synchronized(lock) {
+                    // This edit is outside TL1's five-minute window for eight seconds.
+                    // Let the receiver's real clock catch up without touching the host clock.
+                    state = Replica.record(state, state.withDurations(focus = 39),
+                        System.currentTimeMillis() + 5 * MINUTE + 8000)
+                    app.changed()
+                }
+                if (host) {
+                    await("clock warning") {
+                        app.status().devices.single().let {
+                            it.blocked && it.pending && !it.online && "clock" in it.detail.orEmpty().lowercase()
+                        }
+                    }
+                    check(read().focusMinutes == 25)
+                }
+                await("automatic clock recovery") {
+                    read().focusMinutes == 39 && app.status().devices.single().current
+                }
+                dir.resolve("done-${args[1]}").createNewFile()
+                await("both recovered") { dir.resolve("done-home").exists() && dir.resolve("done-phone").exists() }
+                return
+            }
             if (mode == "dual") {
                 if (host) {
                     edit { it.copy(breakMinutes = 21) }

@@ -90,7 +90,8 @@ class ReplicaTest {
         for (input in listOf("", "not base64", valid.dropLast(5), "a".repeat(70001))) {
             assertTrue(runCatching { Replica.decode(input,now) }.isFailure)
         }
-        assertTrue(runCatching { Replica.decode(valid,now-6*MINUTE) }.isFailure)
+        assertThrows(Replica.ClockAhead::class.java) { Replica.decode(valid,now-6*MINUTE) }
+        assertEquals(valid, Replica.decode(valid,now-5*MINUTE).encode())
     }
 
     @Test fun elapsedClockDriftDoesNotSplitTheLocalAndSharedCompletion() {

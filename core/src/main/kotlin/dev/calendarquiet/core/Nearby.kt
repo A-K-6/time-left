@@ -554,7 +554,19 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     val payload = ByteArray(input.readInt().also { require(it in 1..70000) })
                     input.readFully(payload)
                     require(digest(payload) == remoteHash)
-                    val remote = Replica.decode(String(payload, Charsets.US_ASCII))
+                    val remote = try {
+                        Replica.decode(String(payload, Charsets.US_ASCII))
+                    } catch (e: Exception) {
+                        // Keep the last confirmed state. A failed parse must never
+                        // leak the payload or look like an ordinary disconnection.
+                        connectedPeer {
+                            val detail = if (e is Replica.ClockAhead)
+                                "Check both clocks. Sync retries automatically as they catch up."
+                            else "Unreadable changes. Check for updates on both devices."
+                            peers[peer] = peers.getValue(peer).copy(blocked = true, detail = detail)
+                        }
+                        return
+                    }
                     if (!outgoing) send()
                     var before: Replica? = null
                     val next = transact { local ->
