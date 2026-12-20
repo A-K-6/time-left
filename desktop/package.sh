@@ -26,14 +26,18 @@ if [[ $platform == linux ]]; then
     jpackage --type app-image --dest "$build" --name "Time Left" --app-version "$version" \
         --input "$lib" --main-jar desktop.jar --main-class dev.calendarquiet.desktop.MainKt \
         --icon "$build/TimeLeft.png" --add-modules java.desktop,jdk.unsupported,jdk.localedata,jdk.charsets,java.net.http,jdk.httpserver,jdk.crypto.ec
-    tar -C "$build" -czf "$out/time-left-linux-$(uname -m).tar.gz" "Time Left"
+    read -r arch deb_arch < <(scripts/check-linux-packages.sh --image "$build/Time Left")
     if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
-        jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$out" \
+        jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$build" \
             --app-version "$version" --linux-app-release "$revision" --linux-shortcut \
             --linux-package-deps "python3-gi, gir1.2-ecal-2.0, evolution-data-server, gir1.2-dbusmenu-glib-0.4" --linux-package-name time-left \
             --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
             --description "Focus, break and calendar countdowns"
+        deb="$build/time-left_${version}-${revision}_${deb_arch}.deb"
+        test "$(dpkg-deb -f "$deb" Architecture)" = "$deb_arch"
+        mv "$deb" "$out/"
     fi
+    tar -C "$build" -czf "$out/time-left-linux-$arch.tar.gz" "Time Left"
 else
     # EventKit requires the macOS SDK. Bundle a helper for both architectures.
     [[ $(uname -s) == Darwin ]] || { echo "Build on macOS with Xcode command line tools." >&2; exit 1; }

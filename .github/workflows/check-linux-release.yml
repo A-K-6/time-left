@@ -1,0 +1,56 @@
+name: Check Linux release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+    paths:
+      - '.github/workflows/check-linux-release.yml'
+      - 'desktop/**'
+      - 'core/**'
+      - 'scripts/check-linux-packages.sh'
+      - 'scripts/check-desktop-upgrade.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            cpu: x86_64
+          - runner: ubuntu-24.04-arm
+            cpu: aarch64
+    name: Package and launch on ${{ matrix.cpu }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17.0.21+9'
+      - name: Build and verify both Linux packages
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$CPU"
+          sudo -n apt-get update -qq
+          sudo -n apt-get install -y --no-install-recommends binutils dpkg-dev fakeroot dbus-x11 \
+            libasound2t64 libxi6 libxrender1 libxtst6 xauth x11-utils xvfb fonts-dejavu-core
+          desktop/package.sh linux
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-linux-packages.sh artifacts/desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: |
+            artifacts/desktop/*.deb
+            artifacts/desktop/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
