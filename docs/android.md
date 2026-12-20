@@ -2,6 +2,14 @@
 
 This guide covers the Android app. [Release notes](../RELEASE_0.9.1_NOTES.md) · [Stable downloads](../README.md#download)
 
+## Install or update
+
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk) and choose **Install** or **Update**. If you already have 0.9.1, you can keep it.
+
+If you know your device’s ABI, these standalone APKs each save about 50 KB. Install one file. All use the same release certificate.
+
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86.apk)
+
 ## In 0.9.1
 
 **Today** opens on your timer. If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over. The app keeps your usual lengths.

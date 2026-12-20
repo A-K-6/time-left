@@ -16,15 +16,24 @@ Compare the downloaded file with the [release checksums](https://github.com/A-K-
 
 ### Mac
 
-1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg) for Apple silicon and Intel.
-2. Quit any running copy of Time Left. Double-click `time-left-macos.pkg` and follow the installer.
-3. Open **Time Left** in **Applications**.
+Choose the chip listed in **Apple menu → About This Mac**. Use Universal if you’re unsure or want one installer for both types of Mac. All three require macOS 12 or later.
 
-This installer is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
+[Apple silicon · 51.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-arm64.pkg) · [Intel · 46.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos-x86_64.pkg) · [Universal · 89.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg)
+
+Quit Time Left, double-click the downloaded PKG and open **Time Left** in **Applications**. If the universal version is already installed, you can keep it. The smaller downloads contain the same app.
+
+These installers are unsigned and unnotarized. If macOS blocks one, see [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 ### Linux
 
-On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+Run `uname -m` in a terminal to see which row to use. The graphical app requires X11 or XWayland.
+
+| Processor | Downloads |
+| --- | --- |
+| Intel / AMD (`x86_64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz) |
+| ARM64 (`aarch64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-aarch64.tar.gz) |
+
+On compatible Debian or Ubuntu systems, install the DEB and open Time Left from the applications menu. For a portable copy, extract the archive to a fresh folder and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together.
 
 ## Use the timer
 
@@ -134,18 +143,25 @@ desktop/package.sh linux
 desktop/package.sh macos
 ```
 
-The scripts put packages under `artifacts/desktop/`. The Linux build uses the host JDK's `jpackage` and creates a portable archive for the host CPU. It also produces a Debian package when `dpkg-deb` and `fakeroot` are available. Build the Mac ZIP on macOS with the Xcode command line tools and the macOS 14 SDK or later. The build compiles a universal Swift EventKit helper, which is available in packaged builds. It verifies pinned Eclipse Temurin 17 runtime downloads for both Mac architectures. The helper is ad-hoc signed. The app has no Developer ID signature or notarization.
+The scripts put packages under `artifacts/desktop/`. The Linux build uses the host JDK’s `jpackage` and `readelf` from binutils to create a portable archive for the host CPU. Build on native x86-64 or ARM64 Linux. The **Check Linux release** workflow launches the archive and DEB on both architectures. It also produces a Debian package when `dpkg-deb` and `fakeroot` are available. Build the Mac ZIP on macOS with the Xcode command line tools and the macOS 14 SDK or later. The build compiles a universal Swift EventKit helper, which is available in packaged builds. It verifies pinned Eclipse Temurin 17 runtime downloads for both Mac architectures. The helper is ad-hoc signed. The app has no Developer ID signature or notarization.
 
-To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after `desktop/package.sh macos`. It packages the app in `artifacts/desktop/time-left-macos.zip` using Apple’s `pkgbuild` and `productbuild` tools.
+After `desktop/package.sh macos`, use the [packaging revision](https://github.com/A-K-6/time-left/tree/85c4a80fcb51251d94ad3fe73349f4364b1f398e) or later to create all three installers from the same ZIP. Each single-processor package includes just its own runtime and the matching signed slices of the two native helpers.
+
+```sh
+desktop/packaging/macos-installer.sh
+desktop/packaging/macos-installer.sh arm64
+desktop/packaging/macos-installer.sh x86_64
+```
 
 ## Check a Mac release
 
 Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.1). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
-grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -
+file=time-left-macos-arm64.pkg  # use your downloaded filename
+grep -F "  $file" SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
 Before a new desktop release, update `desktop/src/main/resources/time-left-version.txt` and increment the build number in `desktop/packaging/Info.plist` (`CFBundleVersion`). The installer checks the build number on upgrade.
 
-For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. Only legacy `desktop-v*` or `macos-v*` releases containing the ZIP can use tag and ZIP checksum mode. The workflow tests installation and launch on Apple silicon and Intel. Download the installer from the `macos-installer` artifact. Browser quarantine, notifications and audio still need device checks.
+For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. For a matching combined release such as `v0.9.1`, enter its tag and universal PKG checksum to make smaller installers from that exact payload. Legacy `desktop-v*` and `macos-v*` tags accept the ZIP checksum. The workflow tests installation and launch on Apple silicon and Intel. The `macos-installer` artifact holds the universal PKG. For combined and source builds, `macos-native` holds the other two. Browser quarantine, notifications and audio still need device checks.

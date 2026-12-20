@@ -15,7 +15,24 @@ Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper p
 
 This release uses `dev.calendarquiet` and version `0.9.1` (code `18`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
 
-The [published 0.9.0 release](../RELEASE_0.9.0_NOTES.md) used Android code 17, Mac build 9 and Debian 0.9.0-1. Keep the existing app and bundle IDs. For the [0.9.1 release](../RELEASE_0.9.1_NOTES.md), check the APK against the previous signer and version, both Linux packages against the same JARs, and Mac short version 0.9.1 against build 10 and installer version 0.9.1.10. Keep the public download links on the published release until a new one is approved.
+The [published 0.9.0 release](../RELEASE_0.9.0_NOTES.md) used Android code 17, Mac build 9 and Debian 0.9.0-1. Keep the existing app and bundle IDs. For the [0.9.1 release](../RELEASE_0.9.1_NOTES.md), check the APK against the previous signer and version, both Linux formats on each architecture against the same JARs, and Mac short version 0.9.1 against build 10 and installer version 0.9.1.10. Keep the public download links on the published release until a new one is approved.
+
+## Standalone APKs by processor
+
+For 0.9.1 use the [packaging revision](https://github.com/A-K-6/time-left/tree/85c4a80fcb51251d94ad3fe73349f4364b1f398e). For direct downloads, keep the default APK from the build above. Copy it out of the Gradle output directory before enabling [ABI splits](https://developer.android.com/build/configure-apk-splits). Run this step separately from the app bundle build because the Android Gradle plugin applies splits to the entire module.
+
+```sh
+mkdir -p artifacts/android
+apk=app/build/outputs/apk/release
+cp "$apk/app-release-unsigned.apk" artifacts/android/
+./gradlew :app:assembleRelease -PtimeLeftAbiSplits=true
+scripts/check-android-abis.sh artifacts/android/app-release-unsigned.apk
+cp "$apk"/app-*-release-unsigned.apk artifacts/android/
+```
+
+The check compares each entry with the default APK. Each of `arm64-v8a`, `armeabi-v7a`, `x86` and `x86_64` keeps only its own native libraries. The universal build must include all four. Keep the same application ID, release code and signing key for these direct-download alternatives. Use the regular app bundle for Google Play.
+
+Sign the default APK and each of the four standalone APKs outside the checkout. Verify each file with `apksigner verify --verbose --print-certs`, `zipalign -c -P 16 4` and `aapt2 dump badging`. Compare the signer with the previous release, then check the version, SDK levels and native-code list.
 
 ## Sign the store builds
 
@@ -36,6 +53,8 @@ See [Android app signing](https://developer.android.com/studio/publish/app-signi
 
 ## Website and downloads
 
-Keep the platform versions, filenames and upgrade notes in the root README and `site/index.html` aligned with the published GitHub release. Check each link anonymously and confirm the tag points to the source used to build the packages.
+Keep the platform versions, file sizes, filenames and upgrade notes in the root README, release notes and `site/index.html` aligned with the published GitHub release. Check each link anonymously and confirm the tag points to the app source. Record the packaging revision separately when adding builds after publication.
+
+Keep `time-left-<version>.apk`, `time-left-macos.pkg`, `time-left_<version>-1_amd64.deb` and `time-left-linux-x86_64.tar.gz` for existing update checks and saved links. Name additional Android files `time-left-<version>-<abi>.apk`. Use the [desktop build instructions](../desktop/README.md#run-and-build-from-source) for the other installers. Include all downloadable packages in `SHA256SUMS.txt` and verify their published bytes against it.
 
 GitHub Pages serves the root of `gh-pages`. To publish the committed website from the repository root on main, run `git subtree push --prefix=site https://github.com/A-K-6/time-left.git gh-pages`. Check [the public page](https://a-k-6.github.io/time-left/) after deployment.
