@@ -165,7 +165,7 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   .block { padding: 46px 0; gap: 28px }
   .links { gap: 16px; font-size: 14px }
   .presets button { padding-inline: 7px }
-  figure:is([data-view=Phone], [data-view="Large text"]) a { aspect-ratio: .75 }
+  figure:is([data-view=Phone], [data-view=Devices], [data-view="Large text"]) a { aspect-ratio: .75 }
 }
 @media (max-width: 520px) {
   .android, .mac-builds { grid-template-columns: 1fr; gap: 10px }

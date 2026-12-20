@@ -99,12 +99,15 @@ for (const preset of presets) {
 }
 document.addEventListener('visibilitychange', tick);
 document.querySelector('#reset').onclick = reset;
-function openMacHelp() {
-  if (location.hash === '#mac') document.querySelector('#mac').open = true;
+function openHelp() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (target instanceof HTMLDetailsElement) target.open = true;
 }
-window.addEventListener('hashchange', openMacHelp);
-document.querySelector('a[href="#mac"]').onclick = () => document.querySelector('#mac').open = true;
-openMacHelp();
+window.addEventListener('hashchange', openHelp);
+for (const help of document.querySelectorAll('details[id]')) {
+  document.querySelector(`a[href="#${help.id}"]`)?.addEventListener('click', () => { help.open = true; });
+}
+openHelp();
 reset();
 demo.hidden = false;
 
