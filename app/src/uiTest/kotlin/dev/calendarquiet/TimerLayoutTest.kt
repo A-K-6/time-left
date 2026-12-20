@@ -118,6 +118,30 @@ class TimerLayoutTest {
         action("Manage")
     }
 
+    @Test fun deviceStartupIsOffByDefaultAndReversible() {
+        action("Devices").performClick()
+        action("Turn on local sync")
+        val startup = ui.onNodeWithContentDescription("Start sync after restart")
+        startup.performScrollTo().assertIsOff().performClick()
+        ui.activityRule.scenario.recreate()
+        action("Turn on local sync")
+        startup.performScrollTo().assertIsOn().performClick().assertIsOff()
+        action("Turn on local sync")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-port-night-mdpi")
+    fun enablingStartupRevealsItsRequirementWithLargeText() {
+        RuntimeEnvironment.setFontScale(1.7f)
+        ui.activityRule.scenario.recreate()
+        action("Devices").performTouchInput { click() }
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Turn on local sync").fetchSemanticsNodes().isNotEmpty() }
+        val startup = ui.onNodeWithContentDescription("Start sync after restart")
+        startup.performScrollTo().performTouchInput { click() }.assertIsOn()
+        ui.mainClock.advanceTimeBy(600)
+        ui.onNodeWithText("Turn on local sync to use this setting.").assertIsDisplayed()
+        startup.assertIsDisplayed()
+    }
+
     @Test fun ruleSwitchesHaveNamesSeparateFromTheirState() {
         action("Rules").performTouchInput { click() }
         val switches = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)

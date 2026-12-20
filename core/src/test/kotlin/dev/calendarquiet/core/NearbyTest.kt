@@ -7,6 +7,44 @@ import java.net.InetAddress
 class NearbyTest {
     @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
 
+    @Test fun startupNeedsEnabledSyncAnExistingIdentityAndAManualPairing() {
+        val root = directory.root
+        val prefs = root.resolve("nearby.properties")
+        val key = root.resolve("nearby.pem")
+        val peer = digest(byteArrayOf(1))
+        val saved = "enabled=true\npeer.$peer=Phone\n"
+        assertFalse(hasApprovedSync(root))
+        prefs.writeText(saved)
+        assertFalse(hasApprovedSync(root))
+        assertFalse(key.exists())
+        val id = Identity(root).id
+        assertTrue(hasApprovedSync(root))
+        assertEquals(saved, prefs.readText())
+        assertEquals(id, Identity(root).id)
+        assertEquals(setOf(prefs, key), root.listFiles()!!.toSet())
+        val other = digest(byteArrayOf(2))
+        val withLink = saved + "mesh=true\nlinked.$other=Laptop\nvia.$other=$peer\n"
+        prefs.writeText(withLink)
+        assertTrue(hasApprovedSync(root))
+        prefs.writeText(saved + "revoked.$other=true")
+        assertTrue(hasApprovedSync(root))
+        for (invalid in listOf(
+            "enabled=false\npeer.$peer=Phone", "enabled=true\nmesh=true\nlinked.$peer=Phone",
+            "enabled=true\npeer.broken=Phone", "enabled=true\npeer.$id=Self",
+            saved + "name=\\uXC09", saved + "revoked.$peer=true",
+            saved + "peer.$other=Tablet\nrevoked.$other=true",
+            withLink + "revoked.$other=true"
+        )) {
+            prefs.writeText(invalid)
+            assertFalse(invalid, hasApprovedSync(root))
+            assertEquals(invalid, prefs.readText())
+        }
+        prefs.writeText(saved)
+        key.writeText("broken")
+        assertFalse(hasApprovedSync(root))
+        assertEquals("broken", key.readText())
+    }
+
     @Test fun bluetoothConsentSurvivesNormalEditsAndIsRemovedByPairingReset() {
         val prefs = directory.root.resolve("nearby.properties")
         val peer = digest(byteArrayOf(3))

@@ -15,6 +15,14 @@ Local sync starts off. Every device keeps its own state and works without an acc
 
 A timer running at opt-in can join the timeline. A new focus completed entirely with sharing off stays private. Turning sync off pauses network traffic. It preserves keys, approvals and receipts, and does not undo changes already shared. Resuming can send changed presets and changes to a previously shared session.
 
+## Starting a saved session
+
+The [startup check](core/src/main/kotlin/dev/calendarquiet/core/NearbyStartup.kt) reads the existing identity and trust records without constructing a new identity. It requires enabled sync, at least one manual pairing and consistent peer approvals. Linked peers still depend on their manual sponsor. Startup is a device-local opt-in, absent from the sync protocol. A failed check leaves the saved data intact.
+
+- Android waits for the normal post-unlock boot broadcast or a package replacement. The receiver checks the local choice, battery restrictions, notification access and trust on the sync queue. The connected-device service checks again before connecting. A redelivered automatic request stays subject to the same checks.
+- Mac and Linux write one per-user login entry and record the selected launcher in the profile. A background launch checks both values, the profile lock and saved sync approval before starting a session. A second background launch exits. A manual launch signals the existing process over a private local socket. The signal carries no application data.
+- The ordinary LAN and optional Bluetooth paths still own reconnection. Recording and sharing choices remain independent. [Setup and recovery](docs/nearby-devices.md#start-automatically)
+
 ## Discovery and trust
 
 1. A local key and self-signed certificate identify each installation. The public ID is a certificate fingerprint. While looking for peers, UDP group `239.255.42.78:42878` receives the protocol marker, ID and listening port. These are visible to other LAN users. An idle client without peers or a pairing attempt skips sending. With all peers connected, advertising drops from every two seconds to every ten.

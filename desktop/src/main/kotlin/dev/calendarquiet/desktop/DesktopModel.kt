@@ -19,10 +19,12 @@ internal class DesktopModel(
             field = listener
             listener(deviceHeading)
         }
+    val startup = LoginStartup.current(store.directory)
     val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", initial.timers.replica, ::receive)
     val foreground = ForegroundRecorder(nearby.screenTime)
+    @Volatile var background = false
     init {
-        nearby.installBluetooth { DesktopBluetooth(it) }
+        nearby.installBluetooth { DesktopBluetooth(it) { bluetoothCommand(background) } }
         nearby.observeHeading { text ->
             SwingUtilities.invokeLater {
                 deviceHeading = text

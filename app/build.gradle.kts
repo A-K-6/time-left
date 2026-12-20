@@ -14,8 +14,8 @@ android {
             "dev.calendarquiet.PerformanceRunner" else "dev.calendarquiet.TimerSmokeRunner"
         minSdk = 33
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.9.5"
+        versionCode = 23
+        versionName = "0.9.6"
     }
     // Opt in for a separate assembleRelease run. App bundles handle ABI selection themselves.
     if (providers.gradleProperty("timeLeftAbiSplits").orNull == "true") {
@@ -55,6 +55,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     if (uiTests) {
         testImplementation("junit:junit:4.13.2")
+        testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
         testImplementation("org.robolectric:robolectric:4.18.1")
         testImplementation("androidx.compose.ui:ui-test-junit4")
         testImplementation("androidx.test.ext:junit:1.1.5")

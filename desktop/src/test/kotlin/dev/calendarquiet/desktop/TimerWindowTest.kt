@@ -16,6 +16,31 @@ import javax.swing.SwingUtilities
 class TimerWindowTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun loginKeepsAnExistingTimerHiddenAndDefersCalendarUntilManualOpen() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val now = System.currentTimeMillis()
+        val saved = DesktopState(panelMode = PanelMode.OFF, calendarPath = folder.newFile("calendar.ics").path)
+            .start(TimerKind.FOCUS, now).togglePause(now + 1)
+        store.save(saved)
+        val model = DesktopModel(store)
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model, background = true)
+            try {
+                window.addNotify()
+                assertTrue(window.isDisplayable)
+                assertFalse(window.isVisible)
+                assertFalse(model.schedule.loading)
+                assertNull(model.schedule.checkedAt)
+                window.showWindow()
+                assertTrue(window.isShowing)
+                assertTrue(model.schedule.loading)
+                assertEquals("Resume", window.rootPane.defaultButton.text)
+                assertEquals(saved, store.load())
+            } finally { window.dispose() }
+        }
+    }
+
     private fun exercise(test: (StateStore, (String) -> Unit) -> Unit) {
         assumeFalse("Needs a graphical desktop or Xvfb", GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())

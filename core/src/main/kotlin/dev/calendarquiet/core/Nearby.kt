@@ -76,10 +76,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     // The timer is the source of truth. A process kill can prevent close() from
     // persisting a pending bit, but cannot change the last hash the peer confirmed.
     private val agreements = mutableMapOf<String, String>()
-    private val peers = prefs.stringPropertyNames().filter { key ->
-        key.startsWith("peer.") || (key.startsWith("linked.") && meshEnabled &&
-            links.via[key.removePrefix("linked.")]?.let { prefs.containsKey("peer.$it") } == true)
-    }.associate {
+    private val peers = prefs.savedPeerKeys(links).associate {
         val id = it.substringAfter('.')
         val confirmed = prefs.getProperty("agreed.$id")
         if (confirmed != null) agreements[id] = confirmed

@@ -323,7 +323,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             }
         }
     }
-    if (showingDevices) DevicesDialog { showingDevices = false }
+    if (showingDevices) DevicesDialog(revision) { showingDevices = false }
     if (choosingCalendars) CalendarSourcesDialog(calendars, selectedCalendars, calendarLoading, calendarError, calendarSaving,
         onSelect = { ids ->
             calendarSaving = true

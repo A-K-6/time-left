@@ -10,6 +10,8 @@ on:
       - 'core/**'
       - 'scripts/check-linux-packages.sh'
       - 'scripts/check-desktop-upgrade.sh'
+      - 'scripts/check-desktop-startup.py'
+      - 'scripts/StartupFixture.java'
 
 permissions:
   contents: read
@@ -43,10 +45,14 @@ jobs:
           test "$(uname -m)" = "$CPU"
           sudo -n apt-get update -qq
           sudo -n apt-get install -y --no-install-recommends binutils dpkg-dev fakeroot dbus-x11 \
-            libasound2t64 libxi6 libxrender1 libxtst6 xauth x11-utils xvfb fonts-dejavu-core python3-gi
+            libasound2t64 libxi6 libxrender1 libxtst6 xauth x11-utils xvfb fonts-dejavu-core python3-gi \
+            xdotool desktop-file-utils
           /usr/bin/python3 -IB scripts/test_bluetooth.py
           desktop/package.sh linux
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-linux-packages.sh artifacts/desktop
+          dpkg-deb -x artifacts/desktop/*.deb "$RUNNER_TEMP/installed"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \
+            python3 -IB scripts/check-desktop-startup.py "$RUNNER_TEMP/installed/opt/time-left"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.cpu }}

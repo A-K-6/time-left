@@ -21,7 +21,9 @@ import java.time.format.DateTimeFormatter
 import javax.swing.*
 import javax.swing.border.MatteBorder
 
-internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean = false) : JFrame("Time Left") {
+internal class TimerWindow @JvmOverloads constructor(
+    private val model: DesktopModel, enablePanel: Boolean = false, background: Boolean = false,
+) : JFrame("Time Left") {
     constructor(store: StateStore, initial: DesktopState) : this(DesktopModel(store, initial))
 
     private var state = model.initial
@@ -137,7 +139,7 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
     private val settingsButton = button("Settings") { settings() }
     private val updates = model.updates
     private val nearby = model.nearby
-    private val devices = button("Devices") { showDevices(this, nearby) }.quiet().apply {
+    private val devices = button("Devices") { showDevices(this, nearby, model.startup) }.quiet().apply {
         toolTipText = "Nearby devices · up to date / trusted"
     }
     private val full = fullView()
@@ -146,7 +148,7 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
     private var lastVisible = System.currentTimeMillis()
     private val freshness = Timer(15_000) { refreshVisible() }
     private val statusPanel = if (enablePanel) TimerPanel(::panelAction) {
-        if (!closed && !isVisible) showTimer(mini = true)
+        if (!closed && !model.background && !isVisible) showTimer(mini = true)
     } else null
 
     init {
@@ -168,7 +170,7 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
         iconImage = logo(128)
         contentPane = full
         val mod = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
-        if (!mac) rootPane.registerKeyboardAction({ quit() }, KeyStroke.getKeyStroke(KeyEvent.VK_Q, mod),
+        if (!mac || background) rootPane.registerKeyboardAction({ quit() }, KeyStroke.getKeyStroke(KeyEvent.VK_Q, mod),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
         full.registerKeyboardAction({ switchCalendar(true) }, KeyStroke.getKeyStroke(KeyEvent.VK_2, mod),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
@@ -191,10 +193,16 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
             render()
         }
         updateBadge()
+        model.background = background
+        if (!background) startCalendar()
+        // Order startup before close and release of the single-instance lock.
+        if (nearby.enabled) model.session.storage.execute { runCatching { nearby.start() } }
+        tick()
+    }
+
+    private fun startCalendar() {
         schedule.start()
         freshness.start()
-        if (nearby.enabled) kotlin.concurrent.thread(isDaemon = true) { runCatching { nearby.start() } }
-        tick()
     }
 
     private fun refreshVisible(activated: Boolean = false) {
@@ -350,6 +358,14 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
 
     fun showWindow() {
         isVisible = true
+        if (model.background) {
+            model.background = false
+            if (mac && Desktop.isDesktopSupported()) {
+                val desktop = Desktop.getDesktop()
+                if (desktop.isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) desktop.requestForeground(true)
+            }
+            startCalendar()
+        }
         extendedState = extendedState and ICONIFIED.inv()
         toFront()
         rootPane.defaultButton?.requestFocusInWindow()
@@ -605,7 +621,10 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
         val windowTitle = if (active != null) formatCountdown(state.remaining(now)) +
             (if (paused) " · Paused" else "") + " — Time Left" else "Time Left"
         if (title != windowTitle) title = windowTitle
-        statusPanel?.display(state, now)
+        // A quiet Mac login needs a menu item before the first timer. Respect
+        // an explicit Off and return to the saved policy when the user opens us.
+        val idleMenu = mac && model.background && state.panelMode == PanelMode.TIMERS
+        statusPanel?.display(if (idleMenu) state.copy(panelMode = PanelMode.ALWAYS) else state, now)
         smallTitle.text = when {
             finished != null -> "Next · " + modeName(mode)
             paused -> "Paused"
@@ -744,7 +763,7 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
             add(goal, "h 34!")
             add(JSeparator(), "span, growx, gapy 6")
             add(label("On this computer", 16, strong = true), "span, split 2, growx")
-            add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby) }.quiet().withSymbol(Symbol.DEVICES))
+            add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby, model.startup) }.quiet().withSymbol(Symbol.DEVICES))
             add(sound, "span, split 2, growx")
             add(appearance)
             add(panel("insets 0, gap 12, fillx", "[grow,fill][]").apply {

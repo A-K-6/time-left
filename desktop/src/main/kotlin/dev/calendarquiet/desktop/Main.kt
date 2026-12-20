@@ -2,6 +2,7 @@ package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.fonts.inter.FlatInterFont
 import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.hasApprovedSync
 import java.awt.*
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
@@ -26,27 +27,50 @@ private fun stateDirectory(): Path {
     return (base ?: home.resolve(".local/state")).resolve("time-left")
 }
 
-// A second Linux launcher click can reach a window hidden in the panel. This local
+// A manual launcher click can reach a window even without a panel. This local
 // socket accepts no payload or commands. The existing profile lock still owns storage.
-private class Launcher(private val path: Path) : AutoCloseable {
+private class Launcher(directory: Path) : AutoCloseable {
     private var server: ServerSocketChannel? = null
     private var inode: Any? = null
+    // Leave an unrelated file or symlink alone, including during activation.
+    private val path by lazy {
+        val primary = directory.resolve("activate.sock")
+        if (Files.exists(primary, NOFOLLOW_LINKS) && !isSocket(primary)) directory.resolve("activate-1.sock")
+        else primary
+    }
+
+    private fun isSocket(file: Path) =
+        (Files.getAttribute(file, "unix:mode", NOFOLLOW_LINKS) as Int) and 0xF000 == 0xC000
+
+    // macOS and Linux bound sockaddr_un to about 100 bytes. A temporary private
+    // alias shortens the lookup only. The socket itself stays in the profile.
+    private fun <T> address(use: (UnixDomainSocketAddress) -> T): T {
+        if (path.toString().toByteArray().size < 100) return use(UnixDomainSocketAddress.of(path))
+        val temp = Files.createTempDirectory(Path.of("/tmp"), "time-left-")
+        val alias = temp.resolve("p")
+        try {
+            Files.createSymbolicLink(alias, path.parent)
+            return use(UnixDomainSocketAddress.of(alias.resolve(path.fileName)))
+        } finally {
+            Files.deleteIfExists(alias)
+            Files.delete(temp)
+        }
+    }
 
     fun reopen() = runCatching {
-        SocketChannel.open(UnixDomainSocketAddress.of(path)).use { true }
+        isSocket(path) && address { SocketChannel.open(it).use { true } }
     }.getOrDefault(false)
 
-    fun listen(window: TimerWindow) {
-        try {
+    fun listen(window: TimerWindow): Boolean {
+        return try {
             // A crash can leave a stale socket. Never remove another type of file.
             if (Files.exists(path, NOFOLLOW_LINKS)) {
-                val mode = Files.getAttribute(path, "unix:mode", NOFOLLOW_LINKS) as Int
-                if (mode and 0xF000 != 0xC000) return
+                if (!isSocket(path)) return false
                 Files.delete(path)
             }
             val listener = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
             server = listener
-            listener.bind(UnixDomainSocketAddress.of(path))
+            address { listener.bind(it) }
             inode = Files.getAttribute(path, "unix:ino", NOFOLLOW_LINKS)
             Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"))
             thread(isDaemon = true, name = "Time Left launcher") {
@@ -57,9 +81,10 @@ private class Launcher(private val path: Path) : AutoCloseable {
                     }
                 } catch (_: java.io.IOException) { /* Closed with the profile. */ }
             }
+            true
         } catch (_: Exception) {
-            // Filesystems without local sockets and unusually long paths still support the panel.
             close()
+            false
         }
     }
 
@@ -75,32 +100,45 @@ private class Launcher(private val path: Path) : AutoCloseable {
     }
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    val background = args.contentEquals(arrayOf(BACKGROUND))
+    // Finder may supply a process serial number. Never turn malformed login
+    // arguments into a manual launch or an activation of the current owner.
+    if (!background && args.isNotEmpty() && !(mac && args.singleOrNull()?.startsWith("-psn_") == true)) return
     System.setProperty("apple.awt.application.name", "Time Left")
+    if (mac && background) System.setProperty("apple.awt.UIElement", "true")
     val directory = stateDirectory()
-    val launcher = if (mac) null else Launcher(directory.resolve("activate.sock"))
+    val launcher = Launcher(directory)
     fun problem() = JOptionPane.showMessageDialog(null,
         "Time Left couldn’t read its saved data. Check file permissions and back up the folder before restoring it.\n$directory",
         "Time Left", JOptionPane.ERROR_MESSAGE)
     val model = try {
+        if (background && !Files.isDirectory(directory)) return
         Files.createDirectories(directory)
-        val channel = FileChannel.open(directory.resolve("app.lock"), CREATE, WRITE)
+        val channel = FileChannel.open(directory.resolve("app.lock"), CREATE, WRITE, NOFOLLOW_LINKS)
         try {
-            if (channel.tryLock() == null) {
-                channel.close()
-                if (launcher?.reopen() == true) return
-                SwingUtilities.invokeLater {
-                    JOptionPane.showMessageDialog(null, "Time Left is already running. Check the taskbar or tray.")
+            // A manual click may arrive while login is still loading the profile.
+            // Retry both activation and ownership in case the quiet launch exits.
+            var attempts = 0
+            while (channel.tryLock() == null) {
+                if (background || launcher.reopen()) return channel.close()
+                if (++attempts >= 100) {
+                    SwingUtilities.invokeLater {
+                        JOptionPane.showMessageDialog(null, "Time Left is already running. Check the taskbar or tray.")
+                    }
+                    return channel.close()
                 }
-                return
+                Thread.sleep(60)
             }
-            DesktopModel(StateStore(directory)) { launcher?.close(); channel.close() }
+            if (background && (!LoginStartup.current(directory).status().ready ||
+                    !hasApprovedSync(directory.toFile()))) return channel.close()
+            DesktopModel(StateStore(directory)) { launcher.close(); channel.close() }
         } catch (e: Exception) {
             channel.close()
             throw e
         }
     } catch (_: Exception) {
-        SwingUtilities.invokeLater { problem() }
+        if (!background) SwingUtilities.invokeLater { problem() }
         return
     }
     SwingUtilities.invokeLater {
@@ -108,7 +146,7 @@ fun main() {
             FlatInterFont.installBasic()
             FlatInterFont.installSemiBold()
             installAppearance(model.initial.dark)
-            val window = TimerWindow(model, enablePanel = true)
+            val window = TimerWindow(model, enablePanel = true, background = background)
             if (mac && Desktop.isDesktopSupported()) {
                 val desktop = Desktop.getDesktop()
                 desktop.addAppEventListener(java.awt.desktop.AppReopenedListener {
@@ -120,11 +158,13 @@ fun main() {
                     }
                 }
             }
-            launcher?.listen(window)
-            window.showWindow()
+            // Keep the frame displayable for AWT and launcher activation without mapping it.
+            if (background) window.addNotify() else window.showWindow()
+            // Never strand a hidden instance if the file system lacks local sockets.
+            if (!launcher.listen(window) && background) window.dispose()
         } catch (_: Exception) {
             model.close()
-            problem()
+            if (!background) problem()
         }
     }
 }

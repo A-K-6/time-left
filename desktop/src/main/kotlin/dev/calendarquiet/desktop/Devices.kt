@@ -3,13 +3,16 @@ package dev.calendarquiet.desktop
 import dev.calendarquiet.core.Nearby
 import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import java.util.concurrent.Executors
 import javax.imageio.ImageIO
 import javax.swing.*
 
-internal fun showDevices(parent: JFrame, nearby: Nearby) = DeviceWindow(parent, nearby).open()
+internal fun showDevices(parent: JFrame, nearby: Nearby, startup: LoginStartup) =
+    DeviceWindow(parent, nearby, startup).open()
 
 // Read metadata before allocating pixels. A camera photo can be much larger than the code.
 internal fun invitationFromImage(file: File): String {
@@ -29,7 +32,8 @@ internal fun invitationFromImage(file: File): String {
     return PairingQr.read(image.getRGB(0, 0, w, h, null, 0, w), w, h)
 }
 
-private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog(parent, "Nearby devices", true) {
+private class DeviceWindow(parent: JFrame, private val nearby: Nearby, private val startup: LoginStartup) :
+    JDialog(parent, "Nearby devices", true) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "Time Left device controls").apply { isDaemon = true } }
     private val body = column("insets 12 22 20 22, wrap, fillx, gapy 10", "[0:0,grow,fill]")
     private val progress = label("Checking devices…", 13, muted)
@@ -38,11 +42,12 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
     private var refreshing = false
     private var legacy = false
     private var showPairing = false
-    private val showQr = button("Show QR") { legacy = false; submit(nearby::invite) }.primary()
+    private val showQr = button("Show QR") { legacy = false; submit(work = nearby::invite) }.primary()
     private var lastCode: String? = null
     private var lastImage: BufferedImage? = null
     private val lastUpdates = mutableMapOf<String, JLabel>()
     private var latest: NearbyStatus? = null
+    private var login: LoginStatus? = null
 
     fun open() {
         defaultCloseOperation = DISPOSE_ON_CLOSE
@@ -62,6 +67,12 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         pack()
         fit(560, 560, 460, 360)
         setLocationRelativeTo(parent)
+        addWindowListener(object : WindowAdapter() {
+            override fun windowActivated(e: WindowEvent) {
+                // Recheck the OS switch after returning from login settings.
+                if (login != null && !busy) submit(refreshLogin = true)
+            }
+        })
         val timer = Timer(600) { if (previous?.enabled == true && !busy && !refreshing) submit() }
         val ages = Timer(60_000) {
             latest?.devices?.forEach { peer -> lastUpdates[peer.id]?.text = peer.lastUpdate() }
@@ -78,7 +89,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         }
     }
 
-    private fun submit(work: (() -> Unit)? = null) {
+    private fun submit(failureMessage: String? = null, refreshLogin: Boolean = false, work: (() -> Unit)? = null) {
         if (busy) return
         if (work != null) {
             busy = true
@@ -87,9 +98,11 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         }
         refreshing = true
         val useLegacy = legacy
+        val cachedLogin = login.takeIf { work == null && !refreshLogin }
         worker.execute {
             val result = runCatching { work?.invoke() }
             val status = nearby.status()
+            val registration = cachedLogin ?: startup.status()
             val code = status.code?.takeIf { status.request == null }?.let { if (useLegacy) it.substringBefore('@') else it }
             if (lastCode != code) {
                 lastCode = code
@@ -108,16 +121,18 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                 if (work != null || previous == null) {
                     busy = false
                     progress.foreground = if (result.isSuccess) muted else warning
-                    progress.text = when (result.exceptionOrNull()) {
-                        null -> "Direct device sync"
-                        is java.io.IOException -> "Check storage and network access. Try again."
+                    progress.text = when {
+                        result.isSuccess -> "Direct device sync"
+                        failureMessage != null -> failureMessage
+                        result.exceptionOrNull() is java.io.IOException -> "Check storage and network access. Try again."
                         else -> "Check the code, device name or image and try again."
                     }
                 }
                 // Do not steal focus or a code selection on every heartbeat.
                 latest = status
                 val key = status.copy(devices = status.devices.map { it.copy(lastSync = 0L) })
-                if (key != previous || work != null) {
+                if (key != previous || work != null || login != registration) {
+                    login = registration
                     render(status, code, image)
                     previous = key
                 }
@@ -127,7 +142,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
 
     private fun note(text: String) = body.add(paragraph(text), "wmin 0")
 
-    private fun action(title: String, work: () -> Unit) = button(title) { submit(work) }
+    private fun action(title: String, work: () -> Unit) = button(title) { submit(work = work) }
 
     private fun render(status: NearbyStatus, code: String?, image: BufferedImage?) {
         val pairing = status.joining || status.request != null || code != null
@@ -146,6 +161,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                 body.add(label("Pair another device", 16, strong = true))
                 pairingOptions(status)
             }
+            login?.let { loginControls(status, it) }
             trustedDevices(status)
             if (status.enabled) connections(status)
         }
@@ -158,6 +174,29 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
             fun JButton.key() = name ?: accessibleContext.accessibleName
             body.components.filterIsInstance<JButton>().singleOrNull { it.key() == focused.key() }
                 ?.requestFocusInWindow()
+        }
+    }
+
+    private fun loginControls(status: NearbyStatus, choice: LoginStatus) {
+        fun change(enabled: Boolean) = submit("Couldn’t change startup. Check file permissions.") { startup.setEnabled(enabled) }
+        body.add(JSeparator())
+        val paired = status.enabled && status.devices.isNotEmpty()
+        val state = when {
+            !choice.selected -> "Off"
+            !choice.ready || !paired || status.id == null -> "Paused"
+            else -> "On"
+        }
+        body.add(label("Startup · $state", 16, strong = true), "split 2, growx")
+        val action = if (choice.selected) "Turn off startup" else "Start at login"
+        body.add(button(action) { change(!choice.selected) }.quiet().apply {
+            name = "login-toggle"
+            isEnabled = choice.selected || (paired && choice.canEnable)
+        })
+        if (!paired) note("Turn on local sync and pair a device to start at login.")
+        else note("Reconnect in the background at login. Recording settings stay the same.")
+        choice.message?.let { note(it) }
+        if (choice.selected && choice.canEnable && paired) {
+            body.add(button("Update startup") { change(true) })
         }
     }
 
@@ -310,7 +349,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                         "each other device before pairing again."),
                     "Reset pairing?", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
                     null, arrayOf("Cancel", "Reset pairing"), "Cancel")
-                if (answer == 1) submit(nearby::resetPairing)
+                if (answer == 1) submit(work = nearby::resetPairing)
             }.quiet().apply { foreground = danger }, "align left")
         }
     }

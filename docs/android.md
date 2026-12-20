@@ -1,16 +1,22 @@
 # Android guide
 
-This guide covers the Android app. [Release notes](../RELEASE_0.9.5_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [Release notes](../RELEASE_0.9.6_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.5/time-left-0.9.5-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86.apk)
 
-## In 0.9.5
+## After a restart
+
+On a paired phone or tablet, turn on **Devices → Start sync after restart**. This new option in 0.9.6 is off by default on each device. Time Left can then resume sync after the first unlock following a restart or an app update. Look for the **Time Left · Device sync** notification. No timer screen opens.
+
+Allow notifications, including the **Nearby devices** channel, for automatic startup. If Android restricts background activity, open Time Left to reconnect. Turning off startup leaves the current session running. **Turn off sync** also stops the connection and keeps your trusted devices. [Startup checks and recovery](nearby-devices.md#start-automatically)
+
+## Using Time Left
 
 The timer opens on **Today**. Pick a duration under **Start focus**. Pause and resume in the same part of the screen. On a small phone, scroll for your daily goal and agenda. Wide tablets have a navigation rail and show the timer beside the agenda.
 

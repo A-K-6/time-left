@@ -1,5 +1,6 @@
 package dev.calendarquiet.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
@@ -21,6 +23,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
@@ -28,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.calendarquiet.NearbyService
+import dev.calendarquiet.NearbyStartup
+import dev.calendarquiet.StartupRestriction
 import dev.calendarquiet.bluetoothAllowed
 import dev.calendarquiet.bluetoothPermissions
 import dev.calendarquiet.core.BluetoothState
@@ -39,7 +44,7 @@ import kotlinx.coroutines.*
 import java.io.File
 
 @Composable
-internal fun DevicesDialog(onClose: () -> Unit) {
+internal fun DevicesDialog(revision: Int = 0, onClose: () -> Unit) {
     val context = LocalContext.current
     val nearby = context.quietApp.timers.nearby
     val scope = rememberCoroutineScope()
@@ -142,7 +147,10 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             TextButton(enabled = !busy, onClick = { perform { NearbyService.start(context) } }) { Text("Retry") }
         }
         val pairing = status.joining || status.request != null || status.code != null
-        if (!pairing) TrustedDevices(status, visible, busy) { revoking = it }
+        if (!pairing) {
+            StartupSetting(status, revision)
+            TrustedDevices(status, visible, busy) { revoking = it }
+        }
         status.id?.let { id ->
             HorizontalDivider()
             val code = status.code
@@ -289,6 +297,70 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             Text("Reset pairing", color = MaterialTheme.colorScheme.error)
         } },
         dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun StartupSetting(status: NearbyStatus, revision: Int) {
+    val context = LocalContext.current
+    val startup = remember(context) { NearbyStartup(context) }
+    var enabled by remember(startup, revision) { mutableStateOf(startup.enabled) }
+    var showResult by remember { mutableStateOf(false) }
+    val label = "Start sync after restart"
+    HorizontalDivider()
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(enabled, role = Role.Switch) {
+            startup.enabled = it
+            enabled = it
+            showResult = it
+        }
+        .semantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
+        Switch(checked = enabled, onCheckedChange = null)
+    }
+    Text("Reconnect to trusted devices after the first unlock or an app update.",
+        style = MaterialTheme.typography.bodyMedium)
+    if (!enabled) return
+    val restriction = if (status.enabled && status.devices.isNotEmpty())
+        remember(revision) { startup.restriction() } else null
+    val message = when {
+        !status.enabled -> "Turn on local sync to use this setting."
+        status.devices.isEmpty() -> "Pair a device first."
+        restriction == StartupRestriction.NOTIFICATIONS -> "Allow notifications for Time Left, including the Nearby devices channel."
+        restriction == StartupRestriction.BATTERY -> "Android restricts background activity. Check battery settings or open Time Left after restarting."
+        status.id == null -> "Setting saved. Tap Retry above to start sync now."
+        else -> "Look for the sync notification. Battery restrictions or a force stop can delay sync until you open Time Left."
+    }
+    val result = remember { BringIntoViewRequester() }
+    LaunchedEffect(showResult) {
+        if (showResult) {
+            result.bringIntoView()
+            showResult = false
+        }
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(result)) {
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (restriction != null) StartupSettingsLink(restriction, revision)
+    }
+}
+
+@Composable
+private fun StartupSettingsLink(restriction: StartupRestriction, revision: Int) {
+    val context = LocalContext.current
+    val notifications = restriction == StartupRestriction.NOTIFICATIONS
+    var unavailable by remember(restriction, revision) { mutableStateOf(false) }
+    TextButton(onClick = {
+        val intent = if (notifications) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            unavailable = true
+        } catch (_: SecurityException) {
+            unavailable = true
+        }
+    }) { Text(if (notifications) "Notification settings" else "App settings") }
+    if (unavailable) Text("Open Settings → Apps → Time Left.", style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

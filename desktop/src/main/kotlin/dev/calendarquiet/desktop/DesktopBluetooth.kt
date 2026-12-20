@@ -14,8 +14,11 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-private fun bluetoothCommand(): List<String> {
-    if (mac) return listOf(requireNotNull(System.getProperty("timeleft.bluetooth")))
+internal fun bluetoothCommand(background: Boolean): List<String> {
+    if (mac) return buildList {
+        add(requireNotNull(System.getProperty("timeleft.bluetooth")))
+        if (background) add(BACKGROUND)
+    }
     val script = requireNotNull(DesktopBluetooth::class.java.getResourceAsStream("/bluetooth.py"))
         .bufferedReader().use { it.readText() }
     return listOf("/usr/bin/python3", "-I", "-u", "-c", script)
@@ -42,7 +45,7 @@ private class ChannelListener : ServerSocket(0, 1, InetAddress.getByName("127.0.
  */
 internal class DesktopBluetooth(
     private val receiver: BluetoothReceiver,
-    private val command: () -> List<String> = ::bluetoothCommand
+    private val command: () -> List<String>,
 ) : BluetoothRadio {
     private val control = Executors.newSingleThreadScheduledExecutor {
         Thread(it, "Time Left Bluetooth controls").apply { isDaemon = true }

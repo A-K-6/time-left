@@ -5,6 +5,7 @@ import java.awt.*
 import java.beans.PropertyChangeListener
 import java.awt.event.MouseWheelEvent
 import javax.swing.*
+import javax.swing.text.DefaultCaret
 
 /** Let long titles shrink inside a vertical viewport. Keep keyboard navigation in view, too. */
 internal open class Column(layout: LayoutManager?) : JPanel(layout), Scrollable {
@@ -157,7 +158,10 @@ internal fun Window.fit(width: Int, height: Int, minWidth: Int, minHeight: Int, 
     setSize(minOf(desiredWidth, area.width), minOf(desiredHeight, area.height))
 }
 
-internal fun paragraph(value: String, color: Color = muted) = JTextArea(value).apply {
+internal fun paragraph(value: String, color: Color = muted) = JTextArea().apply {
+    // Refreshing offscreen copy must not scroll the user's controls away.
+    (caret as? DefaultCaret)?.updatePolicy = DefaultCaret.NEVER_UPDATE
+    text = value
     isEditable = false
     isFocusable = false
     minimumSize = Dimension(0, 0)

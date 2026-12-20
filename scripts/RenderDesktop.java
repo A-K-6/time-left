@@ -28,12 +28,12 @@ public final class RenderDesktop {
         return new DesktopModel(store, store.load(), () -> kotlin.Unit.INSTANCE);
     }
 
-    private static JButton primary(Container parent) {
+    private static JButton button(Container parent, String label) {
         for (Component child : parent.getComponents()) {
             if (!child.isShowing()) continue;
-            if (child instanceof JButton b && "Start focus".equals(b.getText())) return b;
+            if (child instanceof JButton b && label.equals(b.getText())) return b;
             if (child instanceof Container group) {
-                var button = primary(group);
+                var button = button(group, label);
                 if (button != null) return button;
             }
         }
@@ -42,11 +42,15 @@ public final class RenderDesktop {
 
     private static void paint(TimerWindow window, Path file) {
         var pane = window.getContentPane();
-        var button = primary(pane);
+        var button = button(pane, "Start focus");
         if (button == null || !button.isEnabled() || button.getVisibleRect().height < button.getHeight()
                 || button.getVisibleRect().width < button.getWidth() || button.getHeight() < 32)
             throw new AssertionError("Start focus unavailable at " + window.getSize()
                     + (button == null ? "" : " has " + button.getVisibleRect() + " for " + button.getSize()));
+        capture(pane, file);
+    }
+
+    private static void capture(Container pane, Path file) {
         var image = new BufferedImage(pane.getWidth(), pane.getHeight(), BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
         try {
@@ -57,6 +61,57 @@ public final class RenderDesktop {
         } finally {
             graphics.dispose();
         }
+    }
+
+    // Swing can deliver the resize event before the vertical viewport has
+    // recomputed its extent. Capture only once Today is reachable below the dial.
+    private static void waitForStack(TimerWindow window) throws Exception {
+        for (int attempt = 0; attempt < 80; attempt++) {
+            var ready = new FutureTask<>(() -> {
+                window.validate();
+                var button = button(window.getContentPane(), "Start focus");
+                if (button == null) return false;
+                var workspace = SwingUtilities.getAncestorOfClass(Workspace.class, button);
+                if (workspace == null || workspace.getHeight() < workspace.getPreferredSize().height)
+                    return false;
+                var agenda = workspace.getComponent(1);
+                return agenda.getY() > 0 && agenda.getHeight() > 0 &&
+                        agenda.getY() + agenda.getHeight() <= workspace.getHeight();
+            });
+            SwingUtilities.invokeAndWait(ready);
+            if (ready.get()) return;
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Narrow timer did not expose a scrollable agenda");
+    }
+
+    private static void firstRunDevices(TimerWindow window, Path file) throws Exception {
+        SwingUtilities.invokeLater(() -> button(window, "Devices").doClick(0));
+        for (int attempt = 0; attempt < 160; attempt++) {
+            var ready = new FutureTask<>(() -> {
+                for (var owned : window.getOwnedWindows()) {
+                    if (!(owned instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                    dialog.validate();
+                    var sync = button(dialog, "Turn on local sync");
+                    var startup = button(dialog, "Start at login");
+                    if (sync == null || startup == null || startup.getHeight() == 0) continue;
+                    if (!sync.isEnabled() || startup.isEnabled())
+                        throw new AssertionError("Unexpected first-run sync or startup choice");
+                    for (var b : List.of(sync, startup)) {
+                        if (!b.getVisibleRect().getSize().equals(b.getSize()))
+                            throw new AssertionError("Clipped control: " + b.getText());
+                    }
+                    capture(dialog.getContentPane(), file);
+                    dialog.dispose();
+                    return true;
+                }
+                return false;
+            });
+            SwingUtilities.invokeAndWait(ready);
+            if (ready.get()) return;
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Cannot reach startup in Devices");
     }
 
     public static void main(String[] args) throws Exception {
@@ -82,11 +137,13 @@ public final class RenderDesktop {
                     paint(window, out.resolve(theme + ".png"));
                     window.setSize(520, 600);
                 });
+                waitForStack(window);
                 SwingUtilities.invokeAndWait(() -> {
                     window.validate();
                     if (window.getWidth() > 520) throw new AssertionError("Window cannot narrow to 520");
                     paint(window, out.resolve(theme + "-narrow.png"));
                 });
+                firstRunDevices(window, out.resolve(theme + "-devices.png"));
             } finally {
                 SwingUtilities.invokeAndWait(window::dispose);
             }

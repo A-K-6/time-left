@@ -11,6 +11,23 @@ Available from Android 0.8.0 and desktop 0.4.0. Local sync is off by default.
 
 Try a short focus on a computer. Pause on the tablet, resume on the phone and check that all connected devices show one completion. Leave a device offline, change a duration and reconnect. If the phone is the only link, wait for the relevant sync time before leaving either network.
 
+## Start automatically
+
+From 0.9.6, choose startup separately on each device in **Devices**. It starts off, including on an upgrade. Pair once and leave local sync on. This choice never grants a permission, turns on Bluetooth, adds a peer or changes screen time sharing.
+
+- **Android phone or tablet** — Turn on **Start sync after restart**. Unlock the device after a reboot. Android can also resume sync when it installs an update. Time Left requires notifications for automatic startup, including the **Nearby devices** channel. Look for **Time Left · Device sync**. If the device is restricted or you force-stop the app, open Time Left to reconnect.
+- **Mac** — Choose **Start at login** in the installed app. When you sign in, use the menu bar icon to show the timer. If you have turned the menu bar timer off, open Time Left from Applications. If needed, allow it under [Login Items](https://support.apple.com/guide/mac-help/open-items-automatically-when-you-log-in-mh15189/mac). macOS may ask again for local network access after an update.
+- **Linux** — Choose **Start at login** in the installed app or extracted portable copy. A desktop session with XDG autostart runs it in the background. Launch Time Left normally to open the existing session, including on desktops without a tray.
+
+<p align="center">
+  <a href="../site/screenshots/0.9.6/android-startup.png"><img alt="Start sync after restart on an Android phone" src="../site/screenshots/0.9.6/android-startup.png" width="32%"></a>
+  <a href="../site/screenshots/0.9.6/startup.png"><img alt="Startup on in the desktop Devices dialog" src="../site/screenshots/0.9.6/startup.png" width="54%"></a>
+</p>
+
+If you move the desktop app, open it in the new location and choose **Update startup**. If **Startup · Paused** appears, check local sync, your trusted devices and your system’s login settings. Time Left leaves changed or disabled system entries alone. A running desktop app still uses your current recording preferences, including when its window is hidden.
+
+Turn off **Start sync after restart** on Android or choose **Turn off startup** on desktop to stop future automatic starts. This keeps your current session. **Turn off sync** stops connections immediately and pauses startup without forgetting approved peers. Re-enable sync to use your saved choices again. To disconnect permanently, revoke the device. Neither option changes your local history.
+
 ## Link a Mac and tablet through a phone
 
 Update all three to 0.9.3 or newer. Keep the existing phone pairings. Open **Devices**, enable **Automatic links** on each device and let the phone connect to both. Wait until the Mac and tablet list each other. Pause a timer on one and resume on the other with the phone offline.
@@ -65,6 +82,6 @@ The newest session start wins. Within a session, stop or completion beats an off
 
 Local sync works offline. Discovery can announce a stable certificate fingerprint and listening port on UDP 239.255.42.78 port 42878. Other LAN users can see those announcements. No names or timer data are in them. State travels over mutual TLS with approved identities. Keep the identity file private and never copy it between devices. The app remembers approved devices’ private addresses, sync times and the last confirmed state fingerprint.
 
-Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Reopen after reboot or force-stop. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
+Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Open the app after a force-stop or if automatic startup is off. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.5.md) for test commands and hardware checks.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.6.md) for test commands and hardware checks.

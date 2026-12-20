@@ -9,6 +9,7 @@
 // little-endian LE PSM and a rotating lookup hint. The parent authenticates TLS.
 static NSString *const ServiceID = @"3a4026f1-8c43-4fc7-a849-3cc26a31ef61";
 static NSString *const ChannelID = @"eafc69e7-9e97-42e5-8934-bb807782d02a";
+static BOOL background;
 
 static NSData *Record(CBL2CAPPSM psm, NSString *hint) {
     if (psm < 128 || psm > 255 || hint.length != 16) return nil;
@@ -108,6 +109,7 @@ static BOOL Pump(NSInputStream *input, NSOutputStream *output, NSMutableData *pe
 
 @interface Radio : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate, CBPeripheralManagerDelegate>
 - (void)readCommands:(id)unused;
+- (void)command:(NSString *)line;
 - (void)tick;
 @end
 
@@ -154,9 +156,30 @@ static BOOL Pump(NSInputStream *input, NSOutputStream *output, NSMutableData *pe
     }
 }
 
+- (BOOL)authorized {
+    return CBManager.authorization == CBManagerAuthorizationAllowedAlways;
+}
+
+- (void)startManagers {
+    _central = [[CBCentralManager alloc] initWithDelegate:self queue:nil
+        options:background ? @{CBCentralManagerOptionShowPowerAlertKey: @NO} : nil];
+    _peripheral = [[CBPeripheralManager alloc] initWithDelegate:self queue:nil
+        options:background ? @{CBPeripheralManagerOptionShowPowerAlertKey: @NO} : nil];
+}
+
 - (void)refresh {
-    if (!_central) return;
     BOOL search = _wanted.count > 0;
+    if (!_central) {
+        if (!search) return;
+        // Check again on the next tick if access changes while the app is hidden.
+        // Creating a manager before authorization can display a permission prompt.
+        if (background && ![self authorized]) {
+            [self state:@"PERMISSION"];
+            return;
+        }
+        [self startManagers];
+        return; // CoreBluetooth calls back with the initial state.
+    }
     BOOL scan = _central.state == CBManagerStatePoweredOn;
     BOOL publish = _peripheral.state == CBManagerStatePoweredOn;
     if (_candidate && (!search || _probeDeadline.timeIntervalSinceNow <= 0)) [self finishProbe];
@@ -202,10 +225,6 @@ static BOOL Pump(NSInputStream *input, NSOutputStream *output, NSMutableData *pe
     if ([parts[0] isEqualToString:@"SET"]) {
         _hint = parts[1];
         _wanted = [NSSet setWithArray:[parts subarrayWithRange:NSMakeRange(2, parts.count - 2)]];
-        if (!_central && _wanted.count) {
-            _central = [[CBCentralManager alloc] initWithDelegate:self queue:nil];
-            _peripheral = [[CBPeripheralManager alloc] initWithDelegate:self queue:nil];
-        }
         [self refresh];
     } else if ([parts[0] isEqualToString:@"DROP"]) {
         [_links[parts[1]] close];
@@ -409,6 +428,7 @@ static int checkTransport(void) {
 int main(int argc, const char **argv) {
     @autoreleasepool {
         if (argc == 2 && !strcmp(argv[1], "--check")) return checkTransport();
+        background = argc == 2 && !strcmp(argv[1], "--background");
         Radio *radio = [Radio new];
         [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *timer) { [radio tick]; }];
         [NSThread detachNewThreadSelector:@selector(readCommands:) toTarget:radio withObject:nil];

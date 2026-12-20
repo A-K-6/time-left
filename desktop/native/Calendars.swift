@@ -2,6 +2,22 @@ import AppKit
 import CoreGraphics
 import EventKit
 import Foundation
+import ServiceManagement
+
+// A per-user LaunchAgent also works on Monterey. It may not be registered
+// until the next login. Never override a user or administrator's veto.
+if CommandLine.arguments.dropFirst().first == "--login-status" {
+    guard CommandLine.arguments.count == 3 else { exit(2) }
+    if #available(macOS 13, *) {
+        let url = URL(fileURLWithPath: CommandLine.arguments[2])
+        if SMAppService.statusForLegacyPlist(at: url) == .requiresApproval {
+            print("disabled")
+            exit(0)
+        }
+    }
+    print("allowed")
+    exit(0)
+}
 
 // The foreground query never initializes EventKit or requests Calendar access.
 if CommandLine.arguments.dropFirst().first == "--foreground" {
