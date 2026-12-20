@@ -5,17 +5,22 @@ import time
 import gi
 
 gi.require_version("ECal", "2.0")
-from gi.repository import ECal, EDataServer, ICalGLib as ICal
+from gi.repository import ECal, EDataServer, GLib, ICalGLib as ICal
 
 
 def read_calendar(source, ranges, hidden):
     key = source.get_uid()
     events = []
-    calendar = {"id": key, "name": source.get_display_name(), "events": events}
+    extension = source.get_extension(EDataServer.SOURCE_EXTENSION_CALENDAR)
+    calendar = {"id": key, "name": source.get_display_name(), "color": extension.get_color(),
+                "events": events}
     if key in hidden:
         return calendar
 
-    client = ECal.Client.connect_sync(source, ECal.ClientSourceType.EVENTS, 5, None)
+    # The local file backend never has to establish a remote connection.
+    # ECal's unsigned -1 sentinel skips only the remote connection wait.
+    wait = GLib.MAXUINT32 if extension.get_backend_name() == "local" else 5
+    client = ECal.Client.connect_sync(source, ECal.ClientSourceType.EVENTS, wait, None)
     zone = ICal.Timezone.get_builtin_timezone(sys.argv[1]) or ICal.Timezone.get_utc_timezone()
     client.set_default_timezone(zone)
 

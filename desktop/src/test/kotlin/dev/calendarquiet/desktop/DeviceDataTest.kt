@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeviceDataTest {
+    @Test fun useNativeCalendarColorsWhenAvailableWithoutRequiringANewHelper() {
+        val sources = parseDeviceCalendars("""[
+            {"id":"a","name":"Work","color":"#b58AEC","events":[]},
+            {"id":"b","name":"Home","color":"#000000","events":[]},
+            {"id":"c","name":"Old helper","events":[]},
+            {"id":"d","name":"Unknown color","color":"no color","events":[]},
+            {"id":"e","name":"Invalid provider","color":{},"events":[]}
+        ]""").sources
+        assertEquals(listOf(0xb58aec, 0, 0x346DB0, 0x346DB0, 0x346DB0), sources.map { it.color })
+    }
+
     @Test fun readOnlyEventsHandleDuplicatesAndRespectAvailability() {
         val busy = """{"title":"Test","start":100,"end":200,"busy":true,"allDay":false}"""
         val data = parseDeviceCalendars("""[{"id":"test","name":"Work","events":[

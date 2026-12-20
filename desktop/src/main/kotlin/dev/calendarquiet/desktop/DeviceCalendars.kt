@@ -115,7 +115,10 @@ internal fun parseDeviceCalendars(json: String): DeviceData {
                 allDay = value["allDay"].asBoolean, busy = value["busy"].asBoolean, editable = editable,
                 id = eventId ?: java.util.UUID.randomUUID().toString(), etag = version))
         }
-        CalendarSource(id, row["name"].asString, 0x346DB0, writable)
+        val color = row["color"]?.takeIf { it.isJsonPrimitive }?.asString
+            ?.takeIf { it.length == 7 && it.startsWith('#') }
+            ?.drop(1)?.toIntOrNull(16)?.takeIf { it in 0..0xffffff }
+        CalendarSource(id, row["name"].asString, color ?: 0x346DB0, writable)
     }
     return DeviceData(sources, events.distinctBy { event ->
         listOf(event.calendar, if (event.etag != null) event.id else null, event.title,

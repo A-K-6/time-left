@@ -1,3 +1,4 @@
+import CoreGraphics
 import EventKit
 import Foundation
 
@@ -21,8 +22,18 @@ struct Event: Encodable {
 }
 struct CalendarData: Encodable {
     let id, name: String
+    let color: String?
     let writable: Bool
     let events: [Event]
+}
+
+func sourceColor(_ color: CGColor?) -> String? {
+    guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let components = color?.converted(to: space, intent: .defaultIntent, options: nil)?.components,
+          components.count >= 3 else { return nil }
+    return "#" + components.prefix(3).map {
+        String(format: "%02x", Int((max(0, min(1, $0)) * 255).rounded()))
+    }.joined()
 }
 
 let store = EKEventStore()
@@ -116,7 +127,7 @@ let handleAccess: (Bool, Error?) -> Void = { granted, _ in
         let account = calendar.source?.title ?? ""
         let title = calendar.title
         let name = account.isEmpty ? title : "\(title) · \(account)"
-        calendars.append(CalendarData(id: id, name: name,
+        calendars.append(CalendarData(id: id, name: name, color: sourceColor(calendar.cgColor),
             writable: calendar.allowsContentModifications, events: events))
     }
     guard let data = try? JSONEncoder().encode(calendars) else { exit(3) }
