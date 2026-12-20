@@ -16,9 +16,12 @@ data class Countdown(
     val elapsedDeadline: Long? = null,
     val bootCount: Int = -1,
     val pausedRemaining: Long? = null,
+    // A one-session suggestion on this device. Like the title it stays off the sync wire.
+    val plannedBreakMinutes: Int? = null,
 ) {
     init {
         require(endsAt > startedAt) { "The end time must be in the future." }
+        require(plannedBreakMinutes == null || (kind == TimerKind.FOCUS && plannedBreakMinutes in 1..180))
         require(pausedRemaining == null || (canPause && pausedRemaining > 0 && pausedRemaining <= endsAt - startedAt))
     }
 
@@ -72,7 +75,8 @@ data class Countdown(
     }
 
     companion object {
-        fun duration(kind: TimerKind, minutes: Int, now: Long, elapsedNow: Long, boot: Int, title: String? = null): Countdown {
+        fun duration(kind: TimerKind, minutes: Int, now: Long, elapsedNow: Long, boot: Int, title: String? = null,
+                     plannedBreakMinutes: Int? = null): Countdown {
             require(kind == TimerKind.FOCUS || kind == TimerKind.BREAK || kind == TimerKind.LONG_BREAK)
             require(minutes in 1..180) { "Choose between 1 and 180 minutes." }
             return Countdown(kind = kind, title = title?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: when (kind) {
@@ -81,7 +85,7 @@ data class Countdown(
                 else -> "Short break"
             },
                 startedAt = now, endsAt = now + minutes * MINUTE,
-                elapsedDeadline = elapsedNow + minutes * MINUTE, bootCount = boot)
+                elapsedDeadline = elapsedNow + minutes * MINUTE, bootCount = boot, plannedBreakMinutes = plannedBreakMinutes)
         }
     }
 }
@@ -109,6 +113,7 @@ data class TimerState(
 ) {
     val nextBreakKind: TimerKind get() = if (focusesInCycle >= longBreakEvery) TimerKind.LONG_BREAK else TimerKind.BREAK
     val nextSessionKind: TimerKind get() = if (completed?.kind == TimerKind.FOCUS) nextBreakKind else TimerKind.FOCUS
+    val nextSessionMinutes: Int get() = completed?.plannedBreakMinutes ?: minutesFor(nextSessionKind)
     fun minutesFor(kind: TimerKind): Int = when (kind) {
         TimerKind.FOCUS -> focusMinutes
         TimerKind.LONG_BREAK -> longBreakMinutes
@@ -128,6 +133,7 @@ data class TimerState(
     // Only invalidate outstanding controls when the action or its target changes.
     fun withActionRevisionFrom(previous: TimerState): TimerState {
         val changed = active != previous.active || completed?.id != previous.completed?.id ||
+            nextSessionMinutes != previous.nextSessionMinutes ||
             nextSessionKind != previous.nextSessionKind || nextBreakKind != previous.nextBreakKind ||
             focusMinutes != previous.focusMinutes || breakMinutes != previous.breakMinutes ||
             longBreakMinutes != previous.longBreakMinutes

@@ -22,6 +22,8 @@ class TimerCoordinator(private val context: Context) {
     val store = TimerStore(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val notifications = TimerNotifications(context)
+    private val mutableOngoing = MutableStateFlow(notifications.showOngoing)
+    val showOngoing = mutableOngoing.asStateFlow()
     private val mutex = Mutex()
     private data class AlarmKey(val type: Int, val at: Long, val exact: Boolean)
     private data class PresentationKey(val revision: Long, val today: Int, val cycle: Int, val every: Int,
@@ -68,9 +70,10 @@ class TimerCoordinator(private val context: Context) {
         refreshLocked(forcePresentation, forceAlarm, restoreNotification)
     }
 
-    suspend fun startDuration(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true, title: String? = null) = mutex.withLock {
+    suspend fun startDuration(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true, title: String? = null,
+                              plannedBreak: Int? = null) = mutex.withLock {
         refreshLocked()
-        startDurationLocked(kind, minutes, rememberDuration, title)
+        startDurationLocked(kind, minutes, rememberDuration, title, plannedBreak = plannedBreak)
     }
 
     suspend fun startSuggestedFocus(suggestions: TimerSuggestions, minutes: Int, title: String) = mutex.withLock {
@@ -88,10 +91,13 @@ class TimerCoordinator(private val context: Context) {
     }
 
     private fun startDurationLocked(kind: TimerKind, minutes: Int, rememberDuration: Boolean = true,
-                                    title: String? = null, replacing: String? = null, now: Long = System.currentTimeMillis()) {
+                                    title: String? = null, replacing: String? = null, now: Long = System.currentTimeMillis(),
+                                    plannedBreak: Int? = null) {
         check(mutableState.value.active?.id == replacing) { "A timer is already running." }
-        val timer = Countdown.duration(kind, minutes, now, SystemClock.elapsedRealtime(), bootCount(), title)
         val previous = mutableState.value
+        val rest = kind == previous.nextSessionKind && previous.completed?.plannedBreakMinutes == minutes
+        val timer = Countdown.duration(kind, minutes, now, SystemClock.elapsedRealtime(), bootCount(),
+            if (rest) "Break" else title, plannedBreak)
         save(previous.copy(active = timer, completed = null,
             focusMinutes = if (rememberDuration && kind == TimerKind.FOCUS) minutes else previous.focusMinutes,
             breakMinutes = if (rememberDuration && kind == TimerKind.BREAK) minutes else previous.breakMinutes,
@@ -112,6 +118,12 @@ class TimerCoordinator(private val context: Context) {
     suspend fun saveSettings(focus: Int?, shortBreak: Int?, longBreak: Int?, every: Int?) = mutex.withLock {
         save(mutableState.value.withDurations(focus, shortBreak, longBreak, every))
         publish()
+    }
+
+    suspend fun setShowOngoing(enabled: Boolean) = mutex.withLock {
+        notifications.setShowOngoing(enabled)
+        mutableOngoing.value = enabled
+        refreshLocked(forcePresentation = true)
     }
 
     suspend fun saveDailyGoal(goal: Int) = mutex.withLock {
@@ -154,6 +166,10 @@ class TimerCoordinator(private val context: Context) {
         clearLocked()
     }
 
+    suspend fun dismissCompletion(id: String) = mutex.withLock {
+        if (mutableState.value.completed?.id == id) clearLocked()
+    }
+
     private fun clearLocked() {
         save(mutableState.value.copy(active = null, completed = null))
         publish()
@@ -170,9 +186,13 @@ class TimerCoordinator(private val context: Context) {
             TimerReceiver.RESUME -> current.active?.takeIf { it.isPaused }?.let { updatePauseLocked(it.id) }
             TimerReceiver.EXTEND -> current.active?.takeIf { it.canExtendBy(1) }?.let { extendLocked(it, 1) }
             TimerReceiver.STOP -> if (current.active != null) clearLocked()
+            TimerReceiver.DONE -> if (current.completed != null) clearLocked()
             TimerReceiver.START_FOCUS -> if (current.active == null) startDurationLocked(TimerKind.FOCUS, current.focusMinutes)
             TimerReceiver.START_BREAK -> if (current.active == null) startDurationLocked(current.nextBreakKind, current.minutesFor(current.nextBreakKind))
-            TimerReceiver.START_NEXT -> if (current.active == null) startDurationLocked(current.nextSessionKind, current.minutesFor(current.nextSessionKind))
+            TimerReceiver.START_NEXT -> if (current.active == null)
+                startDurationLocked(current.nextSessionKind, current.nextSessionMinutes, rememberDuration = false)
+            TimerReceiver.START_PLAN -> if (current.active == null)
+                startDurationLocked(TimerKind.FOCUS, current.focusMinutes, rememberDuration = false, plannedBreak = current.longBreakMinutes)
         }
     }
 
@@ -255,7 +275,8 @@ class TimerCoordinator(private val context: Context) {
             java.time.LocalDate.now(zone).toEpochDay())
         if (forcePresentation || presentation != presented ||
             (restoreNotification && timer != null && presentation.notificationsEnabled && !notifications.hasRunning())) {
-            if (timer == null) notifications.clearRunning() else notifications.running(timer, boot, state.revision)
+            if (timer == null || !presentation.notificationsEnabled) notifications.clearRunning()
+            else notifications.running(timer, boot, state.revision, state.mirrored)
             TimerWidget.render(context, state, boot)
             presented = presentation
         }

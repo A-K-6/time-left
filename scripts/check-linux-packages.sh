@@ -11,7 +11,7 @@ test "$(dpkg-deb -f "$deb" Package)" = "time-left"
 test "$(dpkg-deb -f "$deb" Architecture)" = "amd64"
 test "$(dpkg-deb -f "$deb" Version)" = "$version"
 depends=$(dpkg-deb -f "$deb" Depends)
-for dep in python3-gi gir1.2-ecal-2.0 evolution-data-server; do
+for dep in python3-gi gir1.2-ecal-2.0 evolution-data-server gir1.2-dbusmenu-glib-0.4; do
     [[ ", $depends, " == *", $dep, "* ]]
 done
 echo "time-left $version depends on $depends"
@@ -39,6 +39,7 @@ for root in "$tmp/Time Left" "$tmp/deb/opt/time-left"; do
     lib="$root/lib/app"
     test "$(unzip -p "$lib/desktop.jar" time-left-version.txt)" = "$release"
     unzip -tq "$lib/desktop.jar" dev/calendarquiet/desktop/EventEditor.class
+    unzip -tq "$lib/desktop.jar" panel.py
     for jar in core desktop; do
         cmp "$lib/$jar.jar" "desktop/build/install/time-left/lib/$jar.jar"
     done

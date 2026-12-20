@@ -7,6 +7,7 @@ case "$arch" in
     *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;;
 esac
 exec "$contents/runtime-$arch/Contents/Home/bin/java" \
+    "-Dtimeleft.panel=$contents/MacOS/Panel" \
     "-Dtimeleft.calendars=$contents/MacOS/Calendars" \
     "-Xdock:name=Time Left" "-Xdock:icon=$contents/Resources/TimeLeft.icns" \
     -cp "$contents/app/*" dev.calendarquiet.desktop.MainKt

@@ -1,8 +1,10 @@
 package dev.calendarquiet
 
+import kotlinx.coroutines.withTimeout
 import android.app.Activity
 import android.app.Instrumentation
 import android.app.NotificationManager
+import android.app.Notification
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -15,7 +17,7 @@ import dev.calendarquiet.core.formatCountdown
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.ui.agendaAt
-import dev.calendarquiet.ui.laterToday
+import dev.calendarquiet.core.laterToday
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
@@ -36,6 +38,7 @@ class TimerSmokeRunner : Instrumentation() {
         val prefs = context.getSharedPreferences("timers", 0)
         val sounds = context.getSharedPreferences("timer_sounds", 0)
         val saved = prefs.getString("state", null)
+        val ongoing = sounds.getBoolean("show_ongoing", true)
         val startSound = sounds.getBoolean("on_start", true)
         val finishSound = sounds.getBoolean("on_finish", true)
         var passed = 0
@@ -54,6 +57,7 @@ class TimerSmokeRunner : Instrumentation() {
                 }
                 var timers = context.quietApp.timers
                 timers.clear()
+                timers.setShowOngoing(true)
                 timers.saveSettings(25, 5, 15, 4)
                 val originalHistory = timers.state.value.focusFinishedAt
                 val at = System.currentTimeMillis()
@@ -129,20 +133,40 @@ class TimerSmokeRunner : Instrumentation() {
 
                 val runningNotice = notificationManager.activeNotifications.first { it.id == 700 }.notification
                 runOnMainSync {
-                    val content = runningNotice.contentView.apply(context, FrameLayout(context))
-                    check(content.findViewById<Chronometer>(R.id.notification_countdown).isCountDown)
-                    check(content.findViewById<Chronometer>(R.id.notification_countdown).visibility == View.VISIBLE)
-                    val public = runningNotice.publicVersion.contentView.apply(context, FrameLayout(context))
-                    check(public.findViewById<TextView>(R.id.notification_title).text.toString() == "Time Left")
+                    if (android.os.Build.VERSION.SDK_INT >= 36) {
+                        check(runningNotice.contentView == null)
+                        check(runningNotice.extras.getBoolean("android.requestPromotedOngoing"))
+                        check(runningNotice.hasPromotableCharacteristics())
+                        check(runningNotice.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+                        check(runningNotice.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                        check(runningNotice.publicVersion.extras.getString(Notification.EXTRA_TITLE) == "Time Left")
+                    } else {
+                        val content = runningNotice.contentView.apply(context, FrameLayout(context))
+                        check(content.findViewById<Chronometer>(R.id.notification_countdown).isCountDown)
+                        check(content.findViewById<Chronometer>(R.id.notification_countdown).visibility == View.VISIBLE)
+                        val public = runningNotice.publicVersion.contentView.apply(context, FrameLayout(context))
+                        check(public.findViewById<TextView>(R.id.notification_title).text.toString() == "Time Left")
+                    }
                     val rounding = Chronometer(context).apply {
                         isCountDown = true
-                        base = countdownChronometerBase(1500, SystemClock.elapsedRealtime())
+                        base = countdownChronometerBase(1500, SystemClock.elapsedRealtime(), android.os.Build.VERSION.SDK_INT >= 36)
                     }
                     check(rounding.text.toString() == "00:02") { "Native countdown rounded down: ${rounding.text}" }
                     rounding.stop()
                 }
                 messages.append("PASS: running notification has a real countdown; lock-screen content is private; fractional seconds round up\n"); passed++
 
+                timers.setShowOngoing(false)
+                timers.refresh(restoreNotification = true)
+                withTimeout(3_000) {
+                    while (notificationManager.activeNotifications.any { it.id == 700 }) delay(25)
+                }
+                check(!TimerCoordinator(context).showOngoing.value && timers.state.value.active == first)
+                timers.setShowOngoing(true)
+                withTimeout(3_000) {
+                    while (notificationManager.activeNotifications.none { it.id == 700 }) delay(25)
+                }
+                messages.append("PASS: ongoing controls turn off and back on without replacing the timer\n"); passed++
                 val runningRevision = timers.state.value.revision
                 TimerReceiver.action(context, TimerReceiver.PAUSE, runningRevision).send()
                 repeat(30) {
@@ -176,7 +200,7 @@ class TimerSmokeRunner : Instrumentation() {
                             timers.bootCount(), layout, compact)
                         val existing = widget(null).apply(context, FrameLayout(context))
                         val action = existing.findViewById<TextView>(R.id.widget_primary)
-                        check(action.contentDescription == "Start focus")
+                        check(action.contentDescription == "Start 25 min focus")
                         widget(first).reapply(context, existing)
                         check(action.contentDescription == "Pause") { "Running widget still announces an old action" }
                         widget(paused).reapply(context, existing)
@@ -184,6 +208,29 @@ class TimerSmokeRunner : Instrumentation() {
                     }
                 }
                 messages.append("PASS: reusing each launcher layout updates the spoken action from Start to Pause to Resume\n"); passed++
+                runOnMainSync {
+                    val density = context.resources.displayMetrics.density
+                    fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
+                    val start = System.currentTimeMillis()
+                    val lengthy = Countdown.duration(TimerKind.FOCUS, 125, start, 0, -1).pause(start + 2 * MINUTE, 0, -1)
+                    for ((width, height, layout) in listOf(Triple(80, 100, R.layout.focus_widget),
+                            Triple(140, 56, R.layout.timer_widget_small), Triple(252, 160, R.layout.timer_widget))) {
+                        val view = TimerWidget.views(context, TimerState(active = lengthy), timers.bootCount(),
+                            layout, layout != R.layout.timer_widget, wide = width >= 252).apply(context, FrameLayout(context))
+                        repeat(2) {
+                            view.measure(exact(width), exact(height))
+                            view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+                        }
+                        val clock = view.findViewById<TextView>(R.id.widget_idle)
+                        check(clock.layout.getEllipsisCount(0) == 0 && clock.layout.getLineEnd(0) == clock.text.length)
+                        val action = view.findViewById<TextView>(R.id.widget_primary)
+                        val rect = android.graphics.Rect()
+                        action.getDrawingRect(rect)
+                        (view as ViewGroup).offsetDescendantRectToMyCoords(action, rect)
+                        check(rect.top >= 0 && rect.bottom <= view.height && rect.height() >= (48 * density).toInt())
+                    }
+                }
+                messages.append("PASS: the smallest widgets fit a long paused countdown and the Resume target\n"); passed++
 
                 val extend = activeNotification.actions.single { it.title == "+1 min" }.actionIntent
                 val beforeExtension = timers.state.value.revision
@@ -239,6 +286,43 @@ class TimerSmokeRunner : Instrumentation() {
                 timers.clear()
                 messages.append("PASS: next-session widget action selects long break after fourth focus\n"); passed++
 
+                val ready = timers.state.value
+                timers.handleAction(TimerReceiver.START_PLAN, ready.revision)
+                val planned = timers.state.value.active!!
+                check(planned.plannedBreakMinutes == 15 && TimerStore(context).read().active == planned)
+                val expiredPlan = planned.copy(startedAt = now - 25 * MINUTE, endsAt = now, elapsedDeadline = null)
+                TimerStore(context).write(timers.state.value.copy(active = expiredPlan))
+                timers = TimerCoordinator(context)
+                timers.refresh()
+                val done = timers.state.value
+                check(done.completed?.id == planned.id && done.active == null && done.nextSessionMinutes == 15)
+                runOnMainSync {
+                    val widget = TimerWidget.views(context, done, timers.bootCount(), R.layout.timer_widget, false, wide = true)
+                        .apply(context, FrameLayout(context))
+                    check(widget.findViewById<TextView>(R.id.widget_idle).text == "15:00")
+                    check(widget.findViewById<TextView>(R.id.widget_extra).text == "Done")
+                }
+                timers.handleAction(TimerReceiver.START_NEXT, done.revision)
+                timers.handleAction(TimerReceiver.DONE, done.revision)
+                timers.dismissCompletion(planned.id)
+                val resting = timers.state.value
+                check(resting.active?.kind == TimerKind.BREAK && resting.focusesInCycle == 1)
+                check(resting.active?.durationMillis == 15 * MINUTE && resting.breakMinutes == 5)
+                runOnMainSync {
+                    val widget = TimerWidget.views(context, resting, timers.bootCount(), R.layout.timer_widget, false, wide = true)
+                        .apply(context, FrameLayout(context))
+                    check(widget.findViewById<TextView>(R.id.widget_title).text == "Break")
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 36) {
+                    withTimeout(3_000) {
+                        while (notificationManager.activeNotifications.none {
+                            it.id == 700 && it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Break"
+                        }) delay(25)
+                    }
+                }
+                timers.clear()
+                messages.append("PASS: planned rest survives recovery and starts only on request, preserving presets\n"); passed++
+
                 // Old v0.2.2 schema: migration keeps settings and history, adds safe defaults.
                 prefs.edit().putString("state", """{"focusMinutes":35,"breakMinutes":7,"focusFinishedAt":[$now]}""").commit()
                 val migrated = TimerStore(context).read()
@@ -282,7 +366,7 @@ class TimerSmokeRunner : Instrumentation() {
                 // NotificationManager dispatch is asynchronous; wait for the real post.
                 repeat(30) { if (notificationManager.activeNotifications.none { it.id == 701 }) delay(50) }
                 val finish = notificationManager.activeNotifications.first { it.id == 701 }.notification
-                check(finish.actions.single().title.toString() == "Start short break")
+                check(finish.actions.map { it.title.toString() } == listOf("Start short break", "Done"))
                 messages.append("PASS: due timer completes once and finish notification offers next break\n"); passed++
                 timers.saveDailyGoal(7)
                 timers.saveSettings(null, null, null, null)
@@ -313,8 +397,8 @@ class TimerSmokeRunner : Instrumentation() {
                 check(silentFinish.visibility == android.app.Notification.VISIBILITY_PRIVATE)
                 check(silentFinish.group != null && silentFinish.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY)
                 check(silentFinish.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0)
-                check(silentFinish.actions.single().title.toString() == "Start short break")
-                check(silentFinish.actions.single().actionIntent != null)
+                check(silentFinish.actions.map { it.title.toString() } == listOf("Start short break", "Done"))
+                check(silentFinish.actions.all { it.actionIntent != null })
                 timerNotifications.clearFinished()
                 messages.append("PASS: disabling finish sound keeps the notification and action on the same channel, with alerts suppressed\n"); passed++
 
@@ -331,8 +415,8 @@ class TimerSmokeRunner : Instrumentation() {
                 check(lateFinish.visibility == android.app.Notification.VISIBILITY_PRIVATE)
                 check(lateFinish.group != null && lateFinish.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY)
                 check(lateFinish.flags and android.app.Notification.FLAG_GROUP_SUMMARY == 0)
-                check(lateFinish.actions.single().title.toString() == "Start short break")
-                check(lateFinish.actions.single().actionIntent != null)
+                check(lateFinish.actions.map { it.title.toString() } == listOf("Start short break", "Done"))
+                check(lateFinish.actions.all { it.actionIntent != null })
                 timers.refresh()
                 check(timers.state.value.active == null && timers.state.value.focusFinishedAt.size == 1)
                 check(notificationManager.activeNotifications.first { it.id == 701 }.postTime == latePost.postTime)
@@ -423,7 +507,8 @@ class TimerSmokeRunner : Instrumentation() {
                     val focus = Countdown(kind = TimerKind.FOCUS, title = "PRIVATE_FOCUS_LABEL", startedAt = now,
                         endsAt = now + 5 * MINUTE, pausedRemaining = 4 * MINUTE)
                     for ((layout, compact) in listOf(R.layout.timer_widget to false, R.layout.timer_widget_small to true, R.layout.focus_widget to true)) {
-                        for ((timer, expectedLabel) in listOf(event to "Calendar countdown", focus to "Focus · paused")) {
+                        for ((timer, expectedLabel) in listOf(event to if (compact) "Event" else "Calendar countdown",
+                                focus to if (compact) "Paused" else "Paused · Focus")) {
                             val views = TimerWidget.views(context, TimerState(active = timer), timers.bootCount(), layout, compact)
                             val view = views.apply(context, FrameLayout(context))
                             check(view.findViewById<TextView>(R.id.widget_title).text.toString() == expectedLabel)
@@ -437,7 +522,7 @@ class TimerSmokeRunner : Instrumentation() {
             failure = exception
         } finally {
             prefs.edit().putString("state", saved).commit()
-            sounds.edit().putBoolean("on_start", startSound).putBoolean("on_finish", finishSound).commit()
+            sounds.edit().putBoolean("show_ongoing", ongoing).putBoolean("on_start", startSound).putBoolean("on_finish", finishSound).commit()
         }
         val error = failure
         finish(if (error == null) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {

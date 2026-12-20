@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +99,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
     var page by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = rememberSaveableStateHolder()
     var rules by remember { mutableStateOf(initialRules) }
     var enabled by remember { mutableStateOf(automation.store.enabled) }
     var editing by remember { mutableStateOf<Rule?>(null) }
@@ -114,10 +117,13 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     var showingDevices by rememberSaveable { mutableStateOf(false) }
     var showingPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
 
+    var revealTimer by remember { mutableStateOf(false) }
     LaunchedEffect(openTimerRequest) {
         if (openTimerRequest > 0) {
             page = 0
             showingDevices = false
+            showingPrivacyPolicy = false
+            revealTimer = true
         }
     }
 
@@ -218,7 +224,13 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else if (page == 0) "Today" else "Time Left", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
+                        Text(if (editing != null) "Edit rule" else if (page == 3) "Quiet schedule" else when (page) {
+                            0 -> "Today"
+                            1 -> "Calendar"
+                            2 -> "Rules"
+                            5 -> "Progress"
+                            else -> "Setup"
+                        }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium)
                         if (editing != null) Text("Choose when and how it runs", style = MaterialTheme.typography.bodySmall)
                     }
                     if (editing != null) TextButton(onClick = { editing = null }) { Text("Back") }
@@ -228,6 +240,8 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             }
         },
         bottomBar = {
+            // Keep each fixed navigation label readable and on one line even with large system text.
+            val smallestLabel = with(LocalDensity.current) { if (fontScale > 1f) 11.dp.toSp() else 10.sp }
             if (editing == null) NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                 listOf(0 to "Timer", 1 to "Calendar", 5 to "Progress", 2 to "Rules", 4 to "Setup").forEachIndexed { index, (destination, name) ->
                     val update = destination == 4 && timerState.active == null && updates.offer != null
@@ -238,7 +252,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                             dev.calendarquiet.R.drawable.ic_settings_outline)[index]), contentDescription = if (update) "Setup, update available" else name,
                             modifier = Modifier.size(22.dp)) },
                         label = { Text(if (update) "Setup •" else name, maxLines = 1,
-                            autoSize = TextAutoSize.StepBased(10.sp, 12.sp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
+                            autoSize = TextAutoSize.StepBased(smallestLabel, 12.sp), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) })
                 }
             }
         }
@@ -252,9 +266,12 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                     isExisting = rules.any { it.id == current.id })
             }
         } else when (page) {
-            0 -> TimerPage(context, revision, calendarRevision, calendars, Modifier.padding(padding), ::requestAccess,
-                onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
-                onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled)
+            0 -> tabs.SaveableStateProvider("timer") {
+                TimerPage(context, revision, calendarRevision, calendars, Modifier.padding(padding), ::requestAccess,
+                    onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
+                    onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled,
+                    revealTimer = revealTimer, onRevealed = { revealTimer = false })
+            }
             5 -> ProgressPage(context, revision, Modifier.padding(padding)) { page = 0 }
             2 -> RulesPage(rules, enabled, status, access, busy, Modifier.padding(padding),
                 onEnabled = { value ->
@@ -275,10 +292,12 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             3 -> SchedulePage(status, enabled, access.exact, Modifier.padding(padding)) {
                 scope.launch { withContext(Dispatchers.IO) { automation.reconcile() } }
             }
-            1 -> CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
-                access.snooze, access.reminders, calendars, Modifier.padding(padding), onRequestAccess = { requestAccess("calendar") },
-                onEditRule = { editing = it }, onOpenTimer = { page = 0 },
-                onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
+            1 -> tabs.SaveableStateProvider("calendar") {
+                CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
+                    access.snooze, access.reminders, calendars, Modifier.padding(padding), onRequestAccess = { requestAccess("calendar") },
+                    onEditRule = { editing = it }, onOpenTimer = { page = 0 },
+                    onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
+            }
             else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, Modifier.padding(padding),
                 ::requestAccess, ::chooseCalendars, onDevices = { showingDevices = true }, onPrivacyPolicy = { showingPrivacyPolicy = true })
         }

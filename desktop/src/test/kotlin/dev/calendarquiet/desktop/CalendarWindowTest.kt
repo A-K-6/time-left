@@ -339,6 +339,96 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun convertingAnAllDayDraftAndMovingThroughTheRepeatedHourKeepsTheLaterOffset() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val originalZone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+        val model = ScheduleModel(folder.root.toPath(), null) { true }
+        val host = edt { JFrame().apply { setSize(640, 480); isVisible = true } }
+        fun editor() = host.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "New event" }
+        try {
+            val day = java.time.LocalDate.of(2026, 11, 1)
+            val draft = Appointment(LOCAL, "Review", day.midnight(), day.plusDays(1).midnight(), allDay = true)
+            SwingUtilities.invokeLater {
+                model.start()
+                EventEditor(host.rootPane, model, null, draft, true, {}).showDialog()
+            }
+            await { editor() != null }
+            edt {
+                val dialog = requireNotNull(editor())
+                dialog.button("All day").doClick(0)
+                val fields = dialog.descendants().filterIsInstance<JTextField>().toList()
+                fields[2].text = "01:45"
+                fields[4].text = "02:15"
+                dialog.button("+15 min").doClick(0)
+                assertEquals("01:00", fields[2].text)
+                dialog.button("Save").doClick(0)
+            }
+            await { editor() == null && !model.working }
+            val saved = edt { model.events.single() }
+            assertEquals(java.time.Instant.parse("2026-11-01T06:00:00Z").toEpochMilli(), saved.start)
+            assertEquals(java.time.Instant.parse("2026-11-01T07:30:00Z").toEpochMilli(), saved.end)
+        } finally {
+            java.util.TimeZone.setDefault(originalZone)
+            edt { editor()?.dispose(); host.dispose(); model.close() }
+        }
+    }
+
+    @Test fun agendaEditMovesTheChosenEventWithoutLeavingTheActiveTimer() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val now = System.currentTimeMillis()
+        val at = (now / 900_000L + 3) * 900_000L
+        val past = Appointment(LOCAL, "Review", at - 7_200_000L, at - 5_400_000L)
+        val next = Appointment(LOCAL, "Review", at, at + 1_800_000L)
+        savePrivate(store.directory.resolve("calendar.json"),
+            com.google.gson.Gson().toJson(mapOf("appointments" to listOf(past, next))))
+        val initial = DesktopState().start(dev.calendarquiet.core.TimerKind.FOCUS, now, 25, 15)
+        store.save(initial)
+        val model = DesktopModel(store)
+        val window = edt { TimerWindow(model).apply { showWindow() } }
+        fun editor() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Edit event" }
+        try {
+            val edit = edt { window.button("Edit") }
+            SwingUtilities.invokeLater { edit.doClick(0) }
+            await { editor() != null }
+            edt {
+                val dialog = requireNotNull(editor())
+                dialog.button("+15 min").doClick(0)
+                dialog.button("Save").doClick(0)
+            }
+            await { editor() == null && !model.schedule.working }
+            assertEquals(listOf(past, next.copy(start = next.start + 900_000L, end = next.end + 900_000L)),
+                edt { model.schedule.events })
+            assertEquals(initial.timers.active, store.load().timers.active)
+            assertTrue(edt { window.button("Pause").isShowing })
+        } finally { edt { editor()?.dispose(); window.dispose() } }
+    }
+
+    @Test fun todayOpensAnEventDraftAndMovesBothTimesBeforeSaving() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val window = edt { TimerWindow(store, store.load()).apply { showWindow() } }
+        fun editor() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "New event" }
+        try {
+            val add = edt { window.button("+ Event") }
+            SwingUtilities.invokeLater { add.doClick(0) }
+            await { editor() != null }
+            edt {
+                val dialog = requireNotNull(editor())
+                val fields = dialog.descendants().filterIsInstance<JTextField>().toList()
+                fields[1].text = "2026-12-20"
+                fields[2].text = "23:45"
+                fields[3].text = "2026-12-21"
+                fields[4].text = "00:15"
+                dialog.button("+15 min").doClick(0)
+                assertEquals(listOf("2026-12-21", "00:00", "2026-12-21", "00:30"), fields.drop(1).map { it.text })
+                dialog.button("Cancel").doClick(0)
+            }
+            assertFalse(Files.exists(store.directory.resolve("calendar.json")))
+        } finally { edt { editor()?.dispose(); window.dispose() } }
+    }
+
     @Test fun createEventHideCalendarAndReopenPreservesTimerAndEvent() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
@@ -707,10 +797,12 @@ class CalendarWindowTest {
         fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
         val updates = open()
         assertFalse(updates.checks.enabled)
-        assertEquals("0.9.0", updates.version)
+        assertEquals("0.9.1", updates.version)
         edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
         assertTrue(open().checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.9.0"}""")
+        assertNull(open().offer)
+        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.1","releaseVersion":"0.9.1"}""")
         assertNull(open().offer)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v99.0.0","releaseVersion":"99.0.0"}""")
         val restored = open()
@@ -796,10 +888,10 @@ class CalendarWindowTest {
                     dialog.button("OK").doClick(0)
                 }
                 await { settings() == null && window.rootPane.defaultButton.isEnabled }
-                val color = if (dark) 0x1B281F else 0xFFFFFF
+                val color = if (dark) 0x1B2130 else 0xFFFFFF
                 assertEquals(color, edt { window.contentPane.background.rgb and 0xffffff })
                 assertEquals(dark, store.load().dark)
-                for (foreground in listOf(ink, muted, green, warning, danger, Tone.BREAK.color)) {
+                for (foreground in listOf(ink, muted, accent, warning, danger, Tone.BREAK.color)) {
                     for (background in listOf(surface, paper))
                         assertTrue("Insufficient contrast: $foreground and $background", foreground.contrast(background) >= 4.5)
                 }

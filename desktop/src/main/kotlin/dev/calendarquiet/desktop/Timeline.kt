@@ -108,7 +108,7 @@ internal class Timeline(
                 g.font = face(13, true)
                 val num = date.dayOfMonth.toString()
                 val center = (x + right + g.fontMetrics.stringWidth(dow) + 5) / 2
-                g.color = if (today) green else muted
+                g.color = if (today) accent else muted
                 g.drawString(dow, center - 17 - g.fontMetrics.stringWidth(dow), 29)
                 if (today) {
                     g.fillRoundRect(center - 14, 11, 28, 28, 12, 12)
@@ -286,10 +286,15 @@ internal class Timeline(
         header.repaint()
     }
 
-    fun scrollToNow(initial: Boolean = false) {
-        val hour = if (initial && now.hour !in 7..16) 8 else max(0, now.hour - 3)
-        val y = max(0, hour * HOUR_PX - 14)
-        scrollRectToVisible(Rectangle(0, y, 1, max(1, visibleRect.height)))
+    fun scrollToNow() {
+        val viewport = visibleRect.height.coerceAtLeast(1)
+        val minute = now.hour * 60 + now.minute
+        // Leave the first hour label clear of the fixed all-day header.
+        val inset = 12
+        val target = minute * HOUR_PX / 60 - viewport / 3
+        val firstHour = (target + inset + HOUR_PX / 2) / HOUR_PX
+        val y = (firstHour * HOUR_PX - inset).coerceIn(0, max(0, height - viewport))
+        scrollRectToVisible(Rectangle(0, y, 1, viewport))
     }
 
     private fun bounds(day: Int, block: Block): Rectangle {
@@ -322,7 +327,7 @@ internal class Timeline(
 
     private fun chip(g: Graphics2D, rect: Rectangle, item: Appointment, title: String) {
         if (!g.clipBounds.intersects(rect)) return
-        val color = colors[item.calendar] ?: green
+        val color = colors[item.calendar] ?: accent
         val c = g.create(rect.x, rect.y, rect.width, rect.height) as Graphics2D
         c.color = surface
         c.fillRect(0, 0, rect.width, rect.height)
@@ -364,23 +369,27 @@ internal class Timeline(
             g.color = grid
             g.drawLine(edge(i), 0, edge(i), height)
         }
+        val index = (now.toLocalDate().toEpochDay() - first.toEpochDay()).toInt()
+        val nowY = (now.hour * 60 + now.minute) * HOUR_PX / 60
         g.font = face(11)
         for (i in 0 until 24) {
             val y = i * HOUR_PX
             g.color = grid
             g.drawLine(GUTTER - 5, y, width, y)
-            g.color = muted
-            g.drawString("%02d:00".format(i), 11, if (i == 0) 12 else y + 4)
+            if (index !in 0 until count || kotlin.math.abs(y - nowY) >= 18) {
+                g.color = muted
+                g.drawString("%02d:00".format(i), 11, if (i == 0) 12 else y + 4)
+            }
         }
         slots.forEachIndexed { day, blocks ->
             for (block in blocks) chip(g, bounds(day, block), block.event, block.event.title)
         }
-        val index = (now.toLocalDate().toEpochDay() - first.toEpochDay()).toInt()
         if (index in 0 until count) {
-            val y = (now.hour * 60 + now.minute) * HOUR_PX / 60
+            g.font = face(11, true)
             g.color = todayRed
-            g.fillOval(edge(index) - 4, y - 4, 8, 8)
-            g.drawLine(edge(index), y, edge(index + 1), y)
+            g.drawString(now.format(DateTimeFormatter.ofPattern("HH:mm")), 10, (nowY + 4).coerceIn(12, 24 * HOUR_PX - 3))
+            g.fillOval(edge(index) - 4, nowY - 4, 8, 8)
+            g.drawLine(edge(index), nowY, edge(index + 1), nowY)
         }
         drag?.takeIf { it.moved }?.let { feedback(g, it) }
         g.dispose()
@@ -390,7 +399,7 @@ internal class Timeline(
         val change = draft
         val event = change?.items?.first()
         val conflicts = change?.conflicts(events) ?: 0
-        val color = if (change == null || conflicts > 0) warning else green
+        val color = if (change == null || conflicts > 0) warning else accent
         var top = current.point.y - 12
         var bottom = current.point.y + 12
         val message = if (change == null || event == null) {

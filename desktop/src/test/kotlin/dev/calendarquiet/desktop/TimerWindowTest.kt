@@ -32,7 +32,18 @@ class TimerWindowTest {
                 }
                 // Wait outside Swing, then verify both durable state and the actual controls.
                 model.session.change { s, _ -> s }.get(3, java.util.concurrent.TimeUnit.SECONDS)
-                SwingUtilities.invokeAndWait { assertTrue(window.rootPane.defaultButton.isEnabled) }
+                SwingUtilities.invokeAndWait {
+                    assertTrue(window.rootPane.defaultButton.isEnabled)
+                    if (text == "15 min rest") {
+                        assertFalse("A separate focus shortcut would drop the selected rest",
+                            window.contentPane.children().filterIsInstance<JButton>().any { it.isShowing && it.text.startsWith("Focus for ") })
+                    }
+                    if (window.contentPane.children().filterIsInstance<JButton>().any { it.isShowing && it.text == "Expand" }) {
+                        window.validate()
+                        val rail = window.contentPane.children().filterIsInstance<SessionRail>().single()
+                        assertTrue("Mini timeline width after $text was ${rail.width}", rail.width > 330)
+                    }
+                }
             }
         } finally { SwingUtilities.invokeAndWait { window.dispose() } }
     }
@@ -53,6 +64,221 @@ class TimerWindowTest {
         assertFalse(folder.root.resolve("nearby.pem").exists())
     }
 
+    @Test fun aPlannedRestSurvivesRestartWithoutReplacingTheBreakPreset() {
+        exercise { store, click ->
+            click("15 min rest")
+            click("Start focus")
+            val running = store.load()
+            val focus = requireNotNull(running.timers.active)
+            assertEquals(25 * MINUTE, focus.durationMillis)
+            val finished = running.tick(focus.endsAt)
+            assertNull(finished.timers.active)
+            store.save(finished)
+        }
+        exercise { store, click ->
+            click("Start 15 min rest")
+            val after = store.load().timers
+            assertEquals(15 * MINUTE, after.active!!.durationMillis)
+            assertEquals(5, after.breakMinutes)
+            assertEquals(1, after.focusFinishedAt.size)
+        }
+    }
+
+    @Test fun restPreviewAndRunningBreakShowWhenThePlanNoLongerFits() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val at = System.currentTimeMillis()
+        val store = StateStore(folder.root.toPath())
+        store.save(DesktopState().start(TimerKind.FOCUS, at - 25 * MINUTE, 25, 15).tick(at))
+        val event = Appointment(LOCAL, "Review", at + 10 * MINUTE + 45_000, at + 40 * MINUTE)
+        savePrivate(folder.root.toPath().resolve("calendar.json"),
+            com.google.gson.Gson().toJson(mapOf("appointments" to listOf(event))))
+        val model = DesktopModel(store)
+        lateinit var window: TimerWindow
+        SwingUtilities.invokeAndWait { window = TimerWindow(model).apply { showWindow() } }
+        try {
+            fun assertOver() {
+                val captions = window.contentPane.children().filterIsInstance<javax.swing.JLabel>()
+                    .filter { it.isShowing }.map { it.text }.toList()
+                assertTrue(captions.toString(), "15 min rest  ·  5 min over" in captions)
+            }
+            SwingUtilities.invokeAndWait {
+                assertOver()
+                assertEquals("Start 15 min rest", window.rootPane.defaultButton.text)
+                window.rootPane.defaultButton.doClick(0)
+            }
+            val saved = model.session.change { s, _ -> s }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(15 * MINUTE, saved.timers.active!!.durationMillis)
+            SwingUtilities.invokeAndWait { assertOver() }
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    @Test fun aDeadlineOnAnotherDayIncludesItsDate() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val now = System.currentTimeMillis()
+        val end = now + 3 * 24 * 60 * MINUTE
+        val store = StateStore(folder.root.toPath())
+        store.save(DesktopState().until(TimerKind.FREE_TIME, "Free time", end, now))
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(DesktopModel(store)).apply { showWindow() }
+            try {
+                val date = local(end).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))
+                val labels = window.contentPane.children().filterIsInstance<javax.swing.JLabel>()
+                    .filter { it.isShowing }.mapNotNull { it.text }.toList()
+                assertTrue(labels.toString(), labels.any { date in it && time(end) in it })
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun changingTheCycleAfterCompletionKeepsThePlannedDuration() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val at = System.currentTimeMillis()
+        val store = StateStore(folder.root.toPath())
+        store.save(DesktopState().start(TimerKind.FOCUS, at - 25 * MINUTE, 25, 15).tick(at))
+        val model = DesktopModel(store)
+        lateinit var window: TimerWindow
+        SwingUtilities.invokeAndWait { window = TimerWindow(model).apply { showWindow() } }
+        try {
+            model.session.change { s, _ -> s.copy(timers = s.timers.withDurations(longBreak = 28, every = 1)) }
+                .get(3, java.util.concurrent.TimeUnit.SECONDS)
+            SwingUtilities.invokeAndWait {
+                val button = window.rootPane.defaultButton
+                assertEquals("Start 15 min rest", button.text)
+                button.doClick(0)
+            }
+            val after = model.session.change { s, _ -> s }.get(3, java.util.concurrent.TimeUnit.SECONDS).timers
+            assertEquals(TimerKind.LONG_BREAK, after.active!!.kind)
+            assertEquals(15 * MINUTE, after.active!!.durationMillis)
+            assertEquals(28, after.longBreakMinutes)
+            assertEquals(listOf(at), after.focusFinishedAt)
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    @Test fun doneReturnsToFocusAndKeepsTheCredit() {
+        val store = StateStore(folder.root.toPath())
+        val at = System.currentTimeMillis()
+        store.save(DesktopState().start(TimerKind.FOCUS, at - 25 * MINUTE, 25, 15).tick(at))
+        exercise { saved, click ->
+            click("Done")
+            click("Start focus")
+            val state = saved.load().timers
+            assertEquals(1, state.focusFinishedAt.size)
+            assertEquals(25 * MINUTE, state.active!!.durationMillis)
+            assertNull(state.active!!.plannedBreakMinutes)
+        }
+    }
+
+    @Test fun closingWithoutAPanelKeepsTheTimerReachableInMiniMode() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val initial = DesktopState().start(TimerKind.FOCUS, System.currentTimeMillis(), 25, 15)
+        val store = StateStore(folder.root.toPath())
+        store.save(initial)
+        val model = DesktopModel(store)
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model) // a desktop without a status area
+            try {
+                window.showWindow()
+                window.dispatchEvent(java.awt.event.WindowEvent(window, java.awt.event.WindowEvent.WINDOW_CLOSING))
+                assertTrue(window.isShowing)
+                assertTrue(window.contentPane.children().filterIsInstance<javax.swing.JLabel>()
+                    .any { it.isShowing && it.text.orEmpty().contains("Panel unavailable") })
+                assertTrue(window.contentPane.children().filterIsInstance<JButton>()
+                    .any { it.isShowing && it.text == "Pause" && it.isEnabled })
+                window.contentPane.children().filterIsInstance<JButton>().single { it.text == "Expand" }.doClick(0)
+                assertFalse(window.contentPane.children().filterIsInstance<javax.swing.JLabel>()
+                    .any { it.isShowing && it.text.orEmpty().contains("Panel unavailable") })
+                assertEquals(initial.timers.active, store.load().timers.active)
+            } finally { window.dispose() }
+        }
+    }
+
+    @Test fun savingOtherSettingsPreservesTurningOffThePanelFromItsMenu() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        lateinit var window: TimerWindow
+        SwingUtilities.invokeAndWait { window = TimerWindow(model).apply { showWindow() } }
+        try {
+            val opened = java.util.concurrent.CountDownLatch(1)
+            val dismissed = java.util.concurrent.CountDownLatch(1)
+            SwingUtilities.invokeLater {
+                SwingUtilities.invokeLater { opened.countDown() }
+                window.contentPane.children().filterIsInstance<JButton>().single {
+                    it.isShowing && it.text == "Settings"
+                }.doClick(0)
+                dismissed.countDown()
+            }
+            assertTrue(opened.await(4, java.util.concurrent.TimeUnit.SECONDS))
+            fun stored() = model.session.change { s, _ -> s }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            SwingUtilities.invokeAndWait { window.panelAction(PanelAction.OFF) }
+            assertEquals(PanelMode.OFF, stored().panelMode)
+            SwingUtilities.invokeAndWait {
+                val dialog = window.ownedWindows.filterIsInstance<javax.swing.JDialog>().single { it.isShowing }
+                val controls = dialog.contentPane.children()
+                controls.filterIsInstance<javax.swing.JCheckBox>().single { it.text == "Dark appearance" }.doClick(0)
+                dialog.rootPane.defaultButton.doClick(0)
+            }
+            assertTrue(dismissed.await(4, java.util.concurrent.TimeUnit.SECONDS))
+            val saved = stored()
+            assertTrue(saved.dark)
+            assertEquals(PanelMode.OFF, saved.panelMode)
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    @Test fun hiddenCalendarStaysPrivateDuringPanelCommandsUntilExplicitlyShown() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val initial = DesktopState().start(TimerKind.FOCUS, System.currentTimeMillis() - 2 * MINUTE)
+        val store = StateStore(folder.root.toPath())
+        store.save(initial)
+        val model = DesktopModel(store)
+        lateinit var window: TimerWindow
+        SwingUtilities.invokeAndWait { window = TimerWindow(model).apply { showWindow() } }
+        try {
+            SwingUtilities.invokeAndWait {
+                fun button(text: String) = window.contentPane.children().filterIsInstance<JButton>()
+                    .singleOrNull { it.isShowing && it.text == text }
+                fun hideCalendar() {
+                    requireNotNull(button("Open calendar")).doClick(0)
+                    assertTrue(window.contentPane is CalendarPanel)
+                    window.isVisible = false
+                }
+                for (command in listOf(PanelAction.STOP, PanelAction.QUIT)) {
+                    hideCalendar()
+                    var privateDuringConfirmation = false
+                    SwingUtilities.invokeLater {
+                        // Inspect the owner while the modal confirmation is still on screen.
+                        val dialog = window.ownedWindows.singleOrNull { it.isShowing && it is javax.swing.JDialog }
+                        privateDuringConfirmation = dialog != null && button("Expand") != null
+                        dialog?.dispose()
+                    }
+                    window.panelAction(command)
+                    assertTrue(command.name, privateDuringConfirmation)
+                    assertNotNull(button("Expand"))
+                    window.panelAction(PanelAction.SHOW)
+                }
+                hideCalendar()
+                window.panelAction(PanelAction.OFF)
+                assertNotNull(button("Expand"))
+            }
+            val saved = model.session.change { s, _ -> s }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals(PanelMode.OFF, saved.panelMode)
+            assertEquals(initial.timers.active, saved.timers.active)
+        } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
+    @Test fun doneInMiniModeKeepsTheCreditAndReturnsToTheUsualFocus() {
+        val store = StateStore(folder.root.toPath())
+        val at = System.currentTimeMillis()
+        store.save(DesktopState().start(TimerKind.FOCUS, at - 25 * MINUTE, 25, 15).tick(at))
+        exercise { saved, click ->
+            click("Mini timer")
+            click("Done")
+            click("Start")
+            val state = saved.load().timers
+            assertEquals(1, state.focusFinishedAt.size)
+            assertEquals(TimerKind.FOCUS, state.active!!.kind)
+            assertEquals(25 * MINUTE, state.active!!.durationMillis)
+        }
+    }
+
     @Test fun fullAndMiniControlsShareOneTimer() = exercise { store, click ->
         click("15 min")
         click("Start focus")
@@ -61,9 +287,9 @@ class TimerWindowTest {
         click("Mini timer")
         click("Pause")
         val left = requireNotNull(store.load().pausedMillis)
-        click("Expand")
         click("+1 min")
         assertEquals(left + MINUTE, store.load().pausedMillis)
+        click("Expand")
         click("Resume")
         assertNull(store.load().pausedMillis)
         click("Reset")
@@ -104,6 +330,8 @@ class TimerWindowTest {
         val calendar = folder.root.toPath().resolve("calendar.json")
         savePrivate(calendar, com.google.gson.Gson().toJson(mapOf("appointments" to listOf(event))))
         exercise { store, click ->
+            click("15 min rest")
+            click("Later")
             click("Focus for 45 min")
             assertEquals(45 * MINUTE, store.load().timers.active!!.durationMillis)
             assertEquals(25, store.load().timers.focusMinutes)

@@ -203,7 +203,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                         label("Existing copies remain on each device.")), "Revoke device", JOptionPane.YES_NO_OPTION)
                     == JOptionPane.YES_OPTION) submit { nearby.revoke(peer.id) }
             }.quiet().apply { foreground = warning })
-            val color = when { peer.current -> green; peer.blocked && status.enabled -> warning; else -> ink }
+            val color = when { peer.current -> accent; peer.blocked && status.enabled -> warning; else -> ink }
             body.add(label(peer.stateLabel(status.enabled), 14, color, true))
             body.add(label(peer.lastUpdate(), 13, muted).also { lastUpdates[peer.id] = it }, "split 2, growx")
             note("ID · " + peer.id.take(10))

@@ -65,9 +65,9 @@ jobs:
             digest: ff69f75209f7ac4acff04dc8d5713cef04d6eee8d7a8f9d2e9811ffd97e07079
             version: 0.4.0
           - runner: macos-15
-            previous: v0.9.0-rc.1
-            digest: bfc87001e234202f76d3eef2ec178359692990c2ab6ab536da2b96b0722a1a4f
-            version: 0.9.0-rc.1
+            previous: v0.9.0
+            digest: 1d5facfbd5a8febb0785e78a1ae293a74aa913bdf7234dd28b65e50ddb9ea930
+            version: 0.9.0
     name: Launch on ${{ matrix.runner }} (${{ matrix.previous }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
@@ -93,7 +93,7 @@ jobs:
           app="/Applications/Time Left.app"
           test ! -e "$app"
           test ! -e "/Applications/Time Left Desktop.app"
-          # Both the previous stable and the RC must accept the same installer.
+          # Both the legacy desktop and the previous stable build must accept the installer.
           state="$HOME/Library/Application Support/Time Left"
           if [[ "$TAG" == source && "$PREVIOUS" != fresh ]]; then
             curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/time-left-macos.pkg" -o previous.pkg
@@ -108,6 +108,23 @@ jobs:
           if [[ "$TAG" == source ]]; then
             info="$app/Contents/Info.plist"
             test "$(plutil -extract CFBundleIdentifier raw "$info")" = dev.calendarquiet.desktop
+            test -x "$app/Contents/MacOS/Panel"
+            lipo "$app/Contents/MacOS/Panel" -verify_arch arm64 x86_64
+            codesign --verify "$app/Contents/MacOS/Panel"
+            python3 - "$app/Contents/MacOS/Panel" <<'PY'
+          import json, select, subprocess, sys
+          with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as panel:
+              try:
+                  panel.stdin.write(json.dumps(dict(token=1, label="24:58", status="Focus", actions={"PAUSE": "Pause"})) + "\n")
+                  panel.stdin.flush()
+                  assert select.select([panel.stdout], [], [], 10)[0], "Menu bar helper timed out"
+                  assert panel.stdout.readline().strip() == "READY"
+                  panel.stdin.close()
+                  assert panel.wait(timeout=10) == 0
+              finally:
+                  if panel.poll() is None:
+                      panel.kill()
+          PY
             for key in CFBundleVersion CFBundleShortVersionString NSCalendarsFullAccessUsageDescription NSCalendarsUsageDescription NSLocalNetworkUsageDescription; do
               value=$(plutil -extract "$key" raw "$info")
               test -n "$value"

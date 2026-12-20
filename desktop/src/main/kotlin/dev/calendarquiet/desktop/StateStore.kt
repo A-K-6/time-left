@@ -55,7 +55,8 @@ internal class StateStore(val directory: Path) {
         }
         val timer = read("kind")?.let {
             Countdown(read("id"), TimerKind.valueOf(it), read("title"),
-                read("startedAt").toLong(), read("endsAt").toLong(), pausedRemaining = read("paused")?.toLong())
+                read("startedAt").toLong(), read("endsAt").toLong(), pausedRemaining = read("paused")?.toLong(),
+                plannedBreakMinutes = read("plannedBreak")?.toInt())
         }
         val completed = flag("completed", false)
         if ((timer != null && read("completed") == null) ||
@@ -87,7 +88,8 @@ internal class StateStore(val directory: Path) {
             breakMinutes = number("break", 5, 1..180),
         )
         return DesktopState(timers, sound = flag("sound", true), calendarPath = read("calendar"),
-            dark = flag("dark", false))
+            dark = flag("dark", false),
+            panelMode = read("panelMode")?.let(PanelMode::valueOf) ?: PanelMode.TIMERS)
     }
 
     fun save(state: DesktopState) {
@@ -101,6 +103,7 @@ internal class StateStore(val directory: Path) {
             setProperty("break", timers.breakMinutes.toString())
             setProperty("sound", state.sound.toString())
             setProperty("dark", state.dark.toString())
+            setProperty("panelMode", state.panelMode.name)
             setProperty("history", timers.focusFinishedAt.joinToString(","))
             timers.progress?.let {
                 setProperty("dailyGoal", it.dailyGoal.toString())
@@ -116,6 +119,7 @@ internal class StateStore(val directory: Path) {
                 setProperty("title", it.title)
                 setProperty("startedAt", it.startedAt.toString())
                 setProperty("endsAt", it.endsAt.toString())
+                it.plannedBreakMinutes?.let { minutes -> setProperty("plannedBreak", minutes.toString()) }
                 setProperty("completed", (timers.completed != null).toString())
             }
         }

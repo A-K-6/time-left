@@ -14,6 +14,12 @@ data class DayEventPlacement(
 
 data class DayTimeline(val start: Long, val end: Long, val events: List<DayEventPlacement>) {
     val minutes: Float get() = (end - start).toFloat() / MINUTE
+
+    /** Grid coordinates are elapsed minutes, so the two occurrences of 01:15 stay distinct. */
+    fun draftStart(minute: Float): Long? {
+        if (!minute.isFinite() || minute < 0 || minute >= minutes) return null
+        return start + (minute.toInt() / 15) * 15 * MINUTE
+    }
 }
 
 fun dayTimeline(events: List<CalendarEvent>, date: LocalDate, zone: ZoneId, minVisualMinutes: Float = 20f): DayTimeline {

@@ -3,10 +3,9 @@ package dev.calendarquiet.desktop
 import com.formdev.flatlaf.FlatClientProperties
 import com.formdev.flatlaf.fonts.inter.FlatInterFont
 import dev.calendarquiet.core.TimerState
+import dev.calendarquiet.core.SessionPlan
 import net.miginfocom.swing.MigLayout
 import java.awt.*
-import java.awt.geom.Arc2D
-import java.awt.geom.Ellipse2D
 import java.awt.image.BufferedImage
 import java.time.Instant
 import java.time.LocalDate
@@ -41,7 +40,7 @@ internal fun button(text: String, action: (java.awt.event.ActionEvent) -> Unit) 
     putClientProperty(FlatClientProperties.STYLE, "arc: 18; margin: 7,13,7,13; minimumWidth: 0")
     font = face(14, true)
     background = surface
-    foreground = green
+    foreground = accent
     cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
     addActionListener(action)
 }
@@ -63,19 +62,19 @@ internal fun externalButton(text: String, fallback: String, launch: () -> Unit) 
 internal fun JButton.quiet() = apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 16; margin: 8,10,8,10; minimumWidth: 0; " +
         "borderWidth: 0; focusWidth: 1; hoverBackground: \$TimeLeft.HOVER; pressedBackground: \$TimeLeft.PRESSED")
-    foreground = green
+    foreground = accent
     font = face(13, true)
 }
 
 internal fun JButton.choice() = apply {
     putClientProperty(FlatClientProperties.STYLE, "arc: 18; margin: 8,8,8,8; minimumWidth: 0; " +
-        "borderWidth: 0; focusWidth: 1; selectedBackground: \$TimeLeft.GREEN; selectedForeground: \$TimeLeft.SURFACE; " +
+        "borderWidth: 0; focusWidth: 1; selectedBackground: \$TimeLeft.TINT; selectedForeground: \$TimeLeft.ACCENT; " +
         "hoverBackground: \$TimeLeft.PRESSED; pressedBackground: \$TimeLeft.PRESSED")
 }
 
 internal fun JButton.primary() = apply {
     putClientProperty(FlatClientProperties.STYLE,
-        "arc: 22; focusWidth: 1; background: \$TimeLeft.GREEN; foreground: \$TimeLeft.SURFACE; hoverBackground: \$TimeLeft.ACTION_HOVER; pressedBackground: \$TimeLeft.ACTION_PRESSED; borderWidth: 0")
+        "arc: 22; focusWidth: 1; background: \$TimeLeft.ACCENT; foreground: \$TimeLeft.SURFACE; hoverBackground: \$TimeLeft.ACTION_HOVER; pressedBackground: \$TimeLeft.ACTION_PRESSED; borderWidth: 0")
     font = face(16, true)
 }
 
@@ -88,84 +87,106 @@ internal fun logo(size: Int): BufferedImage {
     val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
     val g = image.graphics.smooth()
     g.scale(size / 64.0, size / 64.0)
-    g.color = Color(0x12634E)
+    g.color = Color(0x344EDE)
     g.fillRoundRect(0, 0, 64, 64, 17, 17)
     g.color = Color.WHITE
     g.stroke = BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
     g.drawOval(14, 17, 36, 36)
     g.drawLine(27, 10, 37, 10)
     g.drawLine(47, 21, 50, 18)
-    g.color = Color(0xB9F0AE)
+    g.color = Color(0xFFCC88)
     g.drawLine(32, 35, 32, 24)
     g.drawLine(32, 35, 39, 39)
     g.dispose()
     return image
 }
 
-internal class Dial : JPanel(MigLayout("insets 0, fill, gap 0", "[center]", "[grow,bottom]6[]6[grow,top]")) {
-    private val caption = label("", 14, green, true)
-    private val digits = label("", 72, ink, true)
-    private val detail = label("", 14, muted)
-    private var fraction = 1.0
-    private var accent = green
+/** The same focus, rest and free-space scale is used in the Android timer. */
+internal class SessionClock : JPanel(MigLayout("insets 0, fill, wrap, gapy 5", "[grow,center]",
+    "[grow,bottom][][top][][grow,top]")) {
+    private val caption = label("", 16, accent, true)
+    private val digits = label("", 104, ink, true)
+    private val detail = label("", 15, muted)
+    private val summary = label("", 13, muted)
+    private val rail = SessionRail()
 
     init {
         isOpaque = false
-        add(caption, "wrap")
-        add(digits, "wrap")
-        add(detail, "wmax 210, align center")
-        detail.horizontalAlignment = SwingConstants.CENTER
+        add(caption, "wmax 352")
+        add(digits)
+        add(detail, "wmax 350")
+        add(rail, "gaptop 22, w 352!, h 10!")
+        add(summary, "gaptop 5")
+        for (text in listOf(caption, detail, summary)) text.horizontalAlignment = SwingConstants.CENTER
     }
 
-    fun display(heading: String, time: String, hint: String, progress: Double, onBreak: Boolean) {
-        val color = if (onBreak) Tone.BREAK.color else green
-        if (accent != color) {
-            accent = color
-            caption.foreground = accent
-            repaint()
-        }
+    fun display(heading: String, time: String, hint: String, progress: Double, onBreak: Boolean,
+                plan: SessionPlan?, footer: String) {
         caption.text = heading
+        caption.foreground = if (onBreak) Tone.BREAK.color else accent
+        caption.font = textFace(heading, 16, true)
         digits.text = time
         val size = when {
-            time.length <= 5 -> 72
-            time.length <= 7 -> 49
-            else -> 38
+            time.length <= 5 -> 104
+            time.length <= 7 -> 77
+            else -> 60
         }
         if (digits.font.size != size) digits.font = face(size, true)
         if (detail.text != hint) {
             detail.text = hint
-            detail.font = textFace(hint, 14)
+            detail.font = textFace(hint, 15)
+            detail.toolTipText = hint
         }
+        summary.text = plan?.summary ?: footer
+        summary.foreground = if ((plan?.spare ?: 0) < 0) warning else muted
+        rail.display(progress, onBreak, plan)
+    }
+}
+
+internal class SessionRail : JPanel() {
+    private var fraction = 1.0
+    private var rest = false
+    private var plan: SessionPlan? = null
+
+    init { isOpaque = false }
+
+    fun display(progress: Double, onBreak: Boolean, preview: SessionPlan?) {
         val value = progress.coerceIn(0.0, 1.0)
-        if (fraction != value) {
-            fraction = value
-            repaint()
-        }
+        if (fraction == value && rest == onBreak && plan == preview) return
+        fraction = value
+        rest = onBreak
+        plan = preview
+        getAccessibleContext().accessibleName = preview?.summary ?: "Time remaining"
+        repaint()
     }
 
     override fun paintComponent(graphics: Graphics) {
-        super.paintComponent(graphics)
         val g = graphics.smooth()
-        val diameter = min(366, min(width, height)) - 24.0
-        val r = diameter / 2
-        g.translate(width / 2.0, height / 2.0)
-        g.color = surface
-        val circle = Ellipse2D.Double(-r, -r, diameter, diameter)
-        g.fill(circle)
-        g.stroke = BasicStroke(7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
-        g.color = line
-        g.draw(circle)
-        g.color = accent
-        g.draw(Arc2D.Double(-r, -r, diameter, diameter, 90.0, -360 * fraction, Arc2D.OPEN))
-        val angle = 2 * PI * fraction
-        g.color = surface
-        g.fill(Ellipse2D.Double(r * sin(angle) - 2.5, -r * cos(angle) - 2.5, 5.0, 5.0))
-        g.stroke = BasicStroke(1.6f)
-        for (i in 0 until 60) {
-            val major = i % 5 == 0
-            g.color = if (major) Color(0x90A89C) else line
-            g.drawLine(0, 16 - r.toInt(), 0, (if (major) 24 else 20) - r.toInt())
-            g.rotate(PI / 30)
+        fun segment(x: Int, end: Int, color: Color) {
+            if (end <= x) return
+            g.color = color
+            g.fillRoundRect(x, 0, end - x, height, 7, 7)
+        }
+        val preview = plan
+        if (preview == null) {
+            segment(0, width, Tone.RAIL.color)
+            segment(width - (width * fraction).roundToInt(), width, if (rest) Tone.REST_BAR.color else accent)
+        } else {
+            val leading = if (preview.isBreak) Tone.REST_BAR.color else accent
+            val parts = listOf(preview.minutes to leading, (preview.rest ?: 0) to Tone.REST_BAR.color,
+                (preview.spare ?: 0) to Tone.RAIL.color).filter { it.first > 0 }
+            val space = width - 4 * (parts.size - 1)
+            var x = 0
+            var elapsed = 0
+            parts.forEachIndexed { index, (length, color) ->
+                elapsed += length
+                val end = (space.toDouble() * elapsed / preview.span).roundToInt() + 4 * index
+                if (index == 0 && fraction < 1.0) {
+                    segment(x, end, if (preview.isBreak) Tone.REST_TRACK.color else tint)
+                    segment(end - ((end - x) * fraction).roundToInt(), end, color)
+                } else segment(x, end, color)
+                x = end + 4
+            }
         }
         g.dispose()
     }
@@ -192,13 +213,13 @@ internal class Week : JPanel() {
             val x = ((index + 0.5) * width / 7).toInt()
             val h = height - 44
             val filled = h * count / largest
-            g.color = if (index == 6) mint else strip
+            g.color = if (index == 6) tint else strip
             g.fillRoundRect(x - 10, 18, 20, h, 14, 14)
-            g.color = green
+            g.color = accent
             if (count > 0) g.fillRoundRect(x - 10, 18 + h - filled, 20, filled.coerceAtLeast(2), 14, 14)
             g.font = face(12, true)
             if (count > 0) g.drawString(count.toString(), x - g.fontMetrics.stringWidth(count.toString()) / 2, 13)
-            g.color = if (index == 6) green else muted
+            g.color = if (index == 6) accent else muted
             g.font = face(12, index == 6)
             val text = day.format(dayLabel)
             g.drawString(text, x - g.fontMetrics.stringWidth(text) / 2, height - 5)

@@ -12,6 +12,23 @@ class ReplicaTest {
     private fun TimerState.receive(other: TimerState, at: Long = now) =
         Replica.merge(this, Replica.decode(other.replica!!.encode(), at), at)
 
+    @Test fun restPlanStaysLocalThroughPeerEditsAndExpiresWithItsSession() {
+        val home = local(empty, empty.copy(active = start().copy(plannedBreakMinutes = 15)))
+        val away = empty.receive(home)
+        assertNull(away.active!!.plannedBreakMinutes)
+        val extended = local(away, away.copy(active = away.active!!.extend(1)), now + 1000)
+        val back = home.receive(extended, now + 1000)
+        assertEquals(15, back.active!!.plannedBreakMinutes)
+        val at = now + 2 * MINUTE
+        val finished = local(extended, extended.completeDue(at, 0, -1), at)
+        val done = back.receive(finished, at)
+        assertNull(done.active)
+        assertEquals(15, done.nextSessionMinutes)
+        assertEquals(5, finished.nextSessionMinutes)
+        val replacement = local(finished, finished.copy(active = start(at + 1), completed = null), at + 1)
+        assertNull(done.receive(replacement, at + 1).active!!.plannedBreakMinutes)
+    }
+
     @Test fun carryBetweenNetworksWithoutLabelsAndFinishOnlyOnce() {
         val home = local(empty, empty.copy(active = start(), focusMinutes = 40))
         val phone = empty.receive(home)

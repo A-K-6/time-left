@@ -14,6 +14,33 @@ class DesktopStateTest {
     private val now = Instant.parse("2026-10-29T23:30:00Z").toEpochMilli()
     private val idle = DesktopState()
 
+    @Test fun panelCommandsTrackTheVisibleSessionAndDoNotExposeTitles() {
+        assertNull(idle.panelFrame(now, 0))
+        val shortcut = idle.copy(panelMode = PanelMode.ALWAYS)
+        val plan = shortcut.panelFrame(now, 1)!!
+        assertEquals(PanelAction.PLAN, plan.action("1 PLAN"))
+        assertNull(plan.action("1 EXTEND"))
+        val running = shortcut.applyPanelAction(PanelAction.PLAN, now)
+        val paused = running.applyPanelAction(PanelAction.PAUSE, now + MINUTE)
+        val status = paused.panelFrame(now + 2 * MINUTE, 3)!!
+        assertNull(status.action("2 PAUSE"))
+        assertNull(status.action("3 PAUSE"))
+        assertEquals("Ⅱ 24:00", status.label)
+        assertEquals(paused, paused.applyPanelAction(PanelAction.PAUSE, now + 3 * MINUTE))
+        val done = running.tick(now + 25 * MINUTE)
+        assertEquals("Done", done.panelFrame(now, 4)!!.label)
+        assertEquals(15 * MINUTE, done.applyPanelAction(PanelAction.NEXT, now).timers.active!!.durationMillis)
+        val event = shortcut.until(TimerKind.EVENT, "Private title", now + MINUTE, now)
+        val frame = event.panelFrame(now, 5)!!
+        assertFalse(frame.toString().contains("Private title"))
+        assertNull(frame.action("5 PAUSE"))
+        assertNull(frame.action("5 EXTEND"))
+        assertNull(event.copy(panelMode = PanelMode.OFF).panelFrame(now, 6))
+        val store = StateStore(folder.root.toPath())
+        store.save(shortcut)
+        assertEquals(shortcut, store.load())
+    }
+
     @Test fun focusSurvivesPauseSleepRestartAndFinishesExactlyOnce() {
         val store = StateStore(folder.root.toPath())
         val paused = idle.start(TimerKind.FOCUS, now).togglePause(now + 3210)

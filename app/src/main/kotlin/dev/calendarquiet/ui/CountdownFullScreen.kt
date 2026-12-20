@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -28,11 +27,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.HOUR
+import dev.calendarquiet.core.SessionPlan
 import java.time.LocalDate
 
 @Composable
 internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolean, busy: Boolean, environmentRevision: Int,
-    lifecycle: androidx.lifecycle.Lifecycle, onClose: () -> Unit, onPauseResume: () -> Unit, onExtend: () -> Unit, onStop: () -> Unit, onExpired: () -> Unit) {
+    lifecycle: androidx.lifecycle.Lifecycle, plan: SessionPlan?, onClose: () -> Unit, onPauseResume: () -> Unit, onExtend: () -> Unit, onStop: () -> Unit, onExpired: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         var keepAwake by rememberSaveable { mutableStateOf(false) }
@@ -52,9 +52,9 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
         val endLabel = remember(timer, environmentRevision) {
             dayTime(timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot), LocalDate.now())
         }
-        val accent = if (timer.kind == TimerKind.BREAK || timer.kind == TimerKind.LONG_BREAK) Color(0xFFF0C48C) else Color(0xFFA6E5C8)
-        val muted = Color(0xFFACB9A9)
-        Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color(0xFFF1F5ED)) {
+        val accent = if (timer.kind == TimerKind.BREAK || timer.kind == TimerKind.LONG_BREAK) NightColors.tertiary else NightColors.primary
+        val muted = NightColors.onSurfaceVariant
+        Surface(Modifier.fillMaxSize(), color = NightColors.background, contentColor = NightColors.onSurface) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
                 val scale = LocalDensity.current.fontScale
                 val wide = maxWidth >= 480.dp * scale
@@ -66,8 +66,8 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Keep screen on", color = muted, style = MaterialTheme.typography.bodySmall)
                         Switch(keepAwake, onCheckedChange = null, colors = SwitchDefaults.colors(
-                            checkedTrackColor = accent, checkedThumbColor = Color(0xFF17291A),
-                            uncheckedTrackColor = Color(0xFF27372C)))
+                            checkedTrackColor = accent, checkedThumbColor = NightColors.onPrimary,
+                            uncheckedTrackColor = NightColors.surfaceVariant))
                     }
                 }
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
@@ -83,17 +83,25 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
                     Text(timer.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val left = rememberRemaining(timer, boot, lifecycle, foreground, onExpired)
                     Box(Modifier.fillMaxWidth().height(clockHeight * 1.35f), contentAlignment = Alignment.Center) {
-                        CountdownDigits({ left.longValue }, Color(0xFFF1F5ED), clockHeight * 2.75f)
+                        CountdownDigits({ left.longValue }, NightColors.onSurface, clockHeight * 2.75f)
                     }
                     Text(if (timer.isPaused) "Remaining time saved" else "Ends $endLabel",
                         color = muted, style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SessionRail({ left.longValue }, timer.durationMillis, plan, accent, NightColors)
+                        plan?.let {
+                            Text(it.summary, color = if ((it.spare ?: 0) < 0) NightColors.tertiary else muted,
+                                style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     FlowRow(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         if (timer.canPause) {
                             Button(onClick = onPauseResume, enabled = !busy, shape = MaterialTheme.shapes.medium,
-                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF17291A)),
+                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = NightColors.onPrimary),
                                 modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 52.dp)) {
                                 Text(if (timer.isPaused) "Resume" else "Pause", fontWeight = FontWeight.Medium)
                             }

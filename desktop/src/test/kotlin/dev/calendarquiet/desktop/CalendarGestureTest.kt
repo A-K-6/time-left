@@ -131,6 +131,28 @@ class CalendarGestureTest {
         robot.keyRelease(VK_CONTROL)
     }
 
+    @Test fun todayShowsTheWholeFirstHourLabelAndKeepsNowInView() {
+        edt {
+            val today = LocalDate.of(2026, 1, 14)
+            val viewport = grid.parent as JViewport
+            for (minute in listOf(0, 5, 15, 30, 45, 59)) {
+                grid.tick(today.atTime(14, minute).gridTime()!!)
+                grid.scrollToNow()
+                val top = viewport.viewPosition.y
+                val labelOffset = (64 - top % 64) % 64
+                assertTrue("Header clips the first hour at 14:$minute (offset $labelOffset)", labelOffset >= 9)
+                val marker = (14 * 60 + minute) * 64 / 60 - top
+                assertEquals(viewport.height / 3.0, marker.toDouble(), 33.0)
+            }
+            grid.tick(today.atStartOfDay().gridTime()!!)
+            grid.scrollToNow()
+            assertEquals(0, viewport.viewPosition.y)
+            grid.tick(today.atTime(23, 59).gridTime()!!)
+            grid.scrollToNow()
+            assertEquals(grid.height, viewport.viewPosition.y + viewport.height)
+        }
+    }
+
     @Test fun copyMidDragEscapeConflictMoveResizeAndUndo() {
         edt { model.edit(null, original) {} }
         await { model.events.size == 1 }

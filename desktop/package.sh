@@ -30,7 +30,7 @@ if [[ $platform == linux ]]; then
     if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
         jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$out" \
             --app-version "$version" --linux-app-release "$revision" --linux-shortcut \
-            --linux-package-deps "python3-gi, gir1.2-ecal-2.0, evolution-data-server" --linux-package-name time-left \
+            --linux-package-deps "python3-gi, gir1.2-ecal-2.0, evolution-data-server, gir1.2-dbusmenu-glib-0.4" --linux-package-name time-left \
             --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
             --description "Focus, break and calendar countdowns"
     fi
@@ -45,9 +45,13 @@ else
     install -m 755 desktop/packaging/TimeLeft "$contents/MacOS/"
     for cpu in arm64 x86_64; do
         xcrun swiftc -O -target "$cpu-apple-macos12.0" desktop/native/Calendars.swift -o "$build/Calendars-$cpu"
+        xcrun clang -O2 -fobjc-arc -target "$cpu-apple-macos12.0" -framework AppKit -framework Foundation \
+            desktop/native/Panel.m -o "$build/Panel-$cpu"
     done
-    xcrun lipo -create "$build/Calendars-arm64" "$build/Calendars-x86_64" -output "$contents/MacOS/Calendars"
-    codesign --force --sign - "$contents/MacOS/Calendars"
+    for helper in Calendars Panel; do
+        xcrun lipo -create "$build/$helper-arm64" "$build/$helper-x86_64" -output "$contents/MacOS/$helper"
+        codesign --force --sign - "$contents/MacOS/$helper"
+    done
     cp "$build/TimeLeft.icns" "$contents/Resources/"
     cp "$lib"/*.jar "$contents/app/"
     for arch in aarch64 x64; do

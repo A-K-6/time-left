@@ -13,6 +13,21 @@ class DayTimelineTest {
     private fun event(id: Long, from: Int, until: Int) = CalendarEvent(id, 1, "Event $id", "",
         midnight + from * MINUTE, midnight + until * MINUTE)
 
+    @Test fun emptySlotDraftUsesQuarterHoursWithinTheLocalDay() {
+        val today = dayTimeline(emptyList(), date, zone)
+        assertNull(today.draftStart(-.1f))
+        assertNull(today.draftStart(Float.NaN))
+        assertNull(today.draftStart(1440f))
+        assertEquals(midnight + 11 * 60 * MINUTE, today.draftStart(11 * 60f + 14.999f))
+        assertEquals(midnight + 675 * MINUTE, today.draftStart(675f))
+        val eastern = ZoneId.of("America/New_York")
+        val autumn = dayTimeline(emptyList(), LocalDate.of(2026, 11, 1), eastern)
+        assertEquals(Instant.parse("2026-11-01T06:00:00Z").toEpochMilli(), autumn.draftStart(122f))
+        val spring = dayTimeline(emptyList(), LocalDate.of(2026, 3, 8), eastern)
+        assertEquals(Instant.parse("2026-03-08T07:00:00Z").toEpochMilli(), spring.draftStart(120f))
+        assertNull(spring.draftStart(1380f))
+    }
+
     @Test fun positionsFollowTimeAndSeparateOverlaps() {
         val result = dayTimeline(listOf(event(1, 9 * 60, 10 * 60), event(2, 9 * 60 + 30, 11 * 60)), date, zone)
         assertEquals(1440f, result.minutes)

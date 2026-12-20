@@ -1,8 +1,8 @@
 <resources>
-    <color name="timer_widget_background">#19271E</color>
-    <color name="timer_widget_text">#EEF2E5</color>
-    <color name="timer_widget_button">#D2E8AF</color>
-    <color name="timer_widget_muted">#B4C2AC</color>
-    <color name="timer_widget_on_button">#203222</color>
-    <color name="timer_widget_secondary">#2B3D2C</color>
+    <color name="timer_widget_background">#1B2130</color>
+    <color name="timer_widget_text">#F4F6FF</color>
+    <color name="timer_widget_button">#A9B5FF</color>
+    <color name="timer_widget_muted">#B0B8D1</color>
+    <color name="timer_widget_on_button">#111739</color>
+    <color name="timer_widget_secondary">#273155</color>
 </resources>

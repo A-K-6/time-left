@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.SessionPlan
 import java.awt.Dialog
 import java.awt.event.KeyEvent
 import java.awt.event.WindowAdapter
@@ -7,19 +8,15 @@ import java.awt.event.WindowEvent
 import javax.swing.*
 
 /** A presentation of the same timer, tick source and actions as Today. */
-internal class FocusScreen(owner: JFrame, primary: () -> Unit, extend: () -> Unit) :
+internal class FocusScreen(owner: JFrame, primary: () -> Unit, secondary: () -> Unit) :
     JDialog(owner, "Focus", Dialog.ModalityType.DOCUMENT_MODAL) {
-    private val heading = label("", 24, green, true)
+    private val heading = label("", 24, accent, true)
     private val digits = label("", 160, ink, true)
     private val detail = label("", 20, muted)
     private val messages = label("", 15, muted)
     private val action = button("") { primary() }.primary()
-    private val more = button("+1 min") { extend() }
-    private val progress = JProgressBar(0, 1000).apply {
-        background = line
-        isBorderPainted = false
-        getAccessibleContext().accessibleName = "Time remaining"
-    }
+    private val more = button("+1 min") { secondary() }
+    private val progress = SessionRail()
 
     init {
         isUndecorated = true
@@ -52,9 +49,9 @@ internal class FocusScreen(owner: JFrame, primary: () -> Unit, extend: () -> Uni
     }
 
     fun display(title: String, time: String, hint: String, fraction: Double, onBreak: Boolean,
-                primary: String, enabled: Boolean, showExtend: Boolean, canExtend: Boolean, message: String) {
+                plan: SessionPlan?, primary: String, enabled: Boolean, secondary: String?, secondaryEnabled: Boolean, message: String) {
         heading.text = title
-        heading.foreground = if (onBreak) Tone.BREAK.color else green
+        heading.foreground = if (onBreak) Tone.BREAK.color else accent
         val size = minOf(height / 4, width * 10 / (time.length * 8)).coerceIn(48, 320)
         if (digits.font.size != size) digits.font = face(size, true)
         digits.text = time
@@ -62,12 +59,12 @@ internal class FocusScreen(owner: JFrame, primary: () -> Unit, extend: () -> Uni
             detail.text = hint
             detail.font = textFace(hint, 20)
         }
-        progress.value = (fraction * 1000).toInt()
-        progress.foreground = heading.foreground
+        progress.display(fraction, onBreak, plan)
         action.text = primary
         action.isEnabled = enabled
-        more.isVisible = showExtend
-        more.isEnabled = enabled && canExtend
-        messages.text = message
+        more.text = secondary.orEmpty()
+        more.isVisible = secondary != null
+        more.isEnabled = secondaryEnabled
+        messages.text = message.ifEmpty { plan?.summary.orEmpty() }
     }
 }

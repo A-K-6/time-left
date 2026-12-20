@@ -91,24 +91,20 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         ProgressMilestone("One hundred moments", "Complete 100 focuses", summary.totalFocuses, 100)) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
-            Text("A LITTLE, OFTEN", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.8.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Your rhythm.", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-            Text("Small sessions add up.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(24.dp)) {
+                shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Level ${summary.level}", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                        Text("${summary.xp} XP", fontWeight = FontWeight.Medium)
-                    }
-                    LinearProgressIndicator(progress = { summary.levelXp / 100f }, modifier = Modifier.fillMaxWidth(),
+                    Text("Today’s goal", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    Text("${summary.todayFocuses} of ${progress.dailyGoal} focus ${if (progress.dailyGoal == 1) "session" else "sessions"}",
+                        style = MaterialTheme.typography.headlineSmall)
+                    LinearProgressIndicator(progress = { (summary.todayFocuses.toFloat() / progress.dailyGoal).coerceAtMost(1f) },
+                        modifier = Modifier.fillMaxWidth(), drawStopIndicator = {},
                         trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
-                    Text("${100 - summary.levelXp} XP to the next level", style = MaterialTheme.typography.bodySmall)
-                    if (summary.totalFocuses == 0L) Text("Your first completed focus lights up today.")
-                    if (summary.totalFocuses == 0L || state.active != null) FilledTonalButton(onClick = onOpenTimer) { Text(if (state.active == null) "Open timer" else "Back to timer") }
+                    if (summary.todayFocuses >= progress.dailyGoal) Text("Goal reached today", style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenTimer, shape = MaterialTheme.shapes.medium) { Text("Back to timer") }
+                        TextButton(onClick = { goalDialog = true }) { Text("Edit goal") }
+                    }
                 }
             }
         }
@@ -116,10 +112,10 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
             OutlinedCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your focus year", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        Text("Focus history", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                         TextButton(onClick = ::chooseDay) { Text("Choose day") }
                     }
-                    Text("Completed focuses · swipe across the year", style = MaterialTheme.typography.bodySmall,
+                    Text("Swipe to explore the past year", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FocusHeatmap(progress, today, selected, { selectedIso = it.toString() }, ::chooseDay)
                     HorizontalDivider()
@@ -127,26 +123,21 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
                     Text(if (selected == today) "Today" else selected.format(formatter), style = MaterialTheme.typography.titleMedium)
                     Text(if (count == 0 && selected < progress.trackedFrom) "No saved history for this day"
                         else "$count completed focus${if (count == 1) "" else "es"} · ${count * 10L} XP")
-                    Text("Full tracking since ${progress.trackedFrom.format(formatter)}. Earlier saved sessions are included; older history may be incomplete.",
+                    Text("Tracking since ${progress.trackedFrom.format(formatter)}. Earlier days may be incomplete.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         item { DeviceUsage(context, selected, revision) }
         item {
-            OutlinedCard(onClick = { goalDialog = true }) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Today's target", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text("${summary.todayFocuses} / ${progress.dailyGoal}", fontWeight = FontWeight.SemiBold)
-                    }
-                    LinearProgressIndicator(progress = { (summary.todayFocuses.toFloat() / progress.dailyGoal).coerceAtMost(1f) },
-                        modifier = Modifier.fillMaxWidth())
-                    Text(if (summary.todayFocuses >= progress.dailyGoal) "Target reached. Nice work."
-                        else "${progress.dailyGoal - summary.todayFocuses} more completed focus${if (progress.dailyGoal - summary.todayFocuses == 1) "" else "es"} · tap to change target",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Level ${summary.level}", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                Text("${summary.xp} XP", fontWeight = FontWeight.Medium)
             }
+            LinearProgressIndicator(progress = { summary.levelXp / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                drawStopIndicator = {}, trackColor = MaterialTheme.colorScheme.outlineVariant)
+            Text("${100 - summary.levelXp} XP to the next level", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -225,7 +216,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
             }) { Text("Save target") } }, dismissButton = { TextButton(enabled = !saving, onClick = { goalDialog = false }) { Text("Cancel") } })
     }
     if (rulesDialog) AlertDialog(onDismissRequest = { rulesDialog = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        title = { Text("A little progress, every day") },
+        title = { Text("How progress works") },
         text = { Text("Each completed Focus timer earns 10 XP, whatever its length. Every 100 XP reaches the next level. Breaks, calendar countdowns and stopped sessions don't earn XP.\n\nA streak counts consecutive days with at least one completed focus. You have today to continue yesterday's streak.\n\nDays use the local date at completion. Your history and rewards are kept on this device.", Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { rulesDialog = false }) { Text("Got it") } })
     error?.let { message -> AlertDialog(onDismissRequest = { error = null }, title = { Text("Progress") }, text = { Text(message) },

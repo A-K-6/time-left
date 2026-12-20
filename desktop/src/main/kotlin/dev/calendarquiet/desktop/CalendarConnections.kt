@@ -49,7 +49,7 @@ internal class CalendarConnections(private val model: ScheduleModel, private val
             background = surface
             isOpaque = true
             add(label("Google Calendar", 24, ink, true))
-            add(label(if (apple) "Connect through your Mac" else "Connect through GNOME", 15, green, true))
+            add(label(if (apple) "Connect through your Mac" else "Connect through GNOME", 15, accent, true))
             add(label(if (apple) "1    In Apple Calendar, choose Calendar → Add Account → Google."
                       else "1    In Online Accounts, add Google and enable Calendars.", 13), "gaptop 10")
             add(label(if (apple) "2    Sign in and check that your events appear in Apple Calendar."

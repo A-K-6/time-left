@@ -11,6 +11,7 @@ internal data class DesktopState(
     val sound: Boolean = true,
     val calendarPath: String? = null,
     val dark: Boolean = false,
+    val panelMode: PanelMode = PanelMode.TIMERS,
 ) {
     val pausedMillis get() = timers.active?.pausedRemaining
     val canPause get() = timers.active?.canPause == true
@@ -18,11 +19,11 @@ internal data class DesktopState(
 
     fun minutes(kind: TimerKind) = timers.minutesFor(kind)
 
-    fun start(kind: TimerKind, now: Long, minutes: Int = minutes(kind)): DesktopState {
+    fun start(kind: TimerKind, now: Long, minutes: Int = minutes(kind), plannedBreak: Int? = null): DesktopState {
         check(timers.active == null)
         // The JVM has no portable, suspend-aware boot clock. Use the core's saved deadline path.
         val timer = Countdown.duration(kind, minutes, now, 0, -1,
-            title = if (kind == TimerKind.BREAK) "Break" else null).copy(elapsedDeadline = null)
+            title = if (kind == TimerKind.BREAK) "Break" else null, plannedBreakMinutes = plannedBreak).copy(elapsedDeadline = null)
         return copy(timers = timers.copy(active = timer, completed = null))
     }
 

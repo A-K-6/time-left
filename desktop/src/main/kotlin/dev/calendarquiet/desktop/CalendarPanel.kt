@@ -256,7 +256,7 @@ internal class CalendarPanel(
         update()
         if (!initialized) {
             initialized = true
-            SwingUtilities.invokeLater { timeline.scrollToNow(initial = true) }
+            SwingUtilities.invokeLater { timeline.scrollToNow() }
         }
     }
 
@@ -285,8 +285,8 @@ internal class CalendarPanel(
         month = YearMonth.from(chosen)
         model.visit(chosen)
         heading.text = date.format(DateTimeFormatter.ofPattern(if (days == 1) "d MMM yyyy" else "MMMM yyyy"))
-        day.background = if (days == 1) mint else surface
-        week.background = if (days == 7) mint else surface
+        day.background = if (days == 1) tint else surface
+        week.background = if (days == 7) tint else surface
         monthView()
         updateGrid()
     }
@@ -308,14 +308,14 @@ internal class CalendarPanel(
                 getAccessibleContext().accessibleName = date.toString()
                 font = face(12, selected || date == today)
                 background = when {
-                    today == date -> green
-                    selected -> mint
+                    today == date -> accent
+                    selected -> tint
                     else -> paper
                 }
                 foreground = when {
                     date == today -> surface
                     YearMonth.from(date) != month -> muted
-                    selected -> green
+                    selected -> accent
                     else -> ink
                 }
                 addActionListener { navigate(date, days) }
@@ -396,9 +396,14 @@ internal class CalendarPanel(
         status.toolTipText = model.issue ?: status.text
         status.foreground = when {
             model.issue != null -> warning
-            status.text == saved -> green
+            status.text == saved -> accent
             else -> muted
         }
+    }
+
+    fun newEventToday() {
+        today()
+        newEvent()
     }
 
     private fun newEvent() {

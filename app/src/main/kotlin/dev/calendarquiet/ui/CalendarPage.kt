@@ -48,6 +48,36 @@ import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
+// The system editor owns the draft and the save. Reading a calendar never grants write authority.
+internal fun Context.launchCalendarEditor(date: LocalDate, event: CalendarEvent? = null, at: Long? = null): Boolean {
+    val zone = ZoneId.systemDefault()
+    val intent = if (event != null) {
+        Intent(Intent.ACTION_EDIT, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.start)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end)
+    } else {
+        val current = Instant.now().atZone(zone)
+        val start = when {
+            at != null -> Instant.ofEpochMilli(at).atZone(zone)
+            date == current.toLocalDate() -> current.plusMinutes(15L - current.minute % 15)
+                .withSecond(0).withNano(0)
+            else -> date.atTime(9, 0).atZone(zone)
+        }
+        Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.toInstant().toEpochMilli())
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start.plusMinutes(30).toInstant().toEpochMilli())
+    }
+    try {
+        startActivity(intent)
+        return true
+    } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(this, "No calendar editor is available.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        android.widget.Toast.makeText(this, "Your calendar app can’t edit this event.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    return false
+}
+
 @Composable
 internal fun CalendarPage(
     context: Context, revision: Int, calendarRevision: Int, rules: List<Rule>, enabled: Boolean,
@@ -103,26 +133,19 @@ internal fun CalendarPage(
         }
     }
     val dayEvents = eventsByDay[date].orEmpty()
-    fun openCalendarEditor(event: CalendarEvent? = null) {
-        val intent = if (event != null) {
-            Intent(Intent.ACTION_EDIT, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id))
-                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.start)
-                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end)
-        } else {
-            val start = if (date == LocalDate.now()) Instant.now().atZone(zone).plusMinutes(15)
-                .withSecond(0).withNano(0) else date.atTime(9, 0).atZone(zone)
-            Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.toInstant().toEpochMilli())
-                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start.plusMinutes(30).toInstant().toEpochMilli())
+    var nowRequest by rememberSaveable { mutableIntStateOf(0) }
+    fun goToNow() {
+        now = System.currentTimeMillis()
+        selectedDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
+        view = "day"
+        nowRequest++
+    }
+    fun openCalendarEditor(event: CalendarEvent? = null, at: Long? = null) {
+        if (event != null && calendarCache.peekEvents(calendarWindow)?.contains(event) != true) {
+            timerError = "This event changed. Check the latest calendar."
+            return
         }
-        try {
-            context.startActivity(intent)
-            selectedEvent = null
-        } catch (_: android.content.ActivityNotFoundException) {
-            android.widget.Toast.makeText(context, "No calendar editor is available.", android.widget.Toast.LENGTH_LONG).show()
-        } catch (_: SecurityException) {
-            android.widget.Toast.makeText(context, "Your calendar app can’t edit this event.", android.widget.Toast.LENGTH_LONG).show()
-        }
+        if (context.launchCalendarEditor(date, event, at)) selectedEvent = null
     }
     Column(modifier.fillMaxSize().onPreviewKeyEvent { key ->
         val event = key.nativeKeyEvent
@@ -130,7 +153,7 @@ internal fun CalendarPage(
             return@onPreviewKeyEvent false
         when (event.keyCode) {
             KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_N -> openCalendarEditor()
-            KeyEvent.KEYCODE_T -> selectedDay = LocalDate.now().toString()
+            KeyEvent.KEYCODE_T -> goToNow()
             KeyEvent.KEYCODE_D -> view = "day"
             KeyEvent.KEYCODE_M -> view = "month"
             else -> return@onPreviewKeyEvent false
@@ -138,11 +161,13 @@ internal fun CalendarPage(
         true
     }) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            val wide = maxWidth >= 720.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val showEventLabel = maxWidth >= 356.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val short = maxHeight < 410.dp && maxWidth >= 520.dp
+            val wide = short || maxWidth >= 720.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             @Composable fun sources(modifier: Modifier) {
                 if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide)) {
-                        Text(if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
+                        Text(if (short) "Calendars" else if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
                             modifier = if (wide) Modifier else Modifier.fillMaxWidth())
                     }
                     IconButton(onClick = onRefreshCalendars, enabled = !loading) {
@@ -157,12 +182,22 @@ internal fun CalendarPage(
                         FilterChip(selected = view == "day", onClick = { view = "day" }, label = { Text("Day") })
                         FilterChip(selected = view == "month", onClick = { view = "month" }, label = { Text("Month") })
                     }
-                    if (wide) sources(Modifier.widthIn(max = 360.dp))
-                    Row {
-                        IconButton(onClick = { openCalendarEditor() }) {
+                    if (wide) sources(Modifier.widthIn(max = if (short) 172.dp else 360.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = ::goToNow) {
+                            Text(if (view == "day" && date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Now" else "Today")
+                        }
+                        if (showEventLabel) {
+                            FilledTonalButton(onClick = { openCalendarEditor() },
+                                modifier = Modifier.semantics { contentDescription = "New event in calendar app" },
+                                contentPadding = PaddingValues(horizontal = 12.dp)) {
+                                Icon(painterResource(R.drawable.ic_plus_outline), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Event")
+                            }
+                        } else FilledTonalIconButton(onClick = { openCalendarEditor() }) {
                             Icon(painterResource(R.drawable.ic_plus_outline), "New event in calendar app")
                         }
-                        TextButton(onClick = { selectedDay = LocalDate.now().toString() }) { Text("Today") }
                     }
                 }
                 if (!wide) sources(Modifier.fillMaxWidth())
@@ -217,7 +252,9 @@ internal fun CalendarPage(
                         }
                         VerticalDivider()
                     }
-                    DayTimelineView(dayEvents, date, zone, now, !loading && error == null, Modifier.weight(1f)) { selectedEvent = it }
+                    DayTimelineView(dayEvents, date, zone, now, !loading && error == null,
+                        nowRequest = nowRequest, modifier = Modifier.weight(1f),
+                        onAdd = { openCalendarEditor(at = it) }, onEvent = { selectedEvent = it })
                 }
             }
         } else {
@@ -251,7 +288,7 @@ internal fun CalendarPage(
                         rules, enabled, status, now, zone, snoozeAccess, reminderAccess, onEditRule)
                     if (!loading && !current) Text("This event changed or is unavailable. Reopen it from the calendar.")
                     TextButton(onClick = { openCalendarEditor(event) }, enabled = current) {
-                        Text("Edit in calendar app")
+                        Text("Move or edit in calendar app")
                     }
                     if (!event.busy) Text("Marked free", style = MaterialTheme.typography.bodySmall)
                     if (canCountDown && timerState.active != null) Text("A timer is already running.", style = MaterialTheme.typography.bodySmall)

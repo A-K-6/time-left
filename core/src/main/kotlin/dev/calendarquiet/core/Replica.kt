@@ -27,7 +27,8 @@ private data class SharedSession(val created: Stamp, val edit: Stamp, val phase:
             TimerKind.BREAK -> "Break"
             TimerKind.LONG_BREAK -> "Long break"
         }
-        return Countdown(id, kind, title, start, end, pausedRemaining = paused)
+        return Countdown(id, kind, title, start, end, pausedRemaining = paused,
+            plannedBreakMinutes = local?.takeIf { it.id == id && it.kind == kind }?.plannedBreakMinutes)
     }
 }
 

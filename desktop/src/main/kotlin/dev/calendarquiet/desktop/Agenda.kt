@@ -7,6 +7,8 @@ import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerSuggestions
 import dev.calendarquiet.core.focusFit
+import dev.calendarquiet.core.laterToday
+import dev.calendarquiet.core.nextPlanUpdate
 import dev.calendarquiet.core.overlap
 import java.time.Instant
 import java.time.ZoneId
@@ -16,6 +18,9 @@ import javax.swing.*
 internal fun local(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
 internal fun time(millis: Long): String = local(millis).format(DateTimeFormatter.ofPattern("HH:mm"))
 
+internal fun endLabel(end: Long, now: Long) = if (local(end).toLocalDate() == local(now).toLocalDate())
+    time(end) else local(end).format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
+
 internal class Agenda(
     private val model: ScheduleModel,
     private val state: () -> DesktopState,
@@ -23,16 +28,27 @@ internal class Agenda(
     private val setup: () -> Unit,
     private val until: (TimerKind, String, Long) -> Unit,
     private val shortFocus: (Int) -> Unit,
+    newEvent: (() -> Unit)? = null,
 ) {
-    private val list = panel("insets 0, wrap 1, gapy 6, fillx", "[grow,fill]")
+    private val list = panel("insets 0, wrap 1, gapy 6, fillx, hidemode 3", "[grow,fill]")
+    private val later = panel("insets 10 0 0 0, wrap 2, gap 12 7, fillx", "[][grow,fill]")
     private val scroll = JScrollPane(list).apply {
-        border = null
+        border = BorderFactory.createEmptyBorder()
         viewport.background = surface
+        viewport.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) {
+                later.isVisible = viewport.height >= 240
+            }
+        })
         verticalScrollBar.unitIncrement = 18
         horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
     }
+    private val create = newEvent?.let { open ->
+        button("+ Event") { open() }.quiet().apply { toolTipText = "Add an event today" }
+    }
     val view = panel("insets 0, fill, wrap 1, gapy 8", "[grow,fill]", "[][grow,fill]").apply {
-        add(label("Agenda", 17, strong = true), "split 2, growx")
+        add(label("Agenda", 17, strong = true), if (create == null) "split 2, growx" else "split 3, growx")
+        create?.let { add(it) }
         add(button("Open calendar") { showCalendar() }.quiet().apply {
             toolTipText = if (mac) "Open calendar (⌘2)" else "Open calendar (Ctrl+2)"
         })
@@ -41,9 +57,12 @@ internal class Agenda(
 
     private var rendered: TimerSuggestions? = null
     private var lastTimer: Countdown? = null
+    private var lastSuggestFocus = false
     private var lastMinute = -1L
     private var nextUpdate = Long.MAX_VALUE
     fun invalidate() { rendered = null }
+
+    val available: TimerSuggestions? get() = rendered.takeIf { ready }
 
     fun delayUntilChange(now: Long) = nextUpdate - now
 
@@ -52,20 +71,20 @@ internal class Agenda(
 
     private val ready get() = !model.loading && !model.working && model.issue == null && !model.awaitingDeviceRead
 
-    fun update(now: Long) {
+    fun update(now: Long, suggestFocus: Boolean = true) {
+        create?.isEnabled = !model.working
         val active = state().timers.active
         val minute = now / MINUTE
-        if (rendered != null && active == lastTimer && minute == lastMinute && delayUntilChange(now) > 0) return
+        if (rendered != null && active == lastTimer && minute == lastMinute && suggestFocus == lastSuggestFocus &&
+            delayUntilChange(now) > 0) return
+        lastSuggestFocus = suggestFocus
         val suggestions = suggestions(now)
         lastTimer = active
         lastMinute = minute
         rendered = suggestions
         val next = suggestions.next?.start ?: Long.MAX_VALUE
-        val gap = next - now
-        // The displayed gap is rounded down relative to the event, even at :00.
-        val gapChange = if (suggestions.freeUntil != null && gap in MINUTE..181*MINUTE)
-            now + gap.mod(MINUTE) + 1 else Long.MAX_VALUE
-        nextUpdate = minOf(next, suggestions.current.firstOrNull()?.end ?: Long.MAX_VALUE, gapChange)
+        nextUpdate = minOf(next, suggestions.current.firstOrNull()?.end ?: Long.MAX_VALUE,
+            suggestions.nextPlanUpdate(now, active))
         val empty = suggestions.next == null && suggestions.current.isEmpty()
         list.removeAll()
         fun note(text: String, color: java.awt.Color = muted) =
@@ -73,13 +92,31 @@ internal class Agenda(
         fun connect(text: String) {
             list.add(button(text) { setup() }.quiet().apply {
                 isEnabled = !this@Agenda.model.working
-                background = mint
+                background = tint
             }, "wmin 0, h 36!")
         }
         fun describe(event: CalendarEvent) {
             val title = event.title.ifBlank { "Busy" }
-            val source = model.sources.singleOrNull { it.id.hashCode().toLong() == event.calendarId }
-            list.add(label(title, 17, strong = true).apply { toolTipText = title }, "wmin 0")
+            val item = model.appointmentFor(event)
+            val source = model.sources.singleOrNull { it.id == item?.calendar }
+            val titleLabel = label(title, 17, strong = true).apply { toolTipText = title }
+            if (ready && item != null) {
+                list.add(titleLabel, "split 2, growx, wmin 0")
+                val action = if (item.editable) "Edit" else "Details"
+                list.add(button(action) {
+                    if (ready && model.appointmentFor(event) === item) {
+                        EventEditor(view, model, item, item, state().timers.active == null, { selected ->
+                            until(TimerKind.EVENT, selected.title, selected.end)
+                        }).showDialog()
+                    } else {
+                        invalidate()
+                        update(System.currentTimeMillis(), suggestFocus)
+                    }
+                }.quiet().apply {
+                    toolTipText = "$action · $title"
+                    accessibleContext.accessibleName = toolTipText
+                }, "h 28!")
+            } else list.add(titleLabel, "wmin 0")
             val whenText = endLabel(event.start, now) + " – " + endLabel(event.end, now)
             note(if (source == null) whenText else whenText + "  ·  " + source.name)
         }
@@ -106,7 +143,7 @@ internal class Agenda(
             }
         }
         for (event in suggestions.current) {
-            note("Happening now", green)
+            note("Happening now", accent)
             describe(event)
             if (active == null && ready) list.add(button("Time event until " + endLabel(event.end, now)) {
                 if (ready && event in suggestions(System.currentTimeMillis()).current)
@@ -118,35 +155,54 @@ internal class Agenda(
             val conflict = suggestions.overlap(active, now)
             when {
                 conflict != null -> note("Starts before focus ends · timer unchanged", warning)
-                suggestions.freeUntil != null && gap in 1..180 && ready -> note("$gap min until your next event", green)
-                else -> note("Up next", green)
+                active != null && suggestions.freeUntil != null && gap in 1..180 && ready ->
+                    note("$gap min until your next event", accent)
+                else -> note("Up next", accent)
             }
             describe(next)
             if (active == null && ready && suggestions.freeUntil != null) {
-                val fit = suggestions.focusFit(now)
-                if (fit != null) {
-                    note("Leaves ${gap - fit} min to prepare · One session only")
-                    list.add(button("Focus for $fit min") {
+                val fit = suggestions.focusFit(now).takeIf { suggestFocus }
+                val free = button("Free until " + endLabel(next.start, now)) {
+                    if (ready && suggestions(System.currentTimeMillis()).freeUntil == next.start)
+                        until(TimerKind.FREE_TIME, "Free time", next.start)
+                }
+                if (fit == null) {
+                    free.text = "Count down to " + endLabel(next.start, now)
+                    list.add(free, "wmin 0")
+                } else {
+                    note("Focus only · ${gap - fit} min to prepare")
+                    val focus = button("Focus for $fit min") {
                         val at = System.currentTimeMillis()
                         val fresh = suggestions(at)
                         if (ready && fresh.next == next && fresh.focusFit(at) == fit) shortFocus(fit)
-                        else { invalidate(); update(at) }
+                        else { invalidate(); update(at, suggestFocus) }
                     }.quiet().apply {
-                        background = mint
+                        background = tint
                         toolTipText = "This session only. Leaves at least five minutes to prepare."
-                    }, "gaptop 4, h 38!, wmin 0")
+                    }
+                    val sameDay = local(next.start).toLocalDate() == local(now).toLocalDate()
+                    list.add(focus, (if (sameDay) "split 2, growx, sgx time, " else "") + "gaptop 4, h 38!, wmin 0")
+                    list.add(free.quiet(), if (sameDay) "growx, sgx time, gaptop 4, h 38!, wmin 0" else "wmin 0")
                 }
-                list.add(button("Free until " + endLabel(next.start, now)) {
-                    if (ready && suggestions(System.currentTimeMillis()).freeUntil == next.start)
-                        until(TimerKind.FREE_TIME, "Free time", next.start)
-                }, "wmin 0")
+            }
+            if (ready && suggestions.current.isEmpty()) {
+                val midnight = local(now).toLocalDate().plusDays(1).atStartOfDay(ZoneId.systemDefault())
+                val events = model.timerEvents.laterToday(next, midnight.toInstant().toEpochMilli())
+                if (events.isNotEmpty()) {
+                    later.removeAll()
+                    later.add(label("Later today", 13, muted, true), "span 2")
+                    for (event in events.take(2)) {
+                        later.add(label(time(event.start), 13, muted))
+                        val title = event.title.ifBlank { "Busy" }
+                        later.add(label(title).apply { toolTipText = title }, "wmin 0")
+                    }
+                    later.isVisible = scroll.viewport.height >= 240
+                    list.add(later, "wmin 0")
+                }
             }
         }
-        if (!model.hasExternalCalendar && ready && model.sources.any(model::visible)) connect("Connect calendar")
+        if (empty && !model.hasExternalCalendar && ready && model.sources.any(model::visible)) connect("Connect calendar")
         view.revalidate()
         view.repaint()
     }
-
-    private fun endLabel(end: Long, now: Long) = if (local(end).toLocalDate() == local(now).toLocalDate())
-        time(end) else local(end).format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
 }

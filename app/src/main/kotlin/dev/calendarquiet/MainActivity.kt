@@ -91,6 +91,14 @@ class MainActivity : ComponentActivity() {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
+            "running_channel" -> openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, dev.calendarquiet.timer.TimerNotifications.RUNNING_CHANNEL))
+            "live_updates" -> if (android.os.Build.VERSION.SDK_INT >= 36) {
+                openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                    fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
             "focus_sound" -> openSettings(dev.calendarquiet.timer.TimerNotifications(this).settingsIntent(dev.calendarquiet.core.TimerKind.FOCUS))
             "break_sound" -> openSettings(dev.calendarquiet.timer.TimerNotifications(this).settingsIntent(dev.calendarquiet.core.TimerKind.BREAK))
             "calendar_timer_sound" -> openSettings(dev.calendarquiet.timer.TimerNotifications(this).settingsIntent(dev.calendarquiet.core.TimerKind.EVENT))
@@ -106,11 +114,16 @@ class MainActivity : ComponentActivity() {
             "battery" -> openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
     }
-    private fun openSettings(intent: Intent) {
-        try { startActivity(intent) }
-        catch (_: android.content.ActivityNotFoundException) {
-            try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-            catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "Open Android Settings to grant this access.", Toast.LENGTH_LONG).show() }
+    private fun openSettings(intent: Intent, fallback: Intent = Intent(Settings.ACTION_SETTINGS)) {
+        fun open(page: Intent) = try {
+            startActivity(page)
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
         }
+        if (!open(intent) && !open(fallback))
+            Toast.makeText(this, "Open Android Settings to grant this access.", Toast.LENGTH_LONG).show()
     }
 }

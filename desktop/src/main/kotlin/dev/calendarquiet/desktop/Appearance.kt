@@ -15,25 +15,28 @@ import kotlin.math.pow
 private var dark = false
 
 internal enum class Tone(day: Int, night: Int) {
-    INK(0x152F29, 0xEEF2E6),
-    MUTED(0x576D65, 0xACB9A9),
-    GREEN(0x12634E, 0xA6E5C8),
-    MINT(0xE2F2E9, 0x2F4439),
-    LINE(0xDAE5DF, 0x344B40),
-    PAPER(0xF5F8F5, 0x111A15),
-    SURFACE(0xFFFFFF, 0x1B281F),
-    STRIP(0xE5EEE9, 0x223529),
-    WARNING(0x96401F, 0xFFC394),
-    DANGER(0x9F302A, 0xFFB4AB),
-    BREAK(0xA45424, 0xFFBF89),
-    GRID(0xE3E9E6, 0x334338),
-    TODAY(0xF3FAF6, 0x23362B),
-    WEEKEND(0xF8FAF9, 0x18231D),
-    NOW(0xCB3E38, 0xFF988B),
-    HOVER(0xE4EFE9, 0x354A3D),
-    PRESSED(0xD7E8DE, 0x3B5646),
-    ACTION_HOVER(0x0B513F, 0xB9F2D8),
-    ACTION_PRESSED(0x083F31, 0x88D3AE);
+    INK(0x17203A, 0xF4F6FF),
+    MUTED(0x576179, 0xB0B8D1),
+    ACCENT(0x344EDE, 0xA9B5FF),
+    TINT(0xE5E9FF, 0x273155),
+    LINE(0xDCE1ED, 0x30374A),
+    PAPER(0xF7F8FC, 0x111521),
+    SURFACE(0xFFFFFF, 0x1B2130),
+    STRIP(0xE9ECF5, 0x242B3B),
+    WARNING(0x8B4510, 0xFFBC85),
+    DANGER(0xB02437, 0xFFAFB4),
+    BREAK(0xA04B0F, 0xFFAC6F),
+    REST_BAR(0xC45C19, 0xFFAC6F),
+    REST_TRACK(0xFFE7D2, 0x51331C),
+    RAIL(0xCBD2E3, 0x414A61),
+    GRID(0xE6E9F1, 0x30394A),
+    TODAY(0xF2F4FF, 0x202946),
+    WEEKEND(0xF9FAFD, 0x191F2D),
+    NOW(0xC32B51, 0xFF94A9),
+    HOVER(0xEAEDFE, 0x2D3754),
+    PRESSED(0xD7DEFF, 0x384466),
+    ACTION_HOVER(0x253EC5, 0xBDC7FF),
+    ACTION_PRESSED(0x1D32AD, 0x96A6FF);
 
     private val lightColor = Color(day)
     private val darkColor = Color(night)
@@ -44,8 +47,8 @@ internal val warning get() = Tone.WARNING.color
 internal val danger get() = Tone.DANGER.color
 internal val ink get() = Tone.INK.color
 internal val muted get() = Tone.MUTED.color
-internal val green get() = Tone.GREEN.color
-internal val mint get() = Tone.MINT.color
+internal val accent get() = Tone.ACCENT.color
+internal val tint get() = Tone.TINT.color
 internal val line get() = Tone.LINE.color
 internal val paper get() = Tone.PAPER.color
 internal val surface get() = Tone.SURFACE.color
@@ -69,7 +72,7 @@ internal fun sourceColor(rgb: Int): Color {
         if (color.contrast(surface) >= 3.5 && color.contrast(paper) >= 3.5) return color
         color = if (dark) color.brighter() else color.darker()
     }
-    return green
+    return accent
 }
 
 internal fun installAppearance(night: Boolean, vararg roots: Component) {
@@ -81,12 +84,12 @@ internal fun installAppearance(night: Boolean, vararg roots: Component) {
         UIManager.put("$it.background", ColorUIResource(surface))
     }
     UIManager.put("Separator.foreground", ColorUIResource(line))
-    UIManager.put("Component.accentColor", green)
+    UIManager.put("Component.accentColor", accent)
     UIManager.put("Component.borderColor", line)
-    UIManager.put("Component.focusColor", green)
-    UIManager.put("Button.default.background", green)
+    UIManager.put("Component.focusColor", accent)
+    UIManager.put("Button.default.background", accent)
     UIManager.put("Button.default.foreground", surface)
-    UIManager.put("Button.default.focusedBackground", green)
+    UIManager.put("Button.default.focusedBackground", accent)
     UIManager.put("Button.default.hoverBackground", Tone.ACTION_HOVER.color)
     UIManager.put("Button.default.pressedBackground", Tone.ACTION_PRESSED.color)
     val replacements = IdentityHashMap<Color, Color>()

@@ -1,6 +1,7 @@
 package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.FlatClientProperties
+import dev.calendarquiet.core.MINUTE
 import java.awt.Dialog
 import java.awt.Component
 import java.awt.event.KeyEvent
@@ -52,14 +53,20 @@ internal class EventEditor(
             if (JOptionPane.showConfirmDialog(dialog, text, "Delete event", JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) persist(null)
         }.apply { foreground = danger }
+        startTime.accessibleContext.accessibleName = "Start time"
+        endTime.accessibleContext.accessibleName = "End time"
+        val earlier = button("−15 min") { move(-15) }.quiet()
+        val later = button("+15 min") { move(15) }.quiet()
         fun times() {
             startTime.isEnabled = !allDay.isSelected && canEdit
             endTime.isEnabled = startTime.isEnabled
+            earlier.isEnabled = startTime.isEnabled
+            later.isEnabled = startTime.isEnabled
         }
         listOf(title, startDate, startTime, endDate, endTime, allDay).forEach { it.isEnabled = canEdit }
         calendar.isEnabled = original == null
         if (copyOf != null) calendar.selectedIndex = sources.indexOfFirst { it.id == draft.calendar }
-        val destination = label("", 12, green)
+        val destination = label("", 12, accent)
         fun showDestination() {
             val target = sources.getOrNull(calendar.selectedIndex) ?: run {
                 destination.text = "Choose where to save this copy"
@@ -91,7 +98,11 @@ internal class EventEditor(
             add(calendar, "span 2, growx, wmax 296, h 34!")
             if (canEdit) add(destination, "span, wmin 0")
             if (copyOf != null) add(label("Independent copy · No guests or invitations", 13, muted), "span")
-            add(allDay, "span")
+            add(allDay, if (canEdit) "span, split 3, growx" else "span")
+            if (canEdit) {
+                add(earlier)
+                add(later)
+            }
             add(label("Starts").apply { labelFor = startDate })
             add(startDate)
             add(startTime)
@@ -138,6 +149,42 @@ internal class EventEditor(
         dialog.isVisible = true
     }
 
+    private fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long {
+        val day = LocalDate.parse(date.text.trim())
+        if (allDay.isSelected) return (if (end) day.plusDays(1) else day).midnight()
+        val value = day.atTime(LocalTime.parse(clock.text.trim()))
+        val zone = ZoneId.systemDefault()
+        if (local(prior).toLocalDateTime().withSecond(0).withNano(0) == value) return prior
+        if (zone.rules.getValidOffsets(value).isEmpty()) throw DateTimeException("Clock change")
+        return value.atZone(zone).toInstant().toEpochMilli()
+    }
+
+    // Keep the exact instants, including the offset on the second occurrence of a repeated hour.
+    private var priorStart = draft.start
+    private var priorEnd = draft.end
+
+    private fun move(minutes: Int) {
+        if (allDay.isSelected || model.working) return
+        try {
+            val delta = minutes * MINUTE
+            val start = timestamp(startDate, startTime, false, priorStart) + delta
+            val end = timestamp(endDate, endTime, true, priorEnd) + delta
+            if (end <= start) {
+                message.text = "Choose an end after the start."
+                return
+            }
+            priorStart = start
+            priorEnd = end
+            startDate.text = local(start).toLocalDate().toString()
+            startTime.text = time(start)
+            endDate.text = local(end).toLocalDate().toString()
+            endTime.text = time(end)
+            message.text = ""
+        } catch (_: DateTimeException) {
+            message.text = "Check your date and time (YYYY-MM-DD, HH:mm)."
+        }
+    }
+
     private fun submit() {
         val name = title.text.trim()
         if (name.isEmpty()) {
@@ -145,18 +192,9 @@ internal class EventEditor(
             title.requestFocusInWindow()
             return
         }
-        fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long {
-            val day = LocalDate.parse(date.text.trim())
-            if (allDay.isSelected) return (if (end) day.plusDays(1) else day).midnight()
-            val value = day.atTime(LocalTime.parse(clock.text.trim()))
-            val zone = ZoneId.systemDefault()
-            if (!draft.allDay && local(prior).toLocalDateTime().withSecond(0).withNano(0) == value) return prior
-            if (zone.rules.getValidOffsets(value).isEmpty()) throw DateTimeException("Clock change")
-            return value.atZone(zone).toInstant().toEpochMilli()
-        }
         try {
-            val start = timestamp(startDate, startTime, false, draft.start)
-            val end = timestamp(endDate, endTime, true, draft.end)
+            val start = timestamp(startDate, startTime, false, priorStart)
+            val end = timestamp(endDate, endTime, true, priorEnd)
             if (end <= start) {
                 message.text = "Choose an end after the start."
                 return
@@ -217,7 +255,7 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
         val content = panel("insets 4, wrap, gapy 7", "[grow,fill]").apply {
             add(label(if (change.items.size == 1) event.title else "${change.items.size} events", 16, ink, true), "wmax 440")
             add(label(event.period()))
-            add(label("To " + source.name, 14, green, true), "wmax 440")
+            add(label("To " + source.name, 14, accent, true), "wmax 440")
             if (change.kind == EditKind.COPY) add(label("Independent copy · No guests or invitations", 13, muted))
             if (old?.recurring == true) add(label("Only this occurrence will change."))
             if (old?.guests == true) add(label("Google will notify guests.", 14, warning, true))

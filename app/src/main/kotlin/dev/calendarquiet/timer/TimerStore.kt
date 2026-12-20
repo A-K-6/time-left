@@ -73,9 +73,12 @@ class TimerStore(context: Context) {
     }
 
     private fun Countdown.toJson() = JSONObject().put("id", id).put("kind", kind.name).put("title", title)
+        .put("plannedBreak", plannedBreakMinutes)
         .put("startedAt", startedAt).put("endsAt", endsAt).put("elapsedDeadline", elapsedDeadline).put("bootCount", bootCount).put("pausedRemaining", pausedRemaining)
 
     private fun JSONObject.toCountdown() = Countdown(getString("id"), TimerKind.valueOf(getString("kind")),
         getString("title"), getLong("startedAt"), getLong("endsAt"),
-        if (isNull("elapsedDeadline")) null else getLong("elapsedDeadline"), optInt("bootCount", -1), if (isNull("pausedRemaining")) null else getLong("pausedRemaining"))
+        if (isNull("elapsedDeadline")) null else getLong("elapsedDeadline"), optInt("bootCount", -1),
+        if (isNull("pausedRemaining")) null else getLong("pausedRemaining"),
+        if (isNull("plannedBreak")) null else getInt("plannedBreak"))
 }

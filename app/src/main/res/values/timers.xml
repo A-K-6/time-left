@@ -1,15 +1,17 @@
 <resources>
     <string name="app_name">Time Left</string>
-    <string name="choose_timer">Choose a timer</string>
-    <string name="timer_widget_description">Your countdown with focus, break, pause and stop controls.</string>
-    <color name="timer_widget_background">#F5F3EB</color>
-    <color name="timer_widget_text">#203329</color>
+    <string name="widget_preview_time" translatable="false">25:00</string>
+    <string name="widget_start">Start</string>
+    <string name="timer_widget_name">Time Left · Timer controls</string>
+    <string name="timer_widget_description">Make the widget wider and taller for a focus + rest plan (25 + 15 by default) or an extra minute.</string>
+    <color name="timer_widget_background">#F7F8FC</color>
+    <color name="timer_widget_text">#17203A</color>
     <string name="start_focus">Start focus</string>
     <string name="start_break">Start break</string>
     <string name="focus_widget_name">Time Left · Quick Focus</string>
     <string name="focus_widget_description">One-tap focus, pause and resume. Shares your active timer.</string>
-    <color name="timer_widget_button">#2B4233</color>
-    <color name="timer_widget_muted">#657464</color>
-    <color name="timer_widget_on_button">#F5F7ED</color>
-    <color name="timer_widget_secondary">#E5E9DC</color>
+    <color name="timer_widget_button">#344EDE</color>
+    <color name="timer_widget_muted">#576179</color>
+    <color name="timer_widget_on_button">#FFFFFF</color>
+    <color name="timer_widget_secondary">#E5E9FF</color>
 </resources>

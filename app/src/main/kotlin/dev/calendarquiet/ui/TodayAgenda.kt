@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.painterResource
+import dev.calendarquiet.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -12,28 +15,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.*
-import dev.calendarquiet.timer.finishLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
     TimerSuggestions.from(filter { it.start < now + 7 * 24 * HOUR }, now, selected)
 
-// Instances are already ordered by start. The tablet only needs the next few rows.
-internal fun List<CalendarEvent>.laterToday(next: CalendarEvent, midnight: Long, selected: Set<Long>?) =
-    asSequence().takeWhile { it.start < midnight }.filter {
-        it.start >= next.start && it != next && it.end > it.start && it.busy && !it.declined && !it.allDay &&
-            (selected == null || it.calendarId in selected)
-    }.take(3).toList()
+@Composable
+private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean, edit: (CalendarEvent) -> Unit) {
+    val title = event.title.ifBlank { "Untitled event" }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(whenText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { edit(event) }, enabled = ready) {
+            Icon(painterResource(R.drawable.ic_edit_outline), "Move or edit $title in calendar app", Modifier.size(20.dp))
+        }
+    }
+}
 
 internal fun LazyListScope.agenda(
     suggestions: TimerSuggestions, now: Long, date: LocalDate, calendars: List<CalendarSource>,
     events: List<CalendarEvent>, selected: Set<Long>?, access: Boolean, loading: Boolean, error: String?,
-    canStart: Boolean, wide: Boolean,
-    onConnect: () -> Unit, onCalendar: () -> Unit, onRefresh: () -> Unit, onChoose: () -> Unit,
-    onFocus: (Int) -> Unit, onEvent: (CalendarEvent) -> Unit, onFree: (Long) -> Unit,
+    canStart: Boolean, wide: Boolean, suggestFocus: Boolean,
+    onConnect: () -> Unit, onCalendar: () -> Unit, onNewEvent: () -> Unit, onRefresh: () -> Unit, onChoose: () -> Unit,
+    onEdit: (CalendarEvent) -> Unit, onFocus: (Int) -> Unit, onEvent: (CalendarEvent) -> Unit, onFree: (Long) -> Unit,
 ) {
     val ready = !loading && error == null
     val showHeader = wide || !access || suggestions.next == null
@@ -41,6 +51,7 @@ internal fun LazyListScope.agenda(
         if (showHeader) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically) {
             Text("Agenda", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = onNewEvent) { Text("+ Event") }
             if (access) TextButton(onClick = onCalendar) { Text("Open calendar") }
         }
         if (!access) {
@@ -57,16 +68,14 @@ internal fun LazyListScope.agenda(
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val source = calendars.firstOrNull { it.id == next.calendarId }?.name
-                Text(listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · "),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary)
-                Text(next.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.titleMedium)
+                val whenText = listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                AgendaHeading(next, whenText, ready, onEdit)
                 val until = suggestions.freeUntil
                 if (until != null && ready && canStart) {
-                    val fit = suggestions.focusFit(now)
+                    val fit = suggestions.focusFit(now).takeIf { suggestFocus }
                     val gap = (until - now) / MINUTE
                     if (fit != null) {
-                        Text("$gap min free · Leaves ${gap - fit} min to prepare. This session only.",
+                        Text("$gap min free · ${gap - fit} min to prepare after focus",
                             style = MaterialTheme.typography.bodyMedium)
                         FilledTonalButton(onClick = { onFocus(fit) },
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -83,9 +92,8 @@ internal fun LazyListScope.agenda(
     items(suggestions.current, key = { "event-${it.calendarId}-${it.id}-${it.start}" }) { event ->
         Surface(shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Now · ${(event.end - now + MINUTE - 1) / MINUTE} min left · ends ${dayTime(event.end, date)}",
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text(event.title.ifBlank { "Current event" }, style = MaterialTheme.typography.titleMedium)
+                AgendaHeading(event, "Now · ${(event.end - now + MINUTE - 1) / MINUTE} min left · ends ${dayTime(event.end, date)}",
+                    ready, onEdit)
                 calendars.firstOrNull { it.id == event.calendarId }?.let {
                     Text(it.description, style = MaterialTheme.typography.bodySmall)
                 }
@@ -121,7 +129,10 @@ internal fun LazyListScope.agenda(
     }
     item {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (!showHeader) TextButton(onClick = onCalendar) { Text("Open calendar") }
+            if (!showHeader) {
+                TextButton(onClick = onNewEvent) { Text("+ Event") }
+                TextButton(onClick = onCalendar) { Text("Open calendar") }
+            }
             TextButton(onClick = onChoose) {
                 Text(if (selected == null) "All visible calendars · Change" else "${selected.size} calendars selected · Change")
             }
@@ -129,6 +140,9 @@ internal fun LazyListScope.agenda(
         }
     }
 }
+
+private fun finishLabel(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
 internal fun dayTime(at: Long, today: LocalDate): String {
     val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()

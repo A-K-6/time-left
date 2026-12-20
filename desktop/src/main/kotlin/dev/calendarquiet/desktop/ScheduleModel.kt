@@ -56,7 +56,7 @@ internal class ScheduleModel(
         .apply { isRepeats = false }
     var checkedAt: Long? = null
         private set
-    private val localSource = CalendarSource(LOCAL, "On this device", 0x13785E, true)
+    private val localSource = CalendarSource(LOCAL, "On this device", 0x344EDE, true)
     var onChange: () -> Unit = {}
     var onSaved: (String) -> Unit = {}
     var working = false
@@ -84,6 +84,10 @@ internal class ScheduleModel(
     var timerEvents = emptyList<dev.calendarquiet.core.CalendarEvent>()
         private set
 
+    // Resolve only the exact row from the current snapshot, including repeated titles and occurrences.
+    fun appointmentFor(row: dev.calendarquiet.core.CalendarEvent): Appointment? =
+        if (timerEvents.any { it === row }) events.getOrNull(row.id.toInt()) else null
+
     fun start() {
         changed()
         refresh()
@@ -109,8 +113,9 @@ internal class ScheduleModel(
         val visible = sources.filter(::visible).map { it.id }.toSet()
         events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
         val now = System.currentTimeMillis()
-        timerEvents = events.filter { it.end > now && it.start < now + 8 * 24 * HOUR }
-            .mapIndexed { i, item -> item.forTimer(i) }
+        timerEvents = events.mapIndexedNotNull { i, item ->
+            if (item.end > now && item.start < now + 8 * 24 * HOUR) item.forTimer(i) else null
+        }.sortedBy { it.start }
         onChange()
     }
 
