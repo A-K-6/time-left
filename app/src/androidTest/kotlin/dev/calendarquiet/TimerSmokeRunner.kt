@@ -169,15 +169,43 @@ class TimerSmokeRunner : Instrumentation() {
                 }
                 messages.append("PASS: paused notification is static and offers Resume\n"); passed++
 
+                runOnMainSync {
+                    for ((layout, compact) in listOf(R.layout.timer_widget to false,
+                            R.layout.timer_widget_small to true, R.layout.focus_widget to true)) {
+                        fun widget(timer: Countdown?) = TimerWidget.views(context, TimerState(active = timer),
+                            timers.bootCount(), layout, compact)
+                        val existing = widget(null).apply(context, FrameLayout(context))
+                        val action = existing.findViewById<TextView>(R.id.widget_primary)
+                        check(action.contentDescription == "Start focus")
+                        widget(first).reapply(context, existing)
+                        check(action.contentDescription == "Pause") { "Running widget still announces an old action" }
+                        widget(paused).reapply(context, existing)
+                        check(action.contentDescription == "Resume")
+                    }
+                }
+                messages.append("PASS: reusing each launcher layout updates the spoken action from Start to Pause to Resume\n"); passed++
+
+                val extend = activeNotification.actions.single { it.title == "+1 min" }.actionIntent
+                val beforeExtension = timers.state.value.revision
+                extend.send()
+                kotlinx.coroutines.withTimeout(1500) {
+                    while (timers.state.value.revision == beforeExtension) delay(20)
+                }
+                check(TimerStore(context).read().active!!.pausedRemaining == left + MINUTE)
+                timers.handleAction(TimerReceiver.EXTEND, beforeExtension)
+                check(timers.state.value.active!!.pausedRemaining == left + MINUTE)
+                check(timers.state.value.active!!.id == first.id && timers.state.value.focusMinutes == 25)
+                messages.append("PASS: a notification extends the paused focus once without changing identity or preset\n"); passed++
+
                 timers = TimerCoordinator(context)
                 timers.refresh()
-                check(timers.state.value.active!!.pausedRemaining == left)
+                check(timers.state.value.active!!.pausedRemaining == left + MINUTE)
                 timers.handleAction(TimerReceiver.RESUME, timers.state.value.revision)
                 check(!timers.state.value.active!!.isPaused)
                 timers.handleAction(TimerReceiver.PAUSE, runningRevision)
                 check(!timers.state.value.active!!.isPaused)
                 timers.extend(first.id, 1)
-                check(timers.state.value.active!!.durationMillis == 26 * MINUTE)
+                check(timers.state.value.active!!.durationMillis == 27 * MINUTE)
                 messages.append("PASS: reload/resume/extend preserve identity and reject stale Pause\n"); passed++
 
                 val oldStop = timers.state.value.revision

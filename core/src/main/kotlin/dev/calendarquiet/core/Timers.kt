@@ -41,9 +41,12 @@ data class Countdown(
             elapsedDeadline = elapsedNow + left, bootCount = boot, pausedRemaining = null)
     }
 
+    fun canExtendBy(minutes: Int) = canPause && minutes in 1..180 &&
+        durationMillis <= (180 - minutes) * MINUTE
+
     fun extend(minutes: Int): Countdown {
         require(canPause) { "Calendar deadlines cannot be extended." }
-        require(minutes in 1..180 && durationMillis + minutes * MINUTE <= 180 * MINUTE) {
+        require(canExtendBy(minutes)) {
             "A session can be at most 180 minutes."
         }
         val extra = minutes * MINUTE

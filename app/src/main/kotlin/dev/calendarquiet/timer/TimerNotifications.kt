@@ -84,6 +84,8 @@ class TimerNotifications(private val context: Context) {
         if (timer.canPause) builder.addAction(Notification.Action.Builder(null,
             if (timer.isPaused) "Resume" else "Pause", TimerReceiver.action(context,
                 if (timer.isPaused) TimerReceiver.RESUME else TimerReceiver.PAUSE, revision)).build())
+        if (timer.canExtendBy(1)) builder.addAction(Notification.Action.Builder(null, "+1 min",
+            TimerReceiver.action(context, TimerReceiver.EXTEND, revision)).build())
         builder.addAction(Notification.Action.Builder(null, "Stop",
             TimerReceiver.action(context, TimerReceiver.STOP, revision)).build())
         try { manager.notify(700, builder.build()) } catch (_: SecurityException) { /* Access changed while building. */ }

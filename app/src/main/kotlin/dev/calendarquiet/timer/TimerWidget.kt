@@ -85,7 +85,14 @@ open class TimerWidget : AppWidgetProvider() {
                 val primaryAction = if (timer.canPause) {
                     if (timer.isPaused) TimerReceiver.RESUME else TimerReceiver.PAUSE
                 } else TimerReceiver.STOP
-                views.setTextViewText(R.id.widget_primary, if (timer.canPause) { if (timer.isPaused) "Resume" else "Pause" } else "Stop")
+                val actionLabel = when (primaryAction) {
+                    TimerReceiver.RESUME -> "Resume"
+                    TimerReceiver.PAUSE -> "Pause"
+                    else -> "Stop"
+                }
+                views.setTextViewText(R.id.widget_primary, actionLabel)
+                // Launchers reapply RemoteViews to an existing layout. Replace the idle description too.
+                views.setContentDescription(R.id.widget_primary, actionLabel)
                 views.setOnClickPendingIntent(R.id.widget_primary, TimerReceiver.action(context, primaryAction, state.revision))
                 views.setTextViewText(R.id.widget_secondary, "Stop")
                 views.setOnClickPendingIntent(R.id.widget_secondary, TimerReceiver.action(context, TimerReceiver.STOP, state.revision))

@@ -1,7 +1,6 @@
 package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.Countdown
-import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
 import java.time.Instant
@@ -15,7 +14,7 @@ internal data class DesktopState(
 ) {
     val pausedMillis get() = timers.active?.pausedRemaining
     val canPause get() = timers.active?.canPause == true
-    val canExtend get() = canPause && requireNotNull(timers.active).durationMillis + MINUTE <= 180 * MINUTE
+    val canExtend get() = timers.active?.canExtendBy(1) == true
 
     fun minutes(kind: TimerKind) = timers.minutesFor(kind)
 

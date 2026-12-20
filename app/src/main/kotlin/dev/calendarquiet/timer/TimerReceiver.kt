@@ -25,6 +25,7 @@ class TimerReceiver : BroadcastReceiver() {
         const val REFRESH = "dev.calendarquiet.TIMER_REFRESH"
         const val PAUSE = "dev.calendarquiet.TIMER_PAUSE"
         const val RESUME = "dev.calendarquiet.TIMER_RESUME"
+        const val EXTEND = "dev.calendarquiet.TIMER_EXTEND"
         const val STOP = "dev.calendarquiet.TIMER_STOP"
         const val START_FOCUS = "dev.calendarquiet.TIMER_START_FOCUS"
         const val START_BREAK = "dev.calendarquiet.TIMER_START_BREAK"

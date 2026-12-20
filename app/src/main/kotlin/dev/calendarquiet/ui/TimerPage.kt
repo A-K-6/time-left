@@ -246,7 +246,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
                             Text(if (active.isPaused) "Resume" else "Pause", style = MaterialTheme.typography.labelLarge)
                         }
                         OutlinedButton(onClick = { perform { timers.extend(active.id, 1) } },
-                            enabled = !busy && active.durationMillis + MINUTE <= 180 * MINUTE,
+                            enabled = !busy && active.canExtendBy(1),
                             shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 52.dp), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("+1 min") }
                         IconButton(onClick = { fullScreenId = active.id }, modifier = Modifier.size(48.dp)) {
                             Icon(painterResource(R.drawable.ic_expand_outline), "Full screen", Modifier.size(20.dp))

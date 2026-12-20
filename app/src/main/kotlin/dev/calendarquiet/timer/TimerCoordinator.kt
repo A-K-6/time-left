@@ -139,6 +139,10 @@ class TimerCoordinator(private val context: Context) {
     suspend fun extend(id: String, minutes: Int) = mutex.withLock {
         refreshLocked()
         val timer = mutableState.value.active?.takeIf { it.id == id } ?: return@withLock
+        extendLocked(timer, minutes)
+    }
+
+    private fun extendLocked(timer: Countdown, minutes: Int) {
         save(mutableState.value.copy(active = timer.extend(minutes)))
         publish()
     }
@@ -164,6 +168,7 @@ class TimerCoordinator(private val context: Context) {
         when (action) {
             TimerReceiver.PAUSE -> current.active?.takeIf { !it.isPaused }?.let { updatePauseLocked(it.id) }
             TimerReceiver.RESUME -> current.active?.takeIf { it.isPaused }?.let { updatePauseLocked(it.id) }
+            TimerReceiver.EXTEND -> current.active?.takeIf { it.canExtendBy(1) }?.let { extendLocked(it, 1) }
             TimerReceiver.STOP -> if (current.active != null) clearLocked()
             TimerReceiver.START_FOCUS -> if (current.active == null) startDurationLocked(TimerKind.FOCUS, current.focusMinutes)
             TimerReceiver.START_BREAK -> if (current.active == null) startDurationLocked(current.nextBreakKind, current.minutesFor(current.nextBreakKind))

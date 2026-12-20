@@ -20,7 +20,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.calendarquiet.core.TimerKind
-import dev.calendarquiet.core.MINUTE
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -98,7 +97,7 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
                                 modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 52.dp)) {
                                 Text(if (timer.isPaused) "Resume" else "Pause", fontWeight = FontWeight.Medium)
                             }
-                            OutlinedButton(onClick = onExtend, enabled = !busy && timer.durationMillis + MINUTE <= 180 * MINUTE,
+                            OutlinedButton(onClick = onExtend, enabled = !busy && timer.canExtendBy(1),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = accent, disabledContentColor = muted.copy(alpha = .5f)),
                                 shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 52.dp)) { Text("+1 min") }
                         }
