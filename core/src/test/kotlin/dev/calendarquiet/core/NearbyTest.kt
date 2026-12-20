@@ -7,6 +7,18 @@ import java.net.InetAddress
 class NearbyTest {
     @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
 
+    @Test fun bluetoothConsentSurvivesNormalEditsAndIsRemovedByPairingReset() {
+        val prefs = directory.root.resolve("nearby.properties")
+        val peer = digest(byteArrayOf(3))
+        prefs.writeText("name=Tablet\npeer.$peer=Phone\nbluetooth=true\n")
+        val nearby = Nearby(directory.root, "Test") { error("Offline") }
+        nearby.rename("Work tablet")
+        assertTrue(prefs.readText().contains("bluetooth=true"))
+        nearby.resetPairing()
+        assertFalse(prefs.readText().contains("bluetooth=true"))
+        assertFalse(prefs.readText().contains(peer))
+    }
+
     @Test fun returningFromWorkRetainsBothPrivateAddressesUntilRevocation() {
         val peer = digest(byteArrayOf(2))
         val file = directory.root.resolve("nearby.properties")

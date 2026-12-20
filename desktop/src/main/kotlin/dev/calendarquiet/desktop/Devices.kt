@@ -111,7 +111,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                     busy = false
                     progress.foreground = if (result.isSuccess) muted else warning
                     progress.text = when (result.exceptionOrNull()) {
-                        null -> "Local network only"
+                        null -> "Direct device sync"
                         is java.io.IOException -> "Check storage and network access. Try again."
                         else -> "Check the code, device name or image and try again."
                     }
@@ -144,6 +144,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
             note("Screen time sharing is a separate choice in History.")
             note("Calendar details and focus names stay private.")
             if (status.meshEnabled) note("Automatic links will resume.")
+            if (status.bluetoothEnabled) note("Bluetooth sync will resume.")
             body.add(action("Turn on local sync") { nearby.enable(true) }.primary(), "align left, h 46!, gaptop 8")
         } else {
             body.add(action("Turn off sync") { nearby.enable(false) }, "align left")
@@ -151,6 +152,14 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         }
         if (status.message != "Off") note(status.message)
         if (status.enabled && status.id == null) body.add(action("Retry") { nearby.start() })
+        if (status.enabled && !status.joining && code == null && status.request == null) {
+            body.add(JSeparator())
+            body.add(action(if (status.bluetoothEnabled) "Turn off Bluetooth sync" else "Turn on Bluetooth sync") {
+                nearby.setBluetoothEnabled(!status.bluetoothEnabled)
+            }, "align left")
+            if (status.bluetoothEnabled) note(status.bluetooth.label)
+            note("Enable on both devices to sync nearby on different networks.")
+        }
         val request = status.request
         when {
             request != null -> {
@@ -218,7 +227,8 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
             body.add(JSeparator())
             body.add(label("Trusted devices", 16, strong = true))
             if (status.enabled && status.devices.any { !it.online })
-                note("Changes sync when your devices share a local network again.")
+                note(if (status.bluetoothEnabled) "Changes sync when devices are nearby or on the same network."
+                    else "Changes sync when your devices share a local network again.")
         }
         for (peer in status.devices) {
             body.add(label(peer.name, 15, strong = true), "split 2, growx, wmin 0")

@@ -35,6 +35,11 @@ if [[ $app = "Time Left.app" ]]; then
     version="$version.$(plutil -extract CFBundleVersion raw "$info")"
     test -x "$contents/MacOS/Calendars"
     lipo "$contents/MacOS/Calendars" -verify_arch arm64 x86_64
+    if plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1 ||
+            grep -q 'timeleft.bluetooth=' "$contents/MacOS/TimeLeft"; then
+        test -x "$contents/MacOS/Bluetooth"
+        lipo "$contents/MacOS/Bluetooth" -verify_arch arm64 x86_64
+    fi
     # Never overwrite the separate Swift menu-bar timer or an unrelated bundle.
     cat > "$work/scripts/preinstall" <<'SCRIPT'
 #!/bin/bash
@@ -48,8 +53,10 @@ fi
 SCRIPT
     if [[ $cpu != universal ]]; then
         output="time-left-macos-$cpu.pkg"
-        for helper in Calendars Panel; do
+        for helper in Calendars Panel Bluetooth; do
             binary="$contents/MacOS/$helper"
+            # Archives up to 0.9.3 predate the optional nearby transport.
+            if [[ "$helper" == Bluetooth && ! -e "$binary" ]]; then continue; fi
             lipo "$binary" -thin "$cpu" -output "$work/$helper"
             install -m 755 "$work/$helper" "$binary"
             codesign --verify "$binary"

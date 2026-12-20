@@ -61,6 +61,8 @@ If your Mac and tablet are each paired with your phone, turn on **Automatic link
 
 **Switching networks** — Time Left syncs directly on your local network without a server or account. Your phone can carry timer changes between home and work. When devices are apart, each saves changes locally and catches up on reconnection. Screen time reports only travel directly between devices that opt in. [How reconnection works](docs/nearby-devices.md#moving-between-networks)
 
+**In development** — The [Bluetooth sync option](docs/nearby-devices.md#catch-up-over-bluetooth) lets paired devices catch up nearby even when one uses mobile data and the other uses Wi-Fi. The published 0.9.3 apps require a shared local network.
+
 <p align="center">
   <a href="site/screenshots/0.9.1/week.png"><img alt="Week view with overlapping events" src="site/screenshots/0.9.1/week.png" width="48%"></a>
   <a href="site/screenshots/0.9.1/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.1/tablet.png" width="48%"></a>

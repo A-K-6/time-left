@@ -167,6 +167,15 @@ jobs:
             test "$(plutil -extract CFBundleIdentifier raw "$info")" = dev.calendarquiet.desktop
             test -x "$app/Contents/MacOS/Panel"
             codesign --verify "$app/Contents/MacOS/Panel"
+            helpers=(Calendars Panel)
+            if [[ "$SOURCE_TAG" == source ]] || plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1; then
+              helpers+=(Bluetooth)
+              bluetooth="$app/Contents/MacOS/Bluetooth"
+              test -x "$bluetooth"
+              codesign --verify "$bluetooth"
+              test -n "$(plutil -extract NSBluetoothAlwaysUsageDescription raw "$info")"
+              "$bluetooth" --check
+            fi
             python3 - "$app/Contents/MacOS/Panel" <<'PY'
           import json, select, subprocess, sys
           with subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as panel:
@@ -198,7 +207,7 @@ jobs:
                 continue
               fi
               lipo "$app/Contents/runtime-$cpu/Contents/Home/bin/java" -verify_arch "$cpu"
-              for helper in Calendars Panel; do
+              for helper in "${helpers[@]}"; do
                 lipo "$app/Contents/MacOS/$helper" -verify_arch "$cpu"
                 if [[ -n "$CPU" ]]; then test "$(lipo -archs "$app/Contents/MacOS/$helper")" = "$CPU"; fi
               done

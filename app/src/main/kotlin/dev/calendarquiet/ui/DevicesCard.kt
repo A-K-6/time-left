@@ -3,6 +3,8 @@ package dev.calendarquiet.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -24,6 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.calendarquiet.NearbyService
+import dev.calendarquiet.bluetoothAllowed
+import dev.calendarquiet.bluetoothPermissions
+import dev.calendarquiet.core.BluetoothState
 import dev.calendarquiet.core.Device
 import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
@@ -43,6 +48,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     var revoking by remember { mutableStateOf<Device?>(null) }
     var resetting by remember { mutableStateOf(false) }
     var confirmLinks by remember { mutableStateOf(false) }
+    var bluetoothDenied by remember { mutableStateOf(false) }
     val visible = rememberUiStarted(context)
     LaunchedEffect(snapshot?.joining) { if (snapshot?.joining == true) input = "" }
     LaunchedEffect(visible, snapshot?.enabled, busy) {
@@ -61,6 +67,13 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 snapshot = withContext(Dispatchers.IO) { nearby.status() }
             } finally { busy = false }
         }
+    }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        bluetoothDenied = !context.bluetoothAllowed()
+        if (!bluetoothDenied && nearby.enabled) perform { nearby.setBluetoothEnabled(true) }
+    }
+    LaunchedEffect(visible) {
+        if (visible && context.bluetoothAllowed()) bluetoothDenied = false
     }
     val photo = remember { File(context.cacheDir, "pairing/qr.jpg") }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
@@ -106,6 +119,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         if (status.enabled) OutlinedButton(enabled = !busy, onClick = toggle) { Text("Turn off sync") }
         else {
             if (status.meshEnabled) Text("Automatic links will resume.")
+            if (status.bluetoothEnabled) Text("Bluetooth sync will resume.")
             Button(enabled = !busy, onClick = toggle) { Text("Turn on local sync") }
         }
         if (status.enabled && status.id == null) {
@@ -174,6 +188,30 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 }
             }
         }
+        if (status.enabled && !status.joining && status.code == null) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Bluetooth sync", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = status.bluetoothEnabled, enabled = !busy,
+                    onCheckedChange = { enable ->
+                        bluetoothDenied = false
+                        if (enable && !context.bluetoothAllowed()) permissions.launch(bluetoothPermissions)
+                        else perform { nearby.setBluetoothEnabled(enable) }
+                    }, modifier = Modifier.semantics { contentDescription = "Bluetooth sync" })
+            }
+            Text("Enable on both devices to catch up when they’re nearby, even on different networks.",
+                style = MaterialTheme.typography.bodyMedium)
+            if (bluetoothDenied || status.bluetooth == BluetoothState.PERMISSION) {
+                Text("Allow Nearby devices in Settings to use Bluetooth. Wi-Fi sync still works.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)))
+                }) { Text("Open app settings") }
+            } else if (status.bluetoothEnabled && status.bluetooth != BluetoothState.OFF) {
+                Text(status.bluetooth.label, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         if (status.enabled && status.id != null && !status.joining && status.code == null) {
             HorizontalDivider()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +229,8 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             HorizontalDivider()
             Text("Trusted devices", style = MaterialTheme.typography.titleMedium)
             if (status.enabled && status.devices.any { !it.online }) {
-                Text("Changes sync automatically when your devices share a local network again.",
+                Text(if (status.bluetoothEnabled) "Changes sync when your devices reconnect over Bluetooth or Wi-Fi."
+                    else "Changes sync automatically when your devices share a local network again.",
                     style = MaterialTheme.typography.bodySmall)
             }
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

@@ -39,6 +39,20 @@ A durable edit wakes the peer without polling. A shared send task coalesces simu
 
 A four-second outbound heartbeat, nine-second read timeout and 2.5-second connect timeout bound common idle failure paths. Failed cached dials back off with jitter up to 32 seconds. Fresh discovery after silence, route changes and successful authentication reset or bypass delays. Workers are bounded and duplicates per peer are suppressed. Reconnect may take longer after a long outage, especially with multicast blocked. Each approved identity keeps the two most recent distinct private IPv4 addresses with their verified ports. Only attached private addresses qualify for a retry. A new code for an existing peer can supply fresh hints if both addresses have changed and discovery is blocked. The same saved identity must authenticate before a hint becomes a stored address. Removing trust cancels an outstanding reconnect and drops both addresses. Client isolation, VPN routing and firewalls can block even direct access.
 
+## Nearby Bluetooth transport in development
+
+The published 0.9.3 clients use the LAN protocol above. In source builds, a separate local preference enables [Bluetooth Low Energy](core/src/main/kotlin/dev/calendarquiet/core/Bluetooth.kt). The app only looks for missing, approved peers. Initial pairing still requires a private network. A successful authenticated LAN session replaces a Bluetooth session. Losing the LAN or radio triggers discovery again. Simultaneous dials on the same transport use the same fingerprint ordering on both ends.
+
+Advertisements request only the Time Left service UUID. A read-only characteristic returns an 18-byte value consisting of a dynamic two-byte little-endian L2CAP PSM and a 16-byte ASCII hint derived from the certificate fingerprint and a 15-minute window. Adjacent windows allow some clock skew. Hints are public and can be correlated with a known device ID. They select potential peers and grant no access.
+
+Both ends require the pinned TLS identities and the `tl2-ble` protocol over the byte stream. The Bluetooth channel carries no invitation exchange, listening port or LAN address. It uses the same state comparison, direct-only introductions, revocation and mutual report consent as LAN sync. Acknowledgements between 8 KiB chunks keep slow snapshots and reports moving within the 20-second read timeout. The previous LAN framing remains unchanged.
+
+Android adapts the radio streams to an in-process socket pair. Desktop uses a local helper for CoreBluetooth or BlueZ. A single-use loopback connection with a fresh credential passed on private standard input carries each desktop stream to the JVM. The helper never receives a trust store or decrypted reports. There is no rendezvous, relay, external lookup, public endpoint or always-on hub.
+
+Run `scripts/check-bluetooth.sh` with the cached Temurin 17 JRE Docker image to test the real sync protocol over simulated radios and an isolated LAN. On Linux, `/usr/bin/python3 -IB scripts/test_bluetooth.py` checks the channel format, packet boundaries and GATT behavior on a disposable bus. The Mac helper's `--check` exercises records and stream copying without requesting Bluetooth permission. These checks do not establish radio interoperability.
+
+Before release, pair disposable Android, Mac and Linux installations on one network. Move them to separate networks within radio range. Verify both connection directions, phone-free Mac–tablet catch-up, simultaneous edits and report consent. Turn Bluetooth off and on, move out of range and back, resume from sleep and restore the shared LAN. Verify that revocation closes the radio link, a denied permission leaves LAN sync available and no new pairing prompt appears over Bluetooth.
+
 ## What wins
 
 | Concurrent actions | Result |

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
+import dev.calendarquiet.AndroidBluetooth
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
@@ -60,7 +61,10 @@ class TimerCoordinator(private val context: Context) {
             }
         }
     }
-    init { nearby.observeHeading { devices.value = it } }
+    init {
+        nearby.installBluetooth { AndroidBluetooth(context.applicationContext, it) }
+        nearby.observeHeading { devices.value = it }
+    }
     private val mutableCalendarSelection = MutableStateFlow(store.calendarIds())
     val calendarSelection = mutableCalendarSelection.asStateFlow()
 

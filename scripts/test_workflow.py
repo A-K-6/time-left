@@ -1,6 +1,8 @@
 """Offline workflow checks. Run with python3 -B scripts/test_workflow.py."""
 import contextlib
 import json
+import plistlib
+from xml.etree import ElementTree
 from zipfile import ZipFile
 import io
 import subprocess
@@ -56,6 +58,26 @@ class SelectionTest(unittest.TestCase):
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_bluetooth_permissions_are_optional_and_do_not_require_location(self):
+        manifest = ElementTree.parse(check.ROOT / "app/src/main/AndroidManifest.xml")
+        key = "{http://schemas.android.com/apk/res/android}"
+        permissions = {node.get(key + "name"): node for node in manifest.findall("uses-permission")}
+        for action in ("SCAN", "ADVERTISE", "CONNECT"):
+            self.assertIn("android.permission.BLUETOOTH_" + action, permissions)
+        self.assertEqual(permissions["android.permission.BLUETOOTH_SCAN"].get(key + "usesPermissionFlags"),
+                         "neverForLocation")
+        self.assertFalse(any(name.endswith("_LOCATION") for name in permissions))
+        features = {node.get(key + "name"): node.get(key + "required") for node in manifest.findall("uses-feature")}
+        self.assertEqual(features.get("android.hardware.bluetooth_le"), "false")
+
+    def test_mac_explains_bluetooth_permission(self):
+        info = plistlib.loads((check.ROOT / "desktop/packaging/Info.plist").read_bytes())
+        self.assertTrue(info.get("NSBluetoothAlwaysUsageDescription", "").strip())
+        self.assertIn("-framework CoreBluetooth", (check.ROOT / "desktop/package.sh").read_text())
+        self.assertIn("-Dtimeleft.bluetooth=$contents/MacOS/Bluetooth",
+                      (check.ROOT / "desktop/packaging/TimeLeft").read_text())
+        self.assertIn("Bluetooth", (check.ROOT / "desktop/packaging/macos-installer.sh").read_text())
+
     def test_plan_and_missing_authorizations_never_run_external_steps(self):
         with patch.object(release, "output", return_value="abc"), patch.object(subprocess, "run") as run:
             with patch("sys.argv", ["release"]), contextlib.redirect_stdout(io.StringIO()):

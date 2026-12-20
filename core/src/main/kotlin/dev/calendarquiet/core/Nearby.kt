@@ -8,13 +8,16 @@ import javax.net.ssl.*
 
 data class Device(val id: String, val name: String, val lastSync: Long = 0, val online: Boolean = false,
                   val pending: Boolean = false, val detail: String? = null, val blocked: Boolean = false,
-                  val connecting: Boolean = false, val introducedBy: String? = null) {
+                  val connecting: Boolean = false, val introducedBy: String? = null,
+                  val viaBluetooth: Boolean = false) {
     override fun toString() = "Device(online=$online, pending=$pending, blocked=$blocked)"
     val current get() = online && !pending && lastSync > 0
     val displayName get() = "$name · ${id.take(10)}"
 
     fun stateLabel(enabled: Boolean) = when {
         !enabled -> "Sync off"
+        current && viaBluetooth -> "Bluetooth · Up to date"
+        online && viaBluetooth -> "Bluetooth · Synchronizing"
         current -> "Connected · Up to date"
         online -> "Connected · Synchronizing"
         blocked && pending -> "Connection blocked · Changes pending"
@@ -38,7 +41,8 @@ data class Device(val id: String, val name: String, val lastSync: Long = 0, val 
 }
 data class NearbyStatus(val enabled: Boolean, val name: String, val message: String,
                         val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean,
-                        val canReset: Boolean = false, val meshEnabled: Boolean = false) {
+                        val canReset: Boolean = false, val meshEnabled: Boolean = false,
+                        val bluetoothEnabled: Boolean = false, val bluetooth: BluetoothState = BluetoothState.OFF) {
     override fun toString() = "NearbyStatus(enabled=$enabled, trusted=${devices.size}, online=${devices.count { it.online }}, " +
         "request=${request != null}, inviting=${code != null}, joining=$joining)"
     val heading get() = when {
@@ -62,6 +66,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     val screenTime = ScreenTime(directory)
     private var links = DeviceLinks.load(prefs)
     private val meshEnabled get() = links.automatic
+    private var bluetoothEnabled = prefs.getProperty("bluetooth").toBoolean()
+    private var bluetoothDriver: ((BluetoothReceiver) -> BluetoothRadio)? = null
     private val keyFile = directory.resolve("nearby.pem")
     private var hasKey = !java.nio.file.Files.notExists(keyFile.toPath())
     private var identityProblem = false
@@ -120,12 +126,14 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     }
 
     private fun save(savedName: String = name, savedEnabled: Boolean = enabled, reset: Boolean = false,
-                     savedLinks: DeviceLinks = links, savedPeers: Collection<Device> = peers.values) {
+                     savedLinks: DeviceLinks = links, savedPeers: Collection<Device> = peers.values,
+                     savedBluetooth: Boolean = bluetoothEnabled) {
         if (loadProblem != null && !reset) throw IOException("Could not read nearby device settings", loadProblem)
         val data = Properties()
         data.setProperty("enabled", savedEnabled.toString())
         data.setProperty("name", savedName)
         data.setProperty("port", if (reset) "0" else port.toString())
+        if (!reset && savedBluetooth) data.setProperty("bluetooth", "true")
         if (!reset) savedLinks.save(data)
         if (!reset) savedPeers.forEach {
             // Older versions ignore automatic links instead of treating them as manual approvals.
@@ -164,11 +172,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 if (joining?.peer in peers) "Reconnecting on the local network…"
                 else "Looking for the inviting device on the local network"
             }
+            connected.keys.any { network?.viaBluetooth(it) == true } -> "Connected over Bluetooth"
             else -> message
         }, peers.values.map { device ->
             val online = device.id in connected
             val connecting = !online && network?.connecting(device.id) == true
-            device.copy(online = online, connecting = connecting,
+            device.copy(online = online, connecting = connecting, viaBluetooth = network?.viaBluetooth(device.id) == true,
                 introducedBy = links.via[device.id]?.let { peers[it]?.name },
                 detail = when {
                     network == null -> null
@@ -176,11 +185,25 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     online -> null
                     device.detail != null -> device.detail
                     connecting -> "Checking the saved device ID"
+                    bluetoothEnabled -> "Waiting for Bluetooth or a shared private network"
                     else -> "Waiting for this device on the local network"
                 })
         }, request, offer?.code, network?.id, joining != null,
             canReset = !enabled && (hasKey || identityProblem || peers.isNotEmpty() || loadProblem != null),
-            meshEnabled = meshEnabled)
+            meshEnabled = meshEnabled, bluetoothEnabled = bluetoothEnabled,
+            bluetooth = network?.bluetoothState ?: BluetoothState.OFF)
+    }
+
+    @Synchronized fun installBluetooth(driver: (BluetoothReceiver) -> BluetoothRadio) {
+        check(network == null)
+        bluetoothDriver = driver
+    }
+
+    @Synchronized fun setBluetoothEnabled(value: Boolean) {
+        check(!value || enabled)
+        save(savedBluetooth = value)
+        bluetoothEnabled = value
+        network?.refreshBluetooth()
     }
 
     @Synchronized fun rename(value: String) {
@@ -279,6 +302,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         links = next
         peers[device.id] = added
         screenTime.trustOnly(peers.keys)
+        network?.refreshBluetooth()
         updateHeading()
     }
 
@@ -302,6 +326,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }
         for (device in incoming) peers[device.id] = device
         screenTime.trustOnly(peers.keys)
+        network?.refreshBluetooth()
         updateHeading()
         network?.wake()
     }
@@ -323,6 +348,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         if (screenTime.sharing) screenTime.enableSharing(false)
         save(reset = true)
         links = DeviceLinks()
+        bluetoothEnabled = false
         loadProblem = null
         peers.clear()
         screenTime.trustOnly(emptySet())
@@ -346,6 +372,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private val retries = RetrySchedule()
         // Include pending handshakes so disabling also closes unauthenticated sockets.
         private val sockets = ConcurrentHashMap<SSLSocket, String>()
+        private val bluetoothSockets = ConcurrentHashMap<SSLSocket, Socket>()
+        private var radio: Radio? = null
+        var bluetoothState = BluetoothState.OFF
+            private set
         private val rounds = mutableMapOf<SSLSocket, FutureTask<Replica>>()
         private val server = identity.context(null) { client ->
             synchronized(this@Nearby) {
@@ -360,12 +390,108 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private val discovery = Discovery(id, listeningPort) { peer, address -> dial(peer, listOf(address), announced = true) }
         fun hints() = runCatching { discovery.hints() }.getOrDefault(emptyList())
 
+        fun viaBluetooth(peer: String) = connected[peer]?.let(bluetoothSockets::containsKey) == true
+        private fun onLan(peer: String) = peer in connected && !viaBluetooth(peer)
+
+        // Called with the Nearby lock. Platform drivers enqueue their work, including shutdown.
+        fun refreshBluetooth() {
+            val driver = bluetoothDriver
+            if (network !== this || !bluetoothEnabled || peers.isEmpty() || driver == null) {
+                val old = radio
+                radio = null
+                bluetoothState = when {
+                    !bluetoothEnabled || network !== this -> BluetoothState.OFF
+                    peers.isEmpty() -> BluetoothState.WAITING
+                    else -> BluetoothState.UNAVAILABLE
+                }
+                if (old != null) {
+                    // Invalidate queued writes immediately, even if a new radio is started
+                    // before the old reader wakes up and enters its finally block.
+                    connected.entries.removeIf { bluetoothSockets.containsKey(it.value) }
+                    bluetoothSockets.values.forEach { runCatching { it.close() } }
+                    runCatching { old.driver?.close() }
+                    updateHeading()
+                }
+                return
+            }
+            val active = radio ?: Radio().also { radio = it }
+            try {
+                if (active.driver == null) {
+                    bluetoothState = BluetoothState.STARTING
+                    active.driver = driver(active)
+                }
+                active.refresh()
+            } catch (_: Exception) {
+                bluetoothState = BluetoothState.RETRYING
+            }
+        }
+
+        // A new receiver for each activation prevents old callbacks from reopening a link
+        // after disable, revocation of the final peer, or a service restart.
+        private inner class Radio : BluetoothReceiver {
+            var driver: BluetoothRadio? = null
+            private var wanted = emptySet<String>()
+            private var hints: BluetoothHints? = null
+            private val capacity = Semaphore(MAX_PEERS + 3)
+            private fun active() = network === this@Network && radio === this
+
+            fun refresh() {
+                val next = peers.keys - connected.keys
+                val period = BluetoothHints.now()
+                if (wanted == next && hints?.period == period) return
+                val updated = BluetoothHints(id, next, period)
+                driver?.update(updated.plan)
+                hints = updated
+                wanted = next
+            }
+
+            override fun status(value: BluetoothState) = synchronized(this@Nearby) {
+                if (active()) bluetoothState = value
+            }
+
+            override fun connected(hint: String?, socket: Socket) {
+                if (socket.inetAddress?.isLoopbackAddress != true || !capacity.tryAcquire()) {
+                    socket.close()
+                    return
+                }
+                if (!dispatch {
+                    try {
+                        socket.use { attach(hint, socket) }
+                    } finally { capacity.release() }
+                }) {
+                    capacity.release()
+                    socket.close()
+                }
+            }
+
+            private fun attach(hint: String?, raw: Socket) {
+                val target = synchronized(this@Nearby) {
+                    if (!active()) return
+                    if (hint == null) null else hints?.peer(hint)?.takeIf { trusted(it) && it !in connected }
+                        ?: return
+                }
+                // Discovery is only a hint. In particular a LAN invitation never admits a new radio client.
+                val context = identity.context(target) { peer ->
+                    synchronized(this@Nearby) { active() && trusted(peer) && !onLan(peer) }
+                }
+                val tls = context.socketFactory.createSocket(raw, "127.0.0.1", raw.port, true) as SSLSocket
+                tls.useClientMode = target != null
+                if (target == null) tls.needClientAuth = true
+                synchronized(this@Nearby) {
+                    if (!active() || target != null && !trusted(target)) return
+                    bluetoothSockets[tls] = raw
+                }
+                try { session(tls, target, null, this) } finally { bluetoothSockets.remove(tls) }
+            }
+        }
+
         private fun dispatch(task: () -> Unit): Boolean = try {
             pool.execute { try { task() } catch (_: Exception) { /* Retry on the next discovery cycle. */ } }
             true
         } catch (_: RejectedExecutionException) { false }
 
         fun begin() {
+            refreshBluetooth()
             server.needClientAuth = true
             dispatch {
                 while (network === this) {
@@ -383,23 +509,24 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 while (network === this) {
                     // Idle, unpaired installations need not broadcast a stable fingerprint.
                     val advertise = synchronized(this@Nearby) {
-                        offer != null || joining != null || peers.size > connected.size ||
+                        offer != null || joining != null || peers.size > connected.size || bluetoothSockets.isNotEmpty() ||
                             (peers.isNotEmpty() && tick % 5 == 0)
                     }
                     val status = runCatching { discovery.announce(advertise) }.getOrDefault("Waiting for a private network")
                     sockets.keys.forEach { socket ->
-                        if (socket.isConnected && !discovery.local(socket.inetAddress))
+                        if (!bluetoothSockets.containsKey(socket) && socket.isConnected && !discovery.local(socket.inetAddress))
                             runCatching { socket.close() }
                     }
                     synchronized(this@Nearby) {
                         if (network !== this) return@dispatch
                         message = status
+                        refreshBluetooth()
                         if (discovery.networkChanged) retries.clear()
                         expire()
                         joining?.let(::retry)
                         if (tick++ % 2 == 0 || discovery.networkChanged) {
                             endpoints.forEach { (peer, addresses) ->
-                                if (peer !in connected) {
+                                if (!onLan(peer)) {
                                     val local = addresses.filter { discovery.local(it.address) }
                                     if (local.isNotEmpty()) dial(peer, local)
                                 }
@@ -426,7 +553,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         private fun dial(peer: String, addresses: List<InetSocketAddress>, announced: Boolean = false) {
             synchronized(this@Nearby) {
                 expire()
-                if (network !== this || peer in connected || peer in dialing) return
+                if (network !== this || onLan(peer) || peer in dialing) return
                 if (peer in peers) {
                     if (!retries.ready(peer, addresses.first(), announced)) return
                 } else if (joining?.peer != peer) return
@@ -458,12 +585,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     }
                 } catch (error: IOException) {
                     synchronized(this@Nearby) {
+                        if (trusted(peer) && !onLan(peer)) retries.failed(peer, addresses.first())
                         if (network === this && peer !in connected) {
                             val blocked = error is SSLException
                             val advice = if (blocked) "Check both clocks. If unpaired, revoke here and pair again."
                                 else "Check Wi-Fi and local network access."
                             peers[peer]?.let {
-                                retries.failed(peer, addresses.first())
                                 peers[peer] = it.copy(detail = "Retrying. $advice", blocked = blocked)
                             }
                             if (joining?.peer == peer) joinMessage = "Cannot connect. $advice"
@@ -475,7 +602,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
 
         private fun trusted(peer: String) = network === this && enabled && peer in peers
 
-        private fun session(socket: SSLSocket, target: String?, address: InetSocketAddress?) = socket.use {
+        private fun session(socket: SSLSocket, target: String?, address: InetSocketAddress?,
+                            source: Radio? = null) = socket.use {
             sockets[socket] = target.orEmpty()
             try {
                 check(network === this)
@@ -483,37 +611,46 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     // Register before rechecking so a concurrent revoke can close this socket.
                     synchronized(this@Nearby) {
                         expire()
-                        if (network !== this || target in connected ||
+                        if (network !== this || target != null && onLan(target) ||
                             (target !in peers && joining?.peer != target)) return@use
                     }
                     socket.connect(address, 2500)
                 }
-                talk(socket, target)
+                talk(socket, target, source)
             } finally {
                 synchronized(this@Nearby) {
                     rounds.remove(socket)
                     val peer = sockets.remove(socket)
-                    if (network === this && peer != null && connected.remove(peer, socket)) updateHeading()
+                    if (network === this && peer != null && connected.remove(peer, socket)) {
+                        refreshBluetooth()
+                        updateHeading()
+                    }
                 }
             }
         }
 
-        private fun talk(socket: SSLSocket, target: String?) {
-            socket.soTimeout = 9000
+        private fun talk(socket: SSLSocket, target: String?, source: Radio?) {
+            socket.soTimeout = if (source != null) 20000 else 9000
             socket.tcpNoDelay = true
             // ALPN is optional. Old TL1 clients and servers negotiate no extension.
-            socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf("tl2-links", "tl1-wake") }
+            socket.sslParameters = socket.sslParameters.apply {
+                applicationProtocols = if (source != null) arrayOf("tl2-ble") else arrayOf("tl2-links", "tl1-wake")
+            }
             socket.startHandshake()
-            val extended = socket.applicationProtocol == "tl2-links"
+            val extended = source != null || socket.applicationProtocol == "tl2-links"
             val wakeable = extended || socket.applicationProtocol == "tl1-wake"
             val peer = digest(socket.session.peerCertificates.first().encoded)
             require(target == null || target == peer)
-            require(discovery.attached(socket.inetAddress))
+            if (source == null) require(discovery.attached(socket.inetAddress))
+            else require(socket.applicationProtocol == "tl2-ble")
             sockets[socket] = peer
             val input = DataInputStream(BufferedInputStream(socket.inputStream))
             val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
             val outgoing = target != null
-            if (outgoing) {
+            if (source != null) {
+                // No pairing token or network address crosses Bluetooth.
+                synchronized(this@Nearby) { check(radio === source && trusted(peer)) }
+            } else if (outgoing) {
                 val invite = synchronized(this@Nearby) {
                     expire()
                     val current = joining?.takeIf { it.peer == peer }
@@ -557,17 +694,21 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
 
             // Only a pinned, approved peer can supply its listening port. Its
             // address always comes from the socket, never from the wire.
-            val remotePort = if (wakeable) {
+            val remotePort = if (source != null) null else if (wakeable) {
                 output.writeShort(listeningPort)
                 output.flush()
                 input.readUnsignedShort().also { require(it >= 1024) }
             } else if (outgoing) socket.port else null
             val previousLink = synchronized(this@Nearby) {
-                check(trusted(peer))
+                check(trusted(peer) && (source == null || source === radio))
                 if (joining?.peer == peer) cancel()
-                // If both peers dial simultaneously, keep the same connection at both ends.
+                // Prefer a verified LAN connection. Break ties identically at both ends.
                 val existing = connected[peer]
-                if (existing != null && (existing.useClientMode == outgoing || outgoing != (id < peer))) return
+                if (existing != null) {
+                    val oldRadio = viaBluetooth(peer)
+                    if (source != null && !oldRadio) return
+                    if ((source != null) == oldRadio && (existing.useClientMode == outgoing || outgoing != (id < peer))) return
+                }
                 if (remotePort != null) {
                     val address = InetSocketAddress(socket.inetAddress, remotePort)
                     val recent = endpoints[peer].orEmpty()
@@ -578,9 +719,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 }
                 peers[peer] = peers.getValue(peer).copy(pending = true, detail = null, blocked = false)
                 retries.forget(peer)
-                connected.put(peer, socket).also { updateHeading() }
+                connected.put(peer, socket).also {
+                    refreshBluetooth()
+                    updateHeading()
+                }
             }
-            previousLink?.close()
+            previousLink?.let { (bluetoothSockets[it] ?: it).close() }
             sync(socket, peer, input, output, wakeable, extended)
         }
 
@@ -591,10 +735,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             // disable, or replacement connection to the same device.
             fun <T> connectedPeer(action: () -> T) = synchronized(this@Nearby) {
                 check(connected[peer] === socket)
+                if (bluetoothSockets.containsKey(socket)) check(bluetoothEnabled)
                 action()
             }
 
-            val reports = ReportExchange(screenTime, input, output, outgoing)
+            val payloads = SyncPayloads(input, output, bluetoothSockets.containsKey(socket))
+            val reports = ReportExchange(screenTime, input, output, outgoing, payloads)
             fun features(): Int = (if (links.mayIntroduce(peer)) 1 else 0) or
                 (if (!screenTime.sharing) 0 else if (reports.needsReport) 6 else 2)
             fun exchange(local: Int, remote: Int, remoteName: String) {
@@ -606,7 +752,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                             it.id != peer && it.id in links.willing && links.mayIntroduce(it.id)
                         }.map {
                             val address = endpoints[it.id]?.firstOrNull()?.takeIf { a ->
-                                it.id in connected && discovery.local(a.address)
+                                !bluetoothSockets.containsKey(socket) && onLan(it.id) && discovery.local(a.address)
                             }
                             Introduction(it.id, it.name, address)
                         }
@@ -624,7 +770,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                         // A first dial can precede reciprocal approval. Refresh hints after
                         // roaming as well, but let mutual TLS establish the saved address.
                         for (candidate in candidates) {
-                            if (links.via[candidate.id] == peer)
+                            if (!bluetoothSockets.containsKey(socket) && links.via[candidate.id] == peer)
                                 candidate.address?.let { tryHint(candidate.id, it) }
                         }
                     }
@@ -678,12 +824,11 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     fun send() {
                         val encoded = connectedPeer { localReplica.encode() }.toByteArray(Charsets.US_ASCII)
                         output.writeInt(encoded.size)
-                        output.write(encoded)
+                        payloads.send(encoded)
                         output.flush()
                     }
                     if (outgoing) send()
-                    val payload = ByteArray(input.readInt().also { require(it in 1..70000) })
-                    input.readFully(payload)
+                    val payload = payloads.receive(input.readInt().also { require(it in 1..70000) })
                     require(digest(payload) == remoteHash)
                     val remote = try {
                         Replica.decode(String(payload, Charsets.US_ASCII))
@@ -738,10 +883,13 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
 
         fun drop(peer: String) {
             retries.forget(peer)
-            sockets.forEach { (socket, remote) -> if (remote == peer) runCatching { socket.close() } }
+            sockets.forEach { (socket, remote) ->
+                if (remote == peer) runCatching { (bluetoothSockets[socket] ?: socket).close() }
+            }
         }
 
         override fun close() {
+            refreshBluetooth()
             discovery.close()
             server.close()
             sockets.keys.forEach { runCatching { it.close() } }

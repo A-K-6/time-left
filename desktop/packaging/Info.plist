@@ -14,5 +14,6 @@
     <key>NSCalendarsFullAccessUsageDescription</key><string>Time Left reads events to find free time and saves events to the calendar you choose when you create or edit them.</string>
     <key>NSCalendarsUsageDescription</key><string>Time Left reads events to find free time and saves events to the calendar you choose when you create or edit them.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Time Left discovers your devices and syncs timers and optional screen time reports with them.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Time Left uses Bluetooth to sync with nearby devices you already trust when they are on different networks.</string>
 </dict>
 </plist>

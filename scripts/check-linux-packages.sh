@@ -69,6 +69,7 @@ for root in "$tmp/Time Left" "$tmp/deb/opt/time-left"; do
     unzip -tq "$lib/desktop.jar" dev/calendarquiet/desktop/EventEditor.class
     unzip -tq "$lib/desktop.jar" panel.py
     unzip -tq "$lib/desktop.jar" foreground.py
+    unzip -tq "$lib/desktop.jar" bluetooth.py
     unzip -tq "$lib/core.jar" dev/calendarquiet/core/ScreenTime.class
     for jar in core desktop; do
         cmp "$lib/$jar.jar" "desktop/build/install/time-left/lib/$jar.jar"

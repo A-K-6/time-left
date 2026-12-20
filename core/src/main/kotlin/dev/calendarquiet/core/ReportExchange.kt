@@ -4,12 +4,49 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.concurrent.TimeUnit
 
+// Bluetooth can take longer than a heartbeat timeout to drain one report. Confirm each
+// full chunk before the last so slow progress is distinguishable from a stalled link.
+// LAN sessions keep their original, unframed payloads for existing clients.
+internal class SyncPayloads(private val input: DataInputStream, private val output: DataOutputStream,
+                            private val bluetooth: Boolean) {
+    fun send(bytes: ByteArray) {
+        if (!bluetooth) return output.write(bytes)
+        var offset = 0
+        while (bytes.size - offset > CHUNK) {
+            output.write(bytes, offset, CHUNK)
+            output.flush()
+            require(input.readUnsignedByte() == ACK)
+            offset += CHUNK
+        }
+        output.write(bytes, offset, bytes.size - offset)
+    }
+
+    fun receive(size: Int): ByteArray {
+        val result = ByteArray(size)
+        var offset = 0
+        while (bluetooth && size - offset > CHUNK) {
+            input.readFully(result, offset, CHUNK)
+            output.writeByte(ACK)
+            output.flush()
+            offset += CHUNK
+        }
+        input.readFully(result, offset, size - offset)
+        return result
+    }
+
+    private companion object {
+        const val CHUNK = 8192
+        const val ACK = 6
+    }
+}
+
 /** One instance per authenticated socket. A new connection always exchanges a full snapshot. */
 internal class ReportExchange(
     private val store: ScreenTime,
     private val input: DataInputStream,
     private val output: DataOutputStream,
     private val outgoing: Boolean,
+    private val payloads: SyncPayloads = SyncPayloads(input, output, false),
 ) {
     private var active: Boolean? = null
     private var previous: ByteArray? = null
@@ -37,7 +74,7 @@ internal class ReportExchange(
             } else null
             if (next != null && (requested || next !== previous) && store.sharing) {
                 output.writeInt(next.size)
-                output.write(next)
+                payloads.send(next)
                 previous = next
             } else output.writeInt(0)
             output.flush()
@@ -46,7 +83,7 @@ internal class ReportExchange(
             val size = input.readInt().also { require(it in 0..MAX_REPORT) }
             if (size > 0) {
                 val revision = store.consentRevision
-                val payload = ByteArray(size).also(input::readFully)
+                val payload = payloads.receive(size)
                 try {
                     apply(payload)
                     receivedAt = revision

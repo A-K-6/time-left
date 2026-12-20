@@ -21,13 +21,26 @@ Turn off Automatic links to remove the links added this way on this device. Remo
 
 ## Moving between networks
 
-Time Left syncs directly between devices on the same private network. It uses no sync server or account. Your devices keep working while apart and catch up as soon as they can reach each other locally. A phone on mobile data and a Mac on isolated home Wi-Fi cannot exchange changes live.
+Time Left uses no sync server or account. The published 0.9.3 apps sync directly on a shared private network. The development build also supports [Bluetooth sync](#catch-up-over-bluetooth). A Mac left at home and a phone at the office work independently until they have a direct connection again.
 
 - **Leave home.** Pause a timer on your Mac. When your phone shows **Up to date**, it has that change. At the office, your phone can pass it to your linked work computer.
 - **Return home.** Changes made at work can travel back the same way. Leave local sync on. Each device remembers up to two recently verified private addresses for each peer, so returning to a familiar network can work even if it blocks discovery.
 - **Review a day.** When both devices enable sharing, they exchange their own screen time summaries on reconnection. Your phone can show a cached Mac report while away. It never forwards that report to your work computer.
 
 If the network blocks discovery and both devices have new addresses, open **Devices → Pair or reconnect a device**. Show a fresh QR code on one and scan or paste it on the other. When both still trust each other, this refreshes the connection without deleting either pairing. A network that blocks all traffic between clients also blocks this method.
+
+## Catch up over Bluetooth
+
+This option is in development. It starts off. Both devices need a build that includes it.
+
+1. Pair on a shared private network once. Keep existing pairings. For a Mac and tablet already paired to your phone, enable **Automatic links** on all three and let the phone introduce them.
+2. Open **Devices** on each one and turn on **Bluetooth sync**. On Android allow **Nearby devices**. On a Mac allow Bluetooth access when asked. Linux needs BlueZ, Python 3 with PyGObject, and an adapter that supports Bluetooth Low Energy channels.
+3. Keep Time Left running and bring the devices within Bluetooth range. A phone using mobile data can now catch up with a nearby Mac on Wi-Fi. Look for **Bluetooth · Up to date** on both. Once the Mac and tablet list each other, they can reconnect without the phone.
+4. To see the other device’s daily app and site summaries, turn on **Share screen time** separately on both devices. A timer can finish syncing before a large report arrives.
+
+Time Left prefers the private network when available. It resumes searching over Bluetooth when a device goes missing. Both devices need Bluetooth on, and at least one must be able to advertise while the other can scan. If both only scan, use a shared network. Sleep, battery restrictions, inaccurate clocks, radio congestion and disabled permissions can delay reconnection. Reopen Time Left and check **Devices** on both sides.
+
+Bluetooth sync never accepts a pairing code. Nearby scanners can detect the Time Left service and read a short identifier that changes every 15 minutes. A person who already knows your device ID could recognize it. Time Left does not use this information to determine your location. Turning Bluetooth sync off keeps private network sync available.
 
 ## What syncs
 

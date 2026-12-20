@@ -39,7 +39,7 @@ if [[ $platform == linux ]]; then
     fi
     tar -C "$build" -czf "$out/time-left-linux-$arch.tar.gz" "Time Left"
 else
-    # EventKit requires the macOS SDK. Bundle a helper for both architectures.
+    # Native calendar, menu bar and Bluetooth helpers for both architectures.
     [[ $(uname -s) == Darwin ]] || { echo "Build on macOS with Xcode command line tools." >&2; exit 1; }
     # Share only the pinned downloads across worktrees. Verify before every extraction.
     cache="${XDG_CACHE_HOME:-$HOME/.cache}/time-left/runtimes"
@@ -52,8 +52,11 @@ else
         xcrun swiftc -O -target "$cpu-apple-macos12.0" desktop/native/Calendars.swift -o "$build/Calendars-$cpu"
         xcrun clang -O2 -fobjc-arc -target "$cpu-apple-macos12.0" -framework AppKit -framework Foundation \
             desktop/native/Panel.m -o "$build/Panel-$cpu"
+        xcrun clang -O2 -fobjc-arc -fblocks -target "$cpu-apple-macos12.0" \
+            -framework CoreBluetooth -framework CoreFoundation -framework Foundation \
+            desktop/native/Bluetooth.m -o "$build/Bluetooth-$cpu"
     done
-    for helper in Calendars Panel; do
+    for helper in Calendars Panel Bluetooth; do
         xcrun lipo -create "$build/$helper-arm64" "$build/$helper-x86_64" -output "$contents/MacOS/$helper"
         codesign --force --sign - "$contents/MacOS/$helper"
     done

@@ -54,4 +54,38 @@ class NearbyWindowTest {
             SwingUtilities.invokeAndWait { window.dispose() }
         }
     }
+
+    @Test fun bluetoothHasASeparateSwitchAndDoesNotEnableReportSharing() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val nearby = dev.calendarquiet.core.Nearby(folder.root, "Laptop") { error("Offline") }
+        nearby.enable(true, connect = false)
+        val parent = JFrame()
+        fun button(text: String): JButton {
+            fun Container.find(): JButton? = components.firstNotNullOfOrNull {
+                if (it is JButton && it.text == text) it else (it as? Container)?.find()
+            }
+            repeat(120) {
+                var match: JButton? = null
+                SwingUtilities.invokeAndWait { match = parent.ownedWindows.firstNotNullOfOrNull { it.find() } }
+                match?.let { return it }
+                Thread.sleep(25)
+            }
+            error("Missing " + text)
+        }
+        SwingUtilities.invokeLater { showDevices(parent, nearby) }
+        try {
+            val enable = button("Turn on Bluetooth sync")
+            SwingUtilities.invokeAndWait { enable.doClick(0) }
+            val disable = button("Turn off Bluetooth sync")
+            assertTrue(nearby.status().bluetoothEnabled)
+            assertFalse(nearby.screenTime.sharing)
+            SwingUtilities.invokeAndWait { disable.doClick(0) }
+            button("Turn on Bluetooth sync")
+            assertFalse(nearby.status().bluetoothEnabled)
+            assertTrue(nearby.enabled)
+        } finally {
+            SwingUtilities.invokeAndWait { parent.dispose() }
+            nearby.close()
+        }
+    }
 }
