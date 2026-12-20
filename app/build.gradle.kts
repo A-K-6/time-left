@@ -15,6 +15,15 @@ android {
         versionCode = 18
         versionName = "0.9.1"
     }
+    // Opt in for a separate assembleRelease run. App bundles handle ABI selection themselves.
+    if (providers.gradleProperty("timeLeftAbiSplits").orNull == "true") {
+        splits.abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
