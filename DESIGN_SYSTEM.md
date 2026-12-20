@@ -2,32 +2,52 @@
 
 ## The first glance
 
-Lead with the running timer or the next useful action. Place today's progress and the next commitment nearby. Keep calendar editing, devices and settings a click or tap away. Give the user a reason for a suggested duration, retain their usual preset and never silently move a deadline.
+Give the clock the most space. Show the end time, then the relationship between this session and the next commitment. Keep one primary action close to those numbers. Progress, calendar details and settings come after the decision to start.
 
-[Things Today](https://culturedcode.com/things/support/articles/4001304/) puts commitments close to the work at hand. [Notion Calendar](https://www.notion.com/help/manage-your-calendars-and-events) makes moving blocks direct. [Apple Calendar](https://support.apple.com/en-asia/guide/calendar/icl1010/mac) keeps a short route back to today. [Raycast](https://manual.raycast.com/action-panel) groups actions by context. In Time Left this translates to a focus surface beside a compact agenda, a visible calendar destination during drags and a command menu for less common actions.
+With 45 minutes until a meeting, a 25-minute focus and a 15-minute rest leave five minutes. Show those durations as three labeled segments on one scale. Someone who wants the whole window can choose **45 min** or start a countdown to the event. Only the duration timer can pause.
 
-## Visual language
+## Color
 
 | Role | Light | Dark |
 | --- | --- | --- |
-| Canvas | #F5F8F5 | #111A15 |
-| Surface | #FFFFFF | #1B281F |
-| Primary text | #152F29 | #EEF2E6 |
-| Supporting text | #576D65 | #ACB9A9 |
-| Action | #12634E | #A6E5C8 |
-| Selection | #E2F2E9 | #2F4439 |
-| Separator | #DAE5DF | #344B40 |
-| Error text | #9F302A | #FFB4AB |
+| Canvas | #F7F8FC | #111521 |
+| Surface | #FFFFFF | #1B2130 |
+| Primary text | #17203A | #F4F6FF |
+| Supporting text | #576179 | #B0B8D1 |
+| Primary action and focus | #344EDE | #A9B5FF |
+| Selected control | #E5E9FF | #273155 |
+| Group of controls | #E9ECF5 | #242B3B |
+| Separator | #DCE1ED | #30374A |
+| Rest text | #A04B0F | #FFAC6F |
+| Rest track | #FFE7D2 | #51331C |
+| Error | #B02437 | #FFAFB4 |
+| Current time on desktop | #C32B51 | #FF94A9 |
 
-Use deep green on a light surface, dark ink on a light accent and an explicit text label for every state. Give breaks a warmer accent. Reserve red for failure or removal. Use a single tonal change or divider between regions. Elevation belongs to menus, floating previews and dialogs. Material and desktop controls may vary slightly to respect platform appearance.
+Use white on the light theme’s filled action and dark ink on the dark theme’s light action. Reserve cobalt for focus, actions, selection and navigation. Use warm amber for rest and a neutral segment for spare time. Name each segment in text. Keep the calendar provider’s color recognizable and adjust contrast where necessary. A dot, line and readable time label mark now. Android uses its theme’s error color for this marker.
 
-- Use Inter on desktop, system sans on Android and script-aware fallback for user content. Use stable-width digits, a 48–88 unit clock, 20–24 section titles, 14–16 body and 12–14 supporting type. Let labels wrap or expose the full title on demand. Preserve mixed-script names.
-- Work on a four-unit grid. Use 8 between related items, 12–16 within a section, 20–32 at page edges. Prefer 8–12 unit corners. Reserve circles for the dial and small markers.
-- Use one filled primary button, quieter secondary actions and text for navigation. Keep desktop controls at least 32 units tall where practical, primary actions 48 or larger and touch targets at least 48 dp. Pair unfamiliar icons with a visible label. Give icon buttons an accessible name.
-- Show a focus ring for keyboard users, hover feedback for pointers and a selected state with a shape or text cue. Standard Tab, Enter and Escape behavior takes priority over global shortcuts. Aim for 4.5:1 normal text contrast. Check both themes and scaled text.
-- A phone scrolls as one column. Split wide layouts into independent focus and agenda regions when each can retain readable controls. Reflow on resizing. Keep compact mode to the time, state and primary controls. Use the calendar grid for planning and the event list for crowded or long content.
-- Update digits without animating the entire page. Avoid attention-seeking motion. Preserve focus and selection through background updates. With reduced motion, changes should remain understandable instantly.
+[Android themes](app/src/main/kotlin/dev/calendarquiet/ui/TimeLeftTheme.kt) follow system appearance. [Desktop themes](desktop/src/main/kotlin/dev/calendarquiet/desktop/Appearance.kt) use the local appearance preference. The desktop rest bar uses #C45C19 in light mode. Native Android controls and widgets use the system font and sizing rules.
 
-## States and trust
+## Layout and interaction
 
-Show an actionable empty state once. Calendar permission is optional. During a read, keep useful information visible and suspend actions that require fresh data. Distinguish saving, saved locally, checking a provider and failure. Offer a specific recovery step and avoid retrying uncertain external writes. Describe a peer as current only with evidence from that peer. Never expose a private label through discovery or diagnostics. Show confirmation for revocation, guest notifications and consequential edits. Give ordinary local calendar moves an undo path.
+- Use Inter on desktop, system sans on Android and script-aware fallback for user content. Keep countdown digits stable and left-to-right. Scale down for hours. Support mixed-script event titles.
+- Use 20–24 units for headings, 14–16 for body copy and 12–14 for supporting text. Use a four-unit grid with 8 between related items, 12–16 within a section and 20–32 around a page. Round controls more than progress bars.
+- Keep primary actions at least 48 units tall, touch targets at least 48 dp and ordinary desktop controls about 32 units tall or larger. Give icon actions a spoken name. Preserve selection, hover, pressed and keyboard-focus feedback. Aim for 4.5:1 normal text contrast in either theme.
+- On a phone, use one scrolling column. On a short landscape phone, put the controls beside the clock. On a tablet or desktop, let the agenda scroll independently. At large font sizes, wrap choices into rows and align the duration labels in columns.
+- Keep **Start focus**, **Pause** and **Resume** in the same area. Move the time display only when the layout changes. Update digits and the elapsed portion of the timeline without rebuilding the whole page every second.
+- Keep one way to choose the next phase. Give a change of mode during a session a clear exit. Choosing a replacement never awards a completion. After a focus, show the next break, its length and any remaining gap. Wait for a deliberate start. **Done** keeps earned credit.
+
+## Timing and calendar
+
+The [shared plan](core/src/main/kotlin/dev/calendarquiet/core/Today.kt) uses whole available minutes before the next busy event. Add a spare segment only for positive time. If the plan exceeds the gap, show the amount over in words. Pausing, extending or waiting before starting a break can change the fit. A changed meeting never moves the running deadline.
+
+Keep the timer usable before calendar setup. Hide gap estimates during a read failure or when there is no reliable gap. Refresh at event boundaries and when the displayed minutes change. Keep the user’s place while moving between Timer and Calendar. **Today** or **Now** returns to the current time. Offer a visible event action as well as an empty-slot gesture. Give local desktop moves an undo path. Use the calendar’s own editor for Android saves.
+
+## Outside the main window
+
+Use generic phase names in widgets, desktop status items, mini mode, window titles and redacted notification content. Keep event names, labels and accounts out of those surfaces. A running timer shows time remaining. A paused timer freezes and offers Resume. Completion offers the next session and a way to finish. Idle visibility is an independent choice.
+
+A desktop panel failure must leave a reachable timer without revealing a hidden agenda. Offer the mini window even on desktops without panel support. Use platform clocks in Android widgets and notifications. Keep the screen awake only when explicitly selected in full screen and a timer is running.
+
+## Trust
+
+Distinguish local saves, provider checks and failures. Revalidate calendar-derived actions before starting. Avoid retrying uncertain external writes. Describe a peer as current only with evidence from that peer. Confirm revocation, guest notifications and consequential edits. Never expose a private label through discovery or diagnostics.

@@ -1,38 +1,53 @@
 # Android guide
 
-This guide covers the Android app. [Release notes](../RELEASE_0.9.0_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [Release notes](../RELEASE_0.9.1_NOTES.md) · [Stable downloads](../README.md#download)
 
-## In 0.9
+## In 0.9.1
 
-**Today** shows your running session, goal and the next busy event in visible calendars. Tap a suggested duration to use it once. Your regular preset stays unchanged. On a wide tablet the agenda sits beside the timer, and selecting a date in the month opens that day beside it.
+**Today** opens on your timer. If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over. The app keeps your usual lengths.
 
-Open **Devices** for nearby pairing and pending changes. With existing pairings, select **Pair another device**. Check the ID before approving or revoking. The expanded timer notification can pause, resume or add a minute to a duration timer up to 180 minutes. Calendar deadlines stay fixed.
+Tap the progress bar to see your daily goal and history. On a wide tablet the agenda sits beside the timer. **Devices** opens [nearby pairing and sync](nearby-devices.md).
 
 ## Android timers
 
 The following sections cover the Android app, built with Kotlin and Compose Material 3. It keeps the original `dev.calendarquiet` package for compatible upgrades. The earlier Calendar Quiet tools remain available. See the [Android privacy policy](../app/src/main/res/raw/privacy_policy.txt) for how the app uses calendar and notification access.
 
-The **Timer** tab is the home screen. Nothing starts automatically:
+- **Focus and breaks** use durations of 1–180 minutes. The defaults are 25 minutes for focus, five for a break and 15 for a long break after four completed focuses. Set the interval to any value from one to 12 in **Customize Pomodoro**. Pick a preset or **Custom** for one session. You can also name a focus.
+- **Pause**, **Resume** and **+1 min** apply to duration timers. While paused, the clock stays still and the time available before your next event keeps shrinking. To switch modes, choose a different phase and confirm. Only completed focus sessions earn credit.
+- **After focus**, start the suggested break, choose a different length or tap **Done for now**. A rest planned for this session stays on this device. It leaves the regular break length and long-break cycle intact. Every session waits for your tap.
+- **Current event** counts down to the original end of a meeting in progress. Overlapping meetings are offered individually.
+- **Free time** counts down to the next timed busy event, or to an end time you choose. Fixed deadlines cannot pause or extend. Suggestions look ahead seven days. Declined, all-day, cancelled and explicitly free events leave the gap open. The timer works without calendar access.
 
-- **Pomodoro:** customize focus, short break and long break lengths (1–180 minutes), with a long break after 1–12 completed focuses (default: 25/5/15 minutes, every four focuses). Pause/resume, add one minute, name your focus, or start a 15/25/50-minute quick session without changing your usual length. The circular countdown has a fullscreen view with optional Keep screen on. Each next session starts with a tap; unfinished sessions never count as completed. A short focus can fit the gap before your next event without changing your usual length.
-- **Current event:** choose an event already in progress and count down to its end. Overlapping events are offered individually.
-- **Free time:** count down to the next timed busy event, or choose a custom end time. Calendar selection is independent of quiet rules. Declined, all-day, cancelled and explicitly free events do not block free time. Suggestions look ahead seven days; an empty calendar is not presented as unlimited free time.
+## Outside the app
 
-One active timer is shared by the app, an ongoing notification, the lock screen (subject to system settings), and two native home-screen widgets: **Time Left** with timer controls and **Time Left · Quick Focus** with a compact primary action. Both start the suggested next focus/break, pause/resume the active duration timer and share the same saved state. The larger widget also offers Stop; smaller footprints keep one primary action. Add either from the Timer page or the launcher's widget picker. The notification also offers Pause/Resume and Stop, and the finish notification can start the next session with a tap. Calendar/free-time timers keep their actual deadlines and cannot be paused or extended. Old/repeated action buttons cannot control a newer session. Automatic cycles are deferred.
+Open **Widgets and notifications** from the timer. Choose **Show ongoing timer** to see a running or paused session in notifications. Turning this off leaves your start and finish cues, home screen widgets and nearby sync notification unchanged. The finish notification can start the next session or dismiss the suggestion with **Done**.
 
-The notification puts live countdown digits in both its compact and expanded views; paused time stays still. Full screen uses large native clock digits on black, with Pause/Resume, +1 minute and End controls. It supports event/free-time countdowns too. **Keep screen on is off by default** and applies only while an unpaused timer is visible. The underlying dial stops while full screen is open. UI clocks and calendar observers stop when the activity leaves the foreground; ordinary refreshes preserve an unchanged alarm and notification.
+| Surface | What to expect |
+| --- | --- |
+| **Time Left · Quick Focus** | One primary action for the next session, pause or resume. |
+| **Time Left · Timer controls** | Resize wider and taller for a combined focus and rest shortcut (25 + 15 by default), **+1 min** while running and **Done** after completion. Smaller layouts prioritize the clock and primary action. |
+| Notification and lock screen | Android updates the countdown. Expand to see available actions. The system controls lock screen visibility. The redacted view hides personal labels. |
+| Full screen | Large digits and controls. **Keep screen on** defaults to off and applies only to a visible, running timer. |
+
+Use the add buttons where supported or select Time Left in your launcher’s widget picker. Tapping the widget clock or opening a timer notification returns you to the timer. If that interrupts a duration or defaults edit, reopening the same editor restores the draft. Tap **Cancel** to discard it. Both widgets share the same saved timer. They stay visible when idle, hide event and focus names, and can be removed from the home screen. Tap the clock to reopen the timer. Outdated controls cannot act on a newer session.
+
+On Android 16 and later, Time Left requests a [Live Update](https://developer.android.com/develop/ui/views/notifications/live-update) for an eligible locally started running timer. **Live Update settings** opens the system control when available. Android and the manufacturer decide whether to promote the notification. [Xiaomi HyperOS](https://www.mi.com/global/hyperos?id=137) limits island features to supported devices and apps. Use a widget or the normal notification when the island does not appear. A paired timer and a paused timer use standard notifications.
 
 Allow notifications to see the timer outside the app and receive a finish notification. Allow **Alarms & reminders** for precise completion. Without this access, Android may delay the finish alert and the widget's completed state; the ongoing notification expires at the deadline. Timer cues play once using alarm volume and still obey your phone’s Do Not Disturb settings. Open **Sounds & vibration** on the Timer page to customize separate focus, break and calendar-timer sounds, test each tone, and enable or disable cues at session start and timer finish. The finish notification and next-session button stay silent when the finish sound is off or the app detects completion more than five minutes after the deadline. Tone and vibration choices are stored in Android notification settings. Explicit sound/importance choices from the previous finish-alert channel are preserved when upgrading.
 
 Timers are saved before scheduling. Running duration timers use elapsed realtime; calendar/free-time timers use a wall-clock deadline. A paused duration stores its remaining time and has no completion alarm; resuming establishes a new deadline, including after a reboot. Boot, clock changes, app upgrades and granting exact-alarm access reconcile active timers. Revoking exact-alarm access can stop the process and cancel alarms; reopen the app to reconcile using the remaining access. The app does not run a per-second background service: Android renders notification/widget chronometers, and one AlarmManager callback handles completion. Force-stopping the app prevents callbacks until it is opened again.
 
-Calendar-derived timers capture the deadline at Start. Calendar edits refresh suggestions while the Timer page is open, but do not move a running timer's deadline in this base version. Calendar sync freshness is owned by the phone's calendar account. A duration timer recovered after a reboot uses its last saved wall-clock deadline.
+## Calendar
+
+Tap **Now** to center the day on the current time. From Month or another date, tap **Today**. The app keeps your selected day and scroll position when you visit another tab. On a tablet, the month and agenda can stay beside the day.
+
+Tap **+ Event** or an empty spot in the day for a 30-minute draft. A tap uses the start of the selected quarter hour. To move an event, use the pencil in Today or select an event and choose **Move or edit in calendar app**. Review the date and calendar before saving there. The receiving app controls editing and repeating events. Time Left does not require calendar write access. Keyboard shortcuts include **T** for today, **C** or **N** for a new event and **D** or **M** for day or month.
+
+A calendar change refreshes suggestions while Today is open. Running countdowns keep their original deadline. Calendar sync freshness depends on the phone’s account. A duration timer recovered after a reboot uses its last saved wall-clock deadline.
 
 Open **Calendar → Change → Use Google calendars** to use your Google calendars for both the calendar views and Timer suggestions. The source picker shows each account and its provider, including calendars hidden in the phone's calendar display. Explicit selections read those calendars' stored events regardless of phone visibility. The default **Use all visible calendars** follows the phone's visibility and sync flags. A sync-disabled calendar can show cached events when explicitly selected, but its account must resume syncing to receive updates. Empty or unavailable selections never fall back to another account. Quiet rules retain their independent selections.
 
 **Refresh** reloads Android's stored calendar events. It does not fetch directly from Google. **Account sync settings** opens Android's calendar-account settings; enable Calendar sync for the correct Google account there. Source lists and events reload on return and when Android reports calendar changes. Google Calendar, Xiaomi Calendar and other apps can share the same Android Calendar Provider; account names and provider labels identify which calendar owns each event. If Google calendars are absent from the picker, check their device sync first. Data held only inside another app or on the web cannot be read through the provider.
-
-This version implements standard Android notifications and widgets. The ordinary status bar shows the app's timer icon; a numeric status chip, Xiaomi HyperIsland integration, and always-on-display behavior are not claimed. Physical Xiaomi/Samsung behavior still needs device validation.
 
 ## Progress
 

@@ -13,9 +13,9 @@ Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper p
 | Unsigned Android App Bundle for Google Play | `app/build/outputs/bundle/release/app-release.aab` |
 | Unsigned APK for direct distribution or stores that accept APKs | `app/build/outputs/apk/release/app-release-unsigned.apk` |
 
-This release uses `dev.calendarquiet` and version `0.9.0` (code `17`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+This release uses `dev.calendarquiet` and version `0.9.1` (code `18`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
 
-The [0.9.0 release](../RELEASE_0.9.0_NOTES.md) is a direct GitHub distribution. No Play submission is part of this release. Keep the existing app and bundle IDs. The full desktop version is stored in the application JAR. Mac short version 0.9.0 uses build 9 and installer version 0.9.0.9. Debian revision 1 supersedes 0.rc.1. For the next release, increment the Android version code and the Mac build number.
+The [published 0.9.0 release](../RELEASE_0.9.0_NOTES.md) used Android code 17, Mac build 9 and Debian 0.9.0-1. Keep the existing app and bundle IDs. For the [0.9.1 release](../RELEASE_0.9.1_NOTES.md), check the APK against the previous signer and version, both Linux packages against the same JARs, and Mac short version 0.9.1 against build 10 and installer version 0.9.1.10. Keep the public download links on the published release until a new one is approved.
 
 ## Sign the store builds
 

@@ -4,19 +4,19 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Upgrading to 0.9.0
+## Upgrading to 0.9.1
 
-Read the [release notes](../RELEASE_0.9.0_NOTES.md) and quit Time Left before upgrading from 0.4.x or the 0.9.0 release candidate. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
+Read the [release notes](../RELEASE_0.9.1_NOTES.md) and quit Time Left before upgrading from 0.9.0 or an older desktop version. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
 **Time Left** is the main Mac app. It installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Downloads · 0.9.0
+## Downloads · 0.9.1
 
-Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.0/SHA256SUMS.txt).
+Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.1/SHA256SUMS.txt).
 
 ### Mac
 
-1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-macos.pkg) for Apple silicon and Intel.
+1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg) for Apple silicon and Intel.
 2. Quit any running copy of Time Left. Double-click `time-left-macos.pkg` and follow the installer.
 3. Open **Time Left** in **Applications**.
 
@@ -24,7 +24,7 @@ This installer is unsigned and hasn’t been notarized. If macOS blocks it, see 
 
 ### Linux
 
-On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left_0.9.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
 ## Use the timer
 
@@ -32,12 +32,23 @@ On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](h
 
 Use ⌘ on Mac or Ctrl on Linux with **1** for Today, **2** for Calendar, **Shift+M** for the mini timer and **F** to search the current calendar view. **F11** opens full-screen focus. **Escape** exits full screen without stopping the timer.
 
-Choose a preset or **Custom** for one session. To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Switching does not mark the interrupted timer complete.
+With 45 minutes before a meeting, pick **45 min** for continuous focus or **25 min → 15 min rest** to leave five minutes free. **Later** lets you decide about the break when you finish. Pause or add time to see how much still fits. After a focus, choose **Start 15 min rest**, a different duration or **Done**. The rest starts only when you choose it.
 
+Choose a preset or **Custom** for one session. Change your usual lengths (1–180 minutes) and sound preference in **Settings**. **Pause**, **Resume** and **+1 min** apply to duration timers.
 
-Choose **Focus** or **Break**, then press **Start**. Quick durations apply once. **Settings** saves your usual lengths (1–180 minutes) and sound preference. **Pause**, **Resume** and **+1 min** apply to duration timers. Resetting or dismissing a timer earns no completion. Finishing a focus adds one session to its local finish day. The next session waits for you to start it.
+To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Only finished focuses earn credit, recorded on the local day they finish.
 
-**Mini timer** keeps the countdown above other windows when supported. **Expand** returns to the full view. The window title and optional tray tooltip also show time remaining. Closing an active timer window hides it when a tray is available. Reopen it from the tray, or choose **Quit** there. On systems without a tray, minimize to keep the timer running.
+### Keep the timer visible
+
+**Mini timer** keeps the digits, a small timeline and the current controls above other windows where supported. **Expand** returns to the full view. Window titles, the mini view and the menu use generic labels.
+
+In **Settings → Menu bar timer** on Mac or **Top panel timer** on Linux, choose **During sessions** (default), **Always** for an idle shortcut or **Off**. These preferences stay on this computer. The menu can start your usual focus, plan a focus and rest together, pause, resume, add one minute, end a session or start the next one. You can turn the menu off from the menu itself.
+
+- **Mac** uses a status item in the packaged app. The Dock can reopen the window.
+- **Ubuntu** uses a StatusNotifier host such as AppIndicator. Some hosts show an icon and put the time inside its menu. The portable build needs `python3-gi` and `gir1.2-dbusmenu-glib-0.4` for this integration. The Debian package declares both. A compatible system tray is an alternative.
+- **Close** hides the window if the menu is available. If your desktop lacks a panel and you enabled it, closing the full window during a session opens the mini timer. Closing again offers to quit. When the menu is off, minimize to keep alerts. **Quit Time Left** exits.
+
+On Linux, launching the app again restores the original window where the local filesystem supports Unix sockets. The socket in the profile directory accepts only a wake-up connection. It carries no timer data. If a hidden timer loses its panel, it returns in mini mode without exposing your agenda.
 
 All timers use a saved wall-clock deadline, including during sleep. Changing the system clock can affect the remaining duration. A paused timer keeps its remaining time instead. Quitting stops alerts. Reopening reconciles expired timers once without starting another session. Completion alerts at least a minute late are suppressed. Alerts use the system beep if enabled, and request a desktop notification via `notify-send` on Linux or `osascript` on macOS. Notification settings, available utilities, sound settings and the desktop environment affect delivery.
 
@@ -69,10 +80,10 @@ You can read and edit events through Apple Calendar without setting up a Google 
 Use the sidebar to select sources for the timeline and free-time suggestions. Device events are loaded into memory. Linux device calendars are read-only. Starting an event timer saves its title with the timer. **Disconnect** forgets the selection. New events default to **On this device** when selected. The calendar provider manages account sync. If the same account is also connected directly through Google, deselect one copy to avoid duplicate events.
 
 
-Choose **Open calendar** next to the timer. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
+From Today, use **+ Event** for a new event or **Edit** beside a meeting to change it directly. Choose **Open calendar** for the full schedule. Click a date in the small month or use the arrows to change the displayed period. **Today** jumps to the current time. Click a day heading to zoom in and **Week** to return.
 
 - Click an empty time slot for a 30-minute event or drag to choose a duration. Choose a calendar, enter a title, check the times and press **Save**.
-- Click an event to select it. Double-click or press **Enter** to edit it. Drag a timed event to move it or drag either edge to resize it. **Shift-click** local events to move them together.
+- Click an event to select it. Double-click or press **Enter** to edit it. Use **−15 min** or **+15 min** to move both ends before saving. Drag a timed event to move it or drag either edge to resize it. **Shift-click** local events to move them together.
 - Press **Option** on Mac or **Alt** on Linux before or during a drag to make a copy. Check the preview for the time and calendar. **Esc** cancels the drag. Local drops save immediately unless there is a conflict. External drops ask for confirmation, then refresh automatically.
 - Check or uncheck calendars to control both the grid and timer suggestions. Use **Event list** for crowded days. **Time this event** starts a countdown for a meeting already underway.
 - Press **?** or **⌘ K** on Mac (**Ctrl K** on Linux) to search commands. Use **↑ / ↓** to pick a command and **Enter** to run it.
@@ -129,7 +140,7 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.1). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -

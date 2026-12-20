@@ -16,7 +16,8 @@ Try a short focus on a computer. Pause on the tablet, resume on the phone and ch
 - One current timer, including focus, break, long break, free time and event countdowns. The receiving device sees a generic label. A running timer uses its deadline, a paused timer its remaining duration. Keep device clocks accurate.
 - Default lengths, long-break interval and daily goal. Each field merges independently.
 - Up to 1,000 recent focus completions in 30 days, beginning with local sync. Earlier history and long-term totals remain local. Recent changes can propagate through other paired devices. Day boundaries use the receiving device’s time zone.
-- Personal titles, raw calendars, OAuth data, notification access, quiet rules, usage history, sounds, permissions and update settings stay local. Checking GitHub for updates is independent and optional.
+- Personal titles, raw calendars, OAuth data, notification access, quiet rules, usage history, sounds, permissions and update settings stay local.
+- In 0.9.1, a rest planned for one focus stays on the device where you chose it. Pausing or extending that focus on a paired device keeps the original plan intact. Once a break starts, the running timer syncs as usual. Each device controls its own widget, notification and panel visibility. Checking GitHub for updates is independent and optional.
 
 The newest session start wins. Within a session, stop or completion beats an offline pause. Other competing edits use the latest device timestamp with a stable tie break. Each completed focus ID counts once. If two devices finish the same focus at different times while offline, the earliest completion sets the day credited for that focus. Different sessions completed independently can both count. Only the starting device normally gives a finish alert. If it is asleep or unavailable, another device does not take over that alert.
 
@@ -34,4 +35,4 @@ No account, internet connection or hosted relay is required. Discovery can annou
 
 Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Reopen after reboot or force-stop. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.0.md) for test commands and physical acceptance gaps.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.1.md) for test commands and physical acceptance gaps.

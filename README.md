@@ -18,13 +18,13 @@
 
 ## Download
 
-The current stable [v0.9.0 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.0/SHA256SUMS.txt) before installing.
+The current stable [v0.9.1 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.1) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.1/SHA256SUMS.txt) before installing.
 
 | Platform | Version | Downloads |
 | --- | --- | --- |
-| Android 13+ · phones and tablets | 0.9.0 | [Signed APK](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-0.9.0.apk) |
-| macOS · Apple silicon and Intel | 0.9.0 | [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-macos.pkg) |
-| Linux · x86-64 with X11 or XWayland | 0.9.0 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left_0.9.0-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-linux-x86_64.tar.gz) |
+| Android 13+ · phones and tablets | 0.9.1 | [Signed APK](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk) |
+| macOS · Apple silicon and Intel | 0.9.1 | [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg) |
+| Linux · x86-64 with X11 or XWayland | 0.9.1 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz) |
 
 **Upgrading** — On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
 
@@ -32,20 +32,21 @@ Optional daily GitHub checks offer stable releases while the app is open. Enable
 
 ## Getting started
 
-Time Left 0.9.0 brings your timer, daily goal and next meeting together on Today. You can upgrade in place from the previous release or the 0.9.0 release candidate. See the [release notes](RELEASE_0.9.0_NOTES.md) and [verification report](VERIFICATION_0.9.0.md) for platform limits.
+With 45 minutes until your next meeting, use the whole gap for focus or leave five minutes free after a focus and a rest. See the [release notes](RELEASE_0.9.1_NOTES.md) and [verification report](VERIFICATION_0.9.1.md) for platform details.
 
-![Today on Linux, with 52 free minutes and a suggested 45-minute focus](site/screenshots/today.png)
+![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.1/today.png)
 
-1. **Start on Today.** Choose Focus, Break or Long break. If you have 52 minutes until a meeting, choose **Focus for 45 min** once. Your usual preset stays available.
-2. **Connect a calendar when you want one.** Select calendars in Android’s Calendar tab. On desktop choose **Connect calendar**. For Google, first check that events appear in Apple Calendar or GNOME Calendar. A local calendar and read-only calendar files also work offline. [Desktop setup](desktop/README.md#use-the-calendar) · [Editing and review](docs/desktop-calendar-editing.md)
-3. **Continue on another device.** Open **Devices**, turn on local sync on both devices, scan or paste a fresh code and compare the IDs before approving. Wait for **Up to date**. On older versions, open Nearby devices from Setup or Settings. [Pairing and recovery](docs/nearby-devices.md)
+1. **Start on Today.** Choose **45 min** for continuous focus, or **25 min → 15 min rest** to plan a break. The rest starts when you choose it. **Later** keeps your usual cycle.
+2. **Keep the timer nearby.** On Android, open **Widgets and notifications**. On desktop choose **Mini timer** or use the Mac menu bar or a supported Linux panel. You can turn the panel timer off in Settings.
+3. **Connect a calendar when you want one.** Select calendars in Android’s Calendar tab. On desktop choose **Connect calendar**. For Google, first check that events appear in Apple Calendar or GNOME Calendar. A local calendar and read-only calendar files also work offline. [Desktop setup](desktop/README.md#use-the-calendar) · [Editing and review](docs/desktop-calendar-editing.md)
+4. **Continue on another device.** Open **Devices**, turn on local sync on both devices, scan or paste a fresh code and compare the IDs before approving. Wait for **Up to date**. On older versions, open Nearby devices from Setup or Settings. [Pairing and recovery](docs/nearby-devices.md)
 
 <p align="center">
-  <a href="site/screenshots/week.png"><img alt="Week view with overlapping events" src="site/screenshots/week.png" width="48%"></a>
-  <a href="site/screenshots/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/tablet.png" width="48%"></a>
+  <a href="site/screenshots/0.9.1/week.png"><img alt="Week view with overlapping events" src="site/screenshots/0.9.1/week.png" width="48%"></a>
+  <a href="site/screenshots/0.9.1/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.1/tablet.png" width="48%"></a>
 </p>
 
-[Phone with large text](site/screenshots/phone.png) · [Tablet calendar](site/screenshots/tablet-calendar.png) · [Drag-copy preview](site/screenshots/drag-copy.png) · [Full-screen focus](site/screenshots/focus.png)
+[Phone with large text](site/screenshots/0.9.1/phone.png) · [Tablet calendar](site/screenshots/0.9.1/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.1/focus.png)
 
 ## Offline and private
 
@@ -57,17 +58,17 @@ Optional usage reports read existing OS records on request. Android needs Usage 
 
 ## Build and test
 
-Use JDK 17. Check out the tag matching your download. For 0.9.0 on Linux, run the following from a fresh clone.
+Use JDK 17. Check out the tag matching your download. For 0.9.1 on Linux, run the following from a fresh clone.
 
 ```sh
-git clone --branch v0.9.0 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.1 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See [verification](VERIFICATION_0.9.0.md) for emulator, network and package checks.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See [verification](VERIFICATION_0.9.1.md) for JVM tests, network checks, installer upgrades and device limits.
 
-[Development plan](PLAN_0.9.0.md) · [Design](DESIGN_SYSTEM.md) · [Performance](PERFORMANCE_0.9.0.md) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
+[Development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [Performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 
 Built by [Aeen Karimian](https://github.com/A-K-6).
