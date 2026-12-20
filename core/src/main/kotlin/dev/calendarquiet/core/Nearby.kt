@@ -7,9 +7,11 @@ import java.util.concurrent.*
 import javax.net.ssl.*
 
 data class Device(val id: String, val name: String, val lastSync: Long = 0, val online: Boolean = false,
-                  val pending: Boolean = false, val detail: String? = null, val blocked: Boolean = false) {
+                  val pending: Boolean = false, val detail: String? = null, val blocked: Boolean = false,
+                  val connecting: Boolean = false) {
     override fun toString() = "Device(online=$online, pending=$pending, blocked=$blocked)"
     val current get() = online && !pending && lastSync > 0
+    val displayName get() = "$name · ${id.take(10)}"
 
     fun stateLabel(enabled: Boolean) = when {
         !enabled -> "Sync off"
@@ -17,6 +19,8 @@ data class Device(val id: String, val name: String, val lastSync: Long = 0, val 
         online -> "Connected · Synchronizing"
         blocked && pending -> "Connection blocked · Changes pending"
         blocked -> "Connection blocked"
+        connecting && pending -> "Connecting · Changes pending"
+        connecting -> "Connecting"
         pending -> "Offline · Changes pending"
         else -> "Offline"
     }
@@ -142,15 +146,17 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             network == null -> "Sync stopped. Retry when local network access is available."
             expired -> "Pairing expired. Create a new code and try again."
             request != null -> "Check the device ID before approving."
-            joining != null -> joinMessage
+            joining != null -> joinMessage.ifEmpty { "Looking for the inviting device on the local network" }
             else -> message
         }, peers.values.map { device ->
             val online = device.id in connected
-            device.copy(online = online, detail = when {
+            val connecting = !online && network?.connecting(device.id) == true
+            device.copy(online = online, connecting = connecting, detail = when {
                 network == null -> null
                 online && device.pending -> "Waiting for sync confirmation"
                 online -> null
                 device.detail != null -> device.detail
+                connecting -> "Checking the saved device ID"
                 else -> "Waiting for this device on the local network"
             })
         }, request, offer?.code, network?.id, joining != null,
@@ -217,7 +223,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         require(invitation.peer != current.id && invitation.peer !in peers)
         cancel()
         joining = invitation
-        joinMessage = "Looking for the inviting device on the local network"
+        joinMessage = ""
         current.retry(invitation)
     }
 
@@ -360,6 +366,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             if (invite.endpoints.isNotEmpty()) dial(invite.peer, invite.endpoints)
         }
 
+        fun connecting(peer: String) = peer in dialing
+
         private fun dial(peer: String, addresses: List<InetSocketAddress>, announced: Boolean = false) {
             synchronized(this@Nearby) {
                 expire()
@@ -378,6 +386,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                                 joinMessage = "Address outside this network. Check Wi-Fi or use a new code."
                         }
                         return@dispatch
+                    }
+                    synchronized(this@Nearby) {
+                        if (network === this && joining?.peer == peer && joinMessage.isEmpty() && announced)
+                            joinMessage = "Found the inviting device. Connecting…"
                     }
                     val context = identity.context(peer) { false }
                     for (address in local) {

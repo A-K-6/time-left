@@ -85,6 +85,9 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     DeviceSheet(snapshot, busy, ::close) { status ->
         var name by remember(status.name) { mutableStateOf(status.name) }
         Text("This device · " + status.name, style = MaterialTheme.typography.titleMedium)
+        if (!status.joining) status.id?.let {
+            Text("Your device ID · " + it.take(10), style = MaterialTheme.typography.bodySmall)
+        }
         if (status.enabled || status.message != "Off") Text(status.message,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!status.enabled) Text("Share one timer, presets, goal and recent progress on your local network. Event titles, focus names and app usage stay private. Sync uses an ongoing notification.",
@@ -132,7 +135,12 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                     TextButton(enabled = !busy, onClick = { perform { nearby.cancel() } }) { Text("Cancel request") }
                 }
                 else -> {
-                    Text("Pair another device", style = MaterialTheme.typography.titleMedium)
+                    var showForm by remember(status.devices.isEmpty()) { mutableStateOf(status.devices.isEmpty()) }
+                    if (status.devices.isEmpty()) Text("Pair another device", style = MaterialTheme.typography.titleMedium)
+                    else TextButton(onClick = { showForm = !showForm }) {
+                        Text(if (showForm) "Hide pairing options" else "Pair another device")
+                    }
+                    if (!showForm) return@let
                     Text("Use the same private network. Only scan codes from your own devices.", style = MaterialTheme.typography.bodyMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(enabled = !busy, onClick = { perform { nearby.invite() } }) { Text("Show QR") }
@@ -162,18 +170,25 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         if (status.devices.isNotEmpty()) {
             HorizontalDivider()
             Text("Trusted devices", style = MaterialTheme.typography.titleMedium)
+            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(visible) {
+                while (visible) {
+                    now = System.currentTimeMillis()
+                    delay(dev.calendarquiet.core.MINUTE)
+                }
+            }
             status.devices.forEach { device ->
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(device.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(device.displayName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                             TextButton(enabled = !busy, onClick = { revoking = device }) {
                                 Text("Revoke", color = MaterialTheme.colorScheme.error)
                             }
                         }
                         Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
                             MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        Text(device.lastUpdate(), style = MaterialTheme.typography.bodySmall)
+                        Text(device.lastUpdate(maxOf(now, device.lastSync)), style = MaterialTheme.typography.bodySmall)
                         if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
                 }
@@ -190,7 +205,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         }
     }
     revoking?.let { device ->
-        AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.name + "?") },
+        AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.displayName + "?") },
             text = { Text("Stops direct sync with this device. Existing copies remain.") },
             confirmButton = { TextButton(onClick = { revoking = null; perform { nearby.revoke(device.id) } }) { Text("Revoke") } },
             dismissButton = { TextButton(onClick = { revoking = null }) { Text("Cancel") } })

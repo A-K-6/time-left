@@ -38,6 +38,19 @@ class NearbyTest {
         assertEquals("Devices", status.copy(enabled = false).heading)
     }
 
+    @Test fun twoDevicesWithTheSameNameRemainDistinctWhileReconnecting() {
+        val pending = Device("1234567890-private", "Android", pending = true, connecting = true)
+        val other = pending.copy(id = "0987654321-private", pending = false)
+        assertEquals("Android · 1234567890", pending.displayName)
+        assertNotEquals(pending.displayName, other.displayName)
+        assertFalse(pending.toString().contains("1234567890"))
+        assertEquals("Connecting · Changes pending", pending.stateLabel(true))
+        assertEquals("Connecting", other.stateLabel(true))
+        assertEquals("Sync off", other.stateLabel(false))
+        assertEquals("Connection blocked", other.copy(blocked = true).stateLabel(true))
+        assertFalse(pending.current)
+    }
+
     @Test fun pairingDiagnosticsExcludeInvitationsDeviceIdsAndPrivateNames() {
         val device = Device("private-id", "Personal tablet")
         val status = NearbyStatus(true, "Personal laptop", "", listOf(device), device, token, "other-id", true)

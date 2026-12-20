@@ -40,6 +40,8 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
     private var legacy = false
     private var lastCode: String? = null
     private var lastImage: BufferedImage? = null
+    private val lastUpdates = mutableMapOf<String, JLabel>()
+    private var latest: NearbyStatus? = null
 
     fun open() {
         defaultCloseOperation = DISPOSE_ON_CLOSE
@@ -63,10 +65,15 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         minimumSize = Dimension(460, 360)
         setLocationRelativeTo(parent)
         val timer = Timer(600) { if (previous?.enabled == true && !busy && !refreshing) submit() }
+        val ages = Timer(60_000) {
+            latest?.devices?.forEach { peer -> lastUpdates[peer.id]?.text = peer.lastUpdate() }
+        }
         submit()
         timer.start()
+        ages.start()
         try { isVisible = true } finally {
             timer.stop()
+            ages.stop()
             worker.execute { nearby.cancel() }
             worker.shutdown()
             dispose()
@@ -110,7 +117,8 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                     }
                 }
                 // Do not steal focus or a code selection on every heartbeat.
-                val key = status.copy(devices = status.devices.map { it.copy(lastSync = it.lastSync / 60000) })
+                latest = status
+                val key = status.copy(devices = status.devices.map { it.copy(lastSync = 0L) })
                 if (key != previous || work != null) {
                     previous = key
                     render(status, code, image)
@@ -123,6 +131,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         fun note(text: String) = body.add(label(text, 13, muted).apply { toolTipText = text }, "wmin 0")
         fun action(title: String, work: () -> Unit) = button(title) { submit(work) }
         body.removeAll()
+        lastUpdates.clear()
         body.add(label("This computer · " + status.name, 16, strong = true), "split 2, growx, wmin 0")
         body.add(button("Rename") {
             JOptionPane.showInputDialog(this, "Device name (1–32 characters)", status.name)?.let { next ->
@@ -137,6 +146,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
             body.add(action("Turn on local sync") { nearby.enable(true) }.primary(), "align left, h 46!, gaptop 8")
         } else {
             body.add(action("Turn off local sync") { nearby.enable(false) }, "align left")
+            if (!status.joining && code == null) status.id?.let { note("Your device ID · " + it.take(10)) }
         }
         if (status.message != "Off") note(status.message)
         if (status.enabled && status.id == null) body.add(action("Retry") { nearby.start() })
@@ -189,13 +199,14 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         for (peer in status.devices) {
             body.add(label(peer.name, 15, strong = true), "split 2, growx, wmin 0")
             body.add(button("Revoke") {
-                if (JOptionPane.showConfirmDialog(this, arrayOf(label("Stop syncing directly with " + peer.name + "?"),
+                if (JOptionPane.showConfirmDialog(this, arrayOf(label("Stop syncing directly with " + peer.displayName + "?"),
                         label("Existing copies remain on each device.")), "Revoke device", JOptionPane.YES_NO_OPTION)
                     == JOptionPane.YES_OPTION) submit { nearby.revoke(peer.id) }
             }.quiet().apply { foreground = warning })
             val color = when { peer.current -> green; peer.blocked && status.enabled -> warning; else -> ink }
             body.add(label(peer.stateLabel(status.enabled), 14, color, true))
-            note(peer.lastUpdate())
+            body.add(label(peer.lastUpdate(), 13, muted).also { lastUpdates[peer.id] = it }, "split 2, growx")
+            note("ID · " + peer.id.take(10))
             if (!peer.online) peer.detail?.let { note(it) }
         }
         if (status.canReset) {
