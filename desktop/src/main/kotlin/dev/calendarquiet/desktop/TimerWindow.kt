@@ -595,6 +595,7 @@ internal class TimerWindow @JvmOverloads constructor(
             active != null -> active.title
             else -> plan?.idleHeading ?: "Ready"
         }
+        var shortHint: String? = null
         val hint = when {
             switching -> {
                 val current = when (active?.kind) {
@@ -608,15 +609,24 @@ internal class TimerWindow @JvmOverloads constructor(
             finished != null -> "Up next · " + modeName(mode).lowercase(java.util.Locale.ROOT)
             paused -> "Resume when ready"
             active?.kind == TimerKind.EVENT -> active.title
-            active == null && plan?.rest != null -> "Focus ends at " + endLabel(now + left, now)
-            active == null -> "Ends at " + endLabel(now + left, now)
-            else -> "Ends at " + endLabel(active.endsAt, now)
+            else -> {
+                val end = active?.endsAt ?: (now + left)
+                val finish = local(end)
+                val today = local(now).toLocalDate()
+                val prefix = if (active == null && plan?.rest != null) "Focus ends" else "Ends"
+                shortHint = when (finish.toLocalDate()) {
+                    today -> null
+                    today.plusDays(1) -> "Ends ${time(end)} tomorrow"
+                    else -> finish.format(DateTimeFormatter.ofPattern("HH:mm · d MMM"))
+                }
+                if (shortHint == null) "$prefix at ${time(end)}" else "$prefix ${endLabel(end, now)}"
+            }
         }
         val digits = formatCountdown(left)
         val fraction = if (active == null || switching) 1.0 else left.toDouble() / (active.endsAt - active.startedAt)
         val kind = if (switching) mode else active?.kind ?: mode
         val onBreak = kind == TimerKind.BREAK || kind == TimerKind.LONG_BREAK
-        clock.display(heading, digits, hint, fraction, onBreak, plan)
+        clock.display(heading, digits, hint, fraction, onBreak, plan, shortHint)
         // Window titles can appear in the system task switcher and screen sharing.
         val windowTitle = if (active != null) formatCountdown(state.remaining(now)) +
             (if (paused) " · Paused" else "") + " — Time Left" else "Time Left"

@@ -37,7 +37,7 @@ internal class Agenda(
         button("+ Event") { open() }.quiet(4).apply { toolTipText = "Add an event today" }
     }
     val view = panel("insets 0, fill, wrap 1, gapy 10", "[grow,fill]", "[][grow,fill]").apply {
-        add(ActionRow("insets 0, gapx 4, fillx").apply {
+        add(ActionRow("insets 0, gapx 4, fillx, novisualpadding").apply {
             add(label("Agenda", 16, ink, true), "growx, wmin 0")
             create?.let { add(it) }
             add(button("Open calendar") { showCalendar() }.quiet(4).withSymbol(Symbol.CALENDAR).apply {
@@ -115,7 +115,10 @@ internal class Agenda(
                     accessibleContext.accessibleName = toolTipText
                 }, "h 32!, w pref!")
             } else group.add(titleLabel, "wmin 0")
-            val whenText = endLabel(event.start, now) + " – " + endLabel(event.end, now)
+            // A future event needs its date once. Keep both times ahead of the calendar name.
+            val sameDay = local(event.start).toLocalDate() == local(event.end).toLocalDate()
+            val whenText = endLabel(event.start, now) + " – " +
+                if (sameDay) time(event.end) else endLabel(event.end, now)
             val context = if (source == null) whenText else whenText + "  ·  " + source.name
             group.add(label(context, 13, muted).apply { toolTipText = context }, "wmin 0")
             list.add(group, "wmin 0, gapbottom 4")

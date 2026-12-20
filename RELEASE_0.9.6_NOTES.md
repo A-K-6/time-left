@@ -9,6 +9,8 @@ Pair once, then open **Devices** on each device where you want automatic startup
 
 Turn off the same setting to prevent future starts. To stop current connections too, turn off local sync. Your timers, history, pairings and choices for Bluetooth, automatic links, monitoring and screen time sharing carry over.
 
+On desktop, narrow windows now keep the finish time visible across midnight. The agenda shows the date once for meetings that start and end on the same day, and the calendar button keeps its full keyboard focus outline.
+
 [Android view](https://github.com/A-K-6/time-left/blob/v0.9.6/site/screenshots/0.9.6/android-startup.png) · [Desktop view](https://github.com/A-K-6/time-left/blob/v0.9.6/site/screenshots/0.9.6/startup.png) · [Startup and recovery](https://github.com/A-K-6/time-left/blob/v0.9.6/docs/nearby-devices.md#start-automatically) · [Verification and device limits](https://github.com/A-K-6/time-left/blob/v0.9.6/VERIFICATION_0.9.6.md)
 
 ## Install or update

@@ -16,6 +16,35 @@ import javax.swing.SwingUtilities
 class TimerWindowTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun anOvernightTimerKeepsTheFinishTimeVisibleInsideTheDial() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val now = System.currentTimeMillis()
+        val end = local(now).toLocalDate().plusDays(1).midnight() + 8 * MINUTE
+        val store = StateStore(folder.root.toPath())
+        store.save(DesktopState().until(TimerKind.FREE_TIME, "Countdown", end, now))
+        val model = DesktopModel(store)
+        SwingUtilities.invokeAndWait {
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installBasic()
+            installAppearance(false)
+            val window = TimerWindow(model).apply { showWindow() }
+            try {
+                val clock = window.contentPane.children().filterIsInstance<SessionClock>().single()
+                for ((width, height) in listOf(520 to 600, 1024 to 900, 520 to 600)) {
+                    window.setSize(ui(width), ui(height))
+                    window.validate()
+                    val detail = clock.components.filterIsInstance<javax.swing.JLabel>()
+                        .single { it.toolTipText?.contains(time(end)) == true }
+                    assertEquals(detail.toolTipText, detail.accessibleContext.accessibleName)
+                    assertTrue(detail.text, time(end) in detail.text)
+                    assertTrue("Missing day in ${detail.text}",
+                        detail.text.endsWith("tomorrow") || detail.text.endsWith(endLabel(end, System.currentTimeMillis())))
+                    assertTrue("Clipped ${detail.text} at ${detail.width}px, needs ${detail.preferredSize.width}px",
+                        detail.preferredSize.width <= detail.width)
+                }
+            } finally { window.dispose() }
+        }
+    }
+
     @Test fun loginKeepsAnExistingTimerHiddenAndDefersCalendarUntilManualOpen() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val store = StateStore(folder.root.toPath())
@@ -174,13 +203,15 @@ class TimerWindowTest {
                     if (control is JButton || control is javax.swing.JLabel)
                         control.font = control.font.deriveFont(control.font.size2D * 1.3f)
                 }
-                window.setSize(790, 620)
+                // This case exercises the paired layout, which starts at 780 scaled pixels.
+                window.setSize(ui(790), ui(620))
                 window.validate()
                 val buttons = window.contentPane.children().filterIsInstance<JButton>().filter { it.isShowing }.toList()
                 for (name in listOf("Open calendar", "Edit", "Free until", "Mini timer", "Full screen", "Count down to a time")) {
                     val button = buttons.single { it.text.startsWith(name) }
                     assertTrue("$name clipped: ${button.visibleRect} of ${button.bounds}",
                         button.visibleRect.width >= button.preferredSize.width - 2 && button.visibleRect.height > 0)
+                    if (name == "Open calendar") assertEquals(button.height, button.visibleRect.height)
                 }
             } finally { window.dispose() }
         }

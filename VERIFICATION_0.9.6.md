@@ -20,7 +20,8 @@ The [Android](site/screenshots/0.9.6/android-startup.png) and [desktop](site/scr
 
 ## Local checks
 
-- The local suites passed 159 core, 121 desktop and eight workflow tests with zero skips. Debug and instrumentation APKs compiled. The separate opt-in Android suite passed 14 tests.
+- The local suites passed 159 core, 122 desktop and eight workflow tests with zero skips. Debug and instrumentation APKs compiled. The separate opt-in Android suite passed 14 tests.
+- A narrow Mac render caught a missing finish time when a timer crossed midnight. The dial now shortens the date when needed and keeps a full accessible label. In both themes at five display scales from 100% to 200%, the desktop checks covered a planned rest, an overnight start, resizing and tabbing down to the agenda. The entire calendar button focus outline stayed visible at 200%.
 - A keyboard regression test caught a scroll jump when switching startup on. After the fix the control stayed at the same height and retained focus at four scales and three window sizes. On a 320 dp phone with enlarged text, enabling startup scrolled its requirements into view.
 - Additional JVM tests covered 20 service and receiver cases across four Android API levels and six native-graphics startup cases. The timer, dialogs, calendar, reports, widgets and pairing controls passed the 72 existing display and interaction cases.
 - Five isolated clients upgraded from the 0.9.5 libraries with the same keys, approvals and local records. The network checks exercised 12 restart cycles, expiry, an older peer, network changes, automatic introductions, offline revocation and reconnection with discovery blocked.

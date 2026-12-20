@@ -111,6 +111,7 @@ internal class SessionClock : JPanel(null) {
     private var shortCaption: String? = null
     private val digits = label("", 80, ink, true)
     private val detail = label("", 14, muted)
+    private var shortDetail: String? = null
     private val summary = label("", 13, muted)
     private val rail = SessionRail()
     private var fraction = 1.0
@@ -129,6 +130,12 @@ internal class SessionClock : JPanel(null) {
         add(rail)
     }
 
+    private fun JLabel.fitCaption(short: String?) {
+        val full = toolTipText.orEmpty()
+        // The circular edge comes closer to the text at both ends of a caption.
+        text = short?.takeIf { getFontMetrics(font).stringWidth(full) > width - ui(12) } ?: full
+    }
+
     override fun doLayout() {
         val size = diameter.coerceAtLeast(1)
         val center = dialHeight / 2
@@ -137,10 +144,10 @@ internal class SessionClock : JPanel(null) {
         if (digits.font.size != fontSize) digits.font = face(80, true).deriveFont(fontSize.toFloat())
         val inset = if (showRing) (width - size * 3 / 4) / 2 else 0
         caption.setBounds(inset, center - fontSize / 2 - ui(30), width - inset * 2, ui(24))
-        val full = caption.toolTipText.orEmpty()
-        caption.text = shortCaption?.takeIf { caption.getFontMetrics(caption.font).stringWidth(full) > caption.width } ?: full
+        caption.fitCaption(shortCaption)
         digits.setBounds(0, center - size / 4, width, size / 2)
         detail.setBounds(inset, center + fontSize / 2 + ui(5), width - inset * 2, ui(24))
+        detail.fitCaption(shortDetail)
         val length = minOf(width, ui(344))
         rail.setBounds((width - length) / 2, height - ui(33), length, ui(7))
         summary.setBounds(0, height - ui(22), width, ui(20))
@@ -170,10 +177,10 @@ internal class SessionClock : JPanel(null) {
     }
 
     fun display(heading: String, time: String, hint: String, progress: Double, onBreak: Boolean,
-                plan: SessionPlan?) {
+                plan: SessionPlan?, shortHint: String?) {
         if (caption.toolTipText != heading) {
             shortCaption = plan?.free?.takeIf { heading == plan.idleHeading }?.let {
-                if (it == 0) "Next in <1 min" else "Next in $it min"
+                if (it == 0) "Event in <1 min" else "Event in $it min"
             }
             caption.accessibleContext.accessibleName = heading
             caption.text = heading
@@ -182,7 +189,9 @@ internal class SessionClock : JPanel(null) {
         }
         caption.foreground = if (onBreak) Tone.BREAK.color else accent
         digits.text = time
-        if (detail.text != hint) {
+        if (detail.toolTipText != hint || shortDetail != shortHint) {
+            shortDetail = shortHint
+            detail.accessibleContext.accessibleName = hint
             detail.text = hint
             detail.font = textFace(hint, 13)
             detail.toolTipText = hint
