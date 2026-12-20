@@ -8,7 +8,7 @@ Pick the day and the device you want to review. **Apps** and **Sites** rank time
 
 ## Set up each device
 
-All recording and sharing options start off, including after an upgrade.
+Recording and sharing start off on a new installation or when upgrading from a version before 0.9.2. If you already set them up in 0.9.2, your choices and saved days carry over.
 
 - **Android phone or tablet** — Tap the progress bar on Today, then **Screen time → Review → Manage**. Open **Usage Access** and allow Time Left. Back in the app, enable **Save app and screen time**. You can also preview Android history without saving daily totals. Android can limit the events and app names available to Time Left.
 - **Mac** — Choose **History → Recording & privacy → Record time by app**. Leave Time Left running. Use the packaged app, which includes the foreground helper.

@@ -18,7 +18,7 @@ Compare the downloaded file with the [release checksums](https://github.com/A-K-
 
 Choose the chip listed in **Apple menu → About This Mac**. Use Universal if you’re unsure or want one installer for both types of Mac. All three require macOS 12 or later.
 
-[Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos.pkg)
+[Apple silicon · 51.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-arm64.pkg) · [Intel · 46.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-x86_64.pkg) · [Universal · 89.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos.pkg)
 
 Quit Time Left, double-click the downloaded PKG and open **Time Left** in **Applications**. If the universal version is already installed, you can keep it. The smaller downloads contain the same app.
 
@@ -30,8 +30,8 @@ Run `uname -m` in a terminal to see which row to use. The graphical app requires
 
 | Processor | Downloads |
 | --- | --- |
-| Intel / AMD (`x86_64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-x86_64.tar.gz) |
-| ARM64 (`aarch64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-aarch64.tar.gz) |
+| Intel / AMD (`x86_64`) | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_amd64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-x86_64.tar.gz) |
+| ARM64 (`aarch64`) | [Debian / Ubuntu · 33.2 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_arm64.deb) · [Portable archive · 45.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-aarch64.tar.gz) |
 
 On compatible Debian or Ubuntu systems, install the DEB and open Time Left from the applications menu. For a portable copy, extract the archive to a fresh folder and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together.
 

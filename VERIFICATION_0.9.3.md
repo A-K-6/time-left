@@ -11,6 +11,32 @@ The following checks use synthetic data, disposable profiles and isolated Docker
 - When discovery was blocked and both addresses changed, using a fresh code restored a connection without replacing either identity or requiring a second approval. An incorrect identity failed. Revoking trust during a pending connection stopped the fallback dial.
 - Five simulated clients started with 0.9.2 phone pairings, then upgraded. All retained the same IDs and approvals. After enabling automatic links, each client connected to four peers and could review five distinct daily reports with sharing enabled. Changes propagated with the phone offline. Restart retained the connections and reports. Disabling automatic links removed the introduced devices and cached reports.
 
+## Release checks
+
+The [stable 0.9.3 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.3) was built from [a6d2289](https://github.com/A-K-6/time-left/commit/a6d22899a64d766b01532da54ff0c65e01c5577e). The 15 packages and the [checksum list](https://github.com/A-K-6/time-left/releases/download/v0.9.3/SHA256SUMS.txt) were downloaded anonymously. Every file matched the staged bytes and the digest published by GitHub. Both `sha256sum` and `shasum` verified the list.
+
+| Platform | Checks that passed |
+| --- | --- |
+| Android | All five APKs kept the 0.9.2 release certificate and package ID `dev.calendarquiet`. Version code increased from 19 to 20. The SDK signing tool verified the signatures for API levels 33 through 36. Package contents matched the unsigned builds, with the expected ABIs and 16 KiB alignment. |
+| [macOS](https://github.com/A-K-6/time-left/actions/runs/50652342381) | Six launch checks passed across Apple silicon and Intel. They covered fresh installation, upgrades from the desktop app in 0.8.0, 0.9.0 and 0.9.2, and replacing a universal install. The three installers carry version 0.9.3.12 and app build 12. The calendar and panel helpers matched their intended processors. |
+| [Linux](https://github.com/A-K-6/time-left/actions/runs/50652341754) | The x86-64 and ARM64 jobs each built and launched the portable archive and Debian package. The Debian version is 0.9.3-1. All seven Linux and Mac packages contain the same core and desktop JAR entries as the locally tested build. |
+
+Both x86-64 packages also ran locally on a private display. Each recovered an expired focus session exactly once and retained history, presets, calendar choice and update preference. Cross-build JAR files had different entry order, timestamps and file attributes. All 273 entries matched by name and content.
+
+The release build passed 150 core and 97 desktop tests with no skips. Android debug and release lint each reported 21 warnings and zero errors. Six release workflow tests and nine browser extension tests also passed.
+
+A temporary Robolectric test harness ran 42 checks across Android 13, 15 and 16. It exercised the Devices screen, Usage Access changes, local and shared reports, deletion and app navigation. It parsed the signed APK metadata, reopened synthetic pairing data and checked that a distraction mark and daily totals survived. The Android SDK signing tool checked certificates separately. These simulations do not install the upgrade on a device.
+
+## Server removal and roaming
+
+In an isolated environment, the previous release tried a saved test address. With the same settings, 0.9.3 made no connection to that address and discarded it when saving. The five APKs contain the new reconnection controls and no longer contain the previous connection protocol marker. The release includes no relay package.
+
+The network checks passed eight restart cycles, five more with 60 ms delay and 2% packet loss, a mixed-version session with 0.9.2, invitation expiry, clock recovery and reconnection after switching networks. A phone carried timer edits between two isolated networks. It did not forward other devices’ screen time.
+
+## Day review and updates
+
+Chromium and Firefox checks used separate test profiles and a synthetic site. Only the domain appeared in the saved report. The checks covered distraction marking, reopening and clearing the data. The browser ZIPs matched the tested files. The GNOME ZIP matched the local build. The download page passed layout checks at 15 widths from 320 to 1920 pixels, with and without JavaScript. The update readers from both releases found 0.9.3 for Android, macOS and Linux and offered no repeat update on 0.9.3.
+
 ## Reproduce
 
 See [build setup](README.md#build-and-test) and [release checks](docs/releasing.md). The connection probes use a local Docker image named `eclipse-temurin:17-jre`. Run with a private display and isolated test profiles.
