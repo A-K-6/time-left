@@ -4,21 +4,21 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Upgrading to 0.9.2
+## Upgrading to 0.9.3
 
-Read the [release notes](../RELEASE_0.9.2_NOTES.md) and quit Time Left before upgrading from 0.9.1 or an older desktop version. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
+Read the [release notes](../RELEASE_0.9.3_NOTES.md) and quit Time Left before upgrading from 0.9.2 or earlier. The app keeps your timers, calendars, visibility settings, screen time history and device pairings. Device sync works directly on local networks. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
 **Time Left** is the main Mac app. It installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Downloads · 0.9.2
+## Downloads · 0.9.3
 
-Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.2/SHA256SUMS.txt).
+Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.3/SHA256SUMS.txt).
 
 ### Mac
 
 Choose the chip listed in **Apple menu → About This Mac**. Use Universal if you’re unsure or want one installer for both types of Mac. All three require macOS 12 or later.
 
-[Apple silicon · 51.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-arm64.pkg) · [Intel · 46.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-x86_64.pkg) · [Universal · 89.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos.pkg)
+[Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos.pkg)
 
 Quit Time Left, double-click the downloaded PKG and open **Time Left** in **Applications**. If the universal version is already installed, you can keep it. The smaller downloads contain the same app.
 
@@ -30,8 +30,8 @@ Run `uname -m` in a terminal to see which row to use. The graphical app requires
 
 | Processor | Downloads |
 | --- | --- |
-| Intel / AMD (`x86_64`) | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_amd64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-x86_64.tar.gz) |
-| ARM64 (`aarch64`) | [Debian / Ubuntu · 33.2 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_arm64.deb) · [Portable archive · 45.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-aarch64.tar.gz) |
+| Intel / AMD (`x86_64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-x86_64.tar.gz) |
+| ARM64 (`aarch64`) | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-aarch64.tar.gz) |
 
 On compatible Debian or Ubuntu systems, install the DEB and open Time Left from the applications menu. For a portable copy, extract the archive to a fresh folder and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together.
 
@@ -157,7 +157,7 @@ desktop/packaging/macos-installer.sh x86_64
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.2). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.3). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 file=time-left-macos-arm64.pkg  # use your downloaded filename
@@ -166,4 +166,4 @@ grep -F "  $file" SHA256SUMS.txt | shasum -a 256 -c -
 
 Before a new desktop release, update `desktop/src/main/resources/time-left-version.txt` and increment the build number in `desktop/packaging/Info.plist` (`CFBundleVersion`). The installer checks the build number on upgrade.
 
-For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. For a matching combined release such as `v0.9.2`, enter its tag and universal PKG checksum to make smaller installers from that exact payload. Legacy `desktop-v*` and `macos-v*` tags accept the ZIP checksum. The workflow tests installation and launch on Apple silicon and Intel. The `macos-installer` artifact holds the universal PKG. For combined and source builds, `macos-native` holds the other two. Browser quarantine, notifications and audio still need device checks.
+For a new build, run **Check macOS release** on the desired ref with tag `source` and its full commit SHA in the checksum field. For a matching combined release such as `v0.9.3`, enter its tag and universal PKG checksum to make smaller installers from that exact payload. Legacy `desktop-v*` and `macos-v*` tags accept the ZIP checksum. The workflow tests installation and launch on Apple silicon and Intel. The `macos-installer` artifact holds the universal PKG. For combined and source builds, `macos-native` holds the other two. Browser quarantine, notifications and audio still need device checks.

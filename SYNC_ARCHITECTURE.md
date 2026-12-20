@@ -29,8 +29,6 @@ Peers that negotiate `tl2-links` can exchange introduction and report consent fl
 
 [Report exchange](core/src/main/kotlin/dev/calendarquiet/core/ReportExchange.kt) sends a full local summary after mutual opt-in or reconnection. During normal operation it checks for changes every 30 seconds. Cached reports are keyed by authenticated peer and replaced on receipt. There is no forwarding of received reports. The sender retains its own date boundaries. Each day is capped at 512 apps and 512 domains. See [retention and controls](docs/screen-time.md).
 
-A configured [relay](relay/README.md) matches two outbound sockets by pair identifier. Only saved identities are eligible. The usual mutually authenticated TLS connection runs over the matched stream. A local connection takes priority. The relay keeps no offline queue.
-
 ## Transport and recovery
 
 TL1 remains independent of the app version. A new scanner accepts the original invitation. Use **Code for older versions** with old scanners or let the older app invite. The original form needs multicast. The optional TLS ALPN value `tl1-wake` enables exchanging listening ports and starting a round from either end. Older clients keep the one-second polling exchange. There is no plaintext fallback.
@@ -39,7 +37,7 @@ Each round exchanges a digest and name. Matching state needs no snapshot. Otherw
 
 A durable edit wakes the peer without polling. A shared send task coalesces simultaneous wakeups. A merge prompts another digest comparison. Persistent disagreement falls back to heartbeats. A confirmed match for the current revision clears pending status. An in-flight older match cannot confirm a newer edit. After a crash, comparing the local hash with the peer’s stored confirmation restores the pending indication. **Connected** alone is insufficient evidence of agreement.
 
-A four-second outbound heartbeat, nine-second read timeout and 2.5-second connect timeout bound common idle failure paths. Failed cached dials back off with jitter up to 32 seconds. Fresh discovery after silence, route changes and successful authentication reset or bypass delays. Workers are bounded and duplicates per peer are suppressed. Reconnect may take longer after a long outage, especially with multicast blocked. If both addresses have changed and neither device can discover the other, restore discovery or remove the pairing on both ends and use a new code. Client isolation, VPN routing and firewalls can block even direct access.
+A four-second outbound heartbeat, nine-second read timeout and 2.5-second connect timeout bound common idle failure paths. Failed cached dials back off with jitter up to 32 seconds. Fresh discovery after silence, route changes and successful authentication reset or bypass delays. Workers are bounded and duplicates per peer are suppressed. Reconnect may take longer after a long outage, especially with multicast blocked. Each approved identity keeps the two most recent distinct private IPv4 addresses with their verified ports. Only attached private addresses qualify for a retry. A new code for an existing peer can supply fresh hints if both addresses have changed and discovery is blocked. The same saved identity must authenticate before a hint becomes a stored address. Removing trust cancels an outstanding reconnect and drops both addresses. Client isolation, VPN routing and firewalls can block even direct access.
 
 ## What wins
 

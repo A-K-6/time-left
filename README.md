@@ -18,25 +18,24 @@
 
 ## Download
 
-The current stable [v0.9.2 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.2) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.2/SHA256SUMS.txt) before installing.
+The current stable [v0.9.3 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.3) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.3/SHA256SUMS.txt) before installing.
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2.apk) |
-| macOS 12+ | [Apple silicon · 51.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-arm64.pkg) · [Intel · 46.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos-x86_64.pkg) · [Universal · 89.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu · 33.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_amd64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu · 33.2 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left_0.9.2-1_arm64.deb) · [Portable archive · 45.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-linux-aarch64.tar.gz) |
-| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-browser-0.9.2.zip) · [Setup and Firefox development build](browser-extension/README.md) |
-| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-browser-firefox-android-0.9.2.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
-| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-gnome-0.9.2.zip) · [Setup and permissions](desktop/gnome/README.md) |
-| Self-hosted relay | [Relay ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-relay-0.9.2.zip) · [Setup](docs/nearby-devices.md) |
+| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-0.9.3.apk) |
+| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left_0.9.3-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-linux-aarch64.tar.gz) |
+| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-browser-0.9.3.zip) · [Setup and Firefox development build](browser-extension/README.md) |
+| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-browser-firefox-android-0.9.3.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
+| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-gnome-0.9.3.zip) · [Setup and permissions](desktop/gnome/README.md) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
 <details>
 <summary>Android APKs by processor</summary>
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-0.9.3-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-0.9.3-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-0.9.3-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.3/time-left-0.9.3-x86.apk)
 
 Each is a signed, standalone APK. Choose one only if you know your device’s processor. The universal APK works across all four.
 
@@ -48,7 +47,7 @@ Optional daily GitHub checks offer stable releases while the app is open. Enable
 
 ## Getting started
 
-With 45 minutes until your next meeting, use the whole gap for focus or leave five minutes free after a focus and a rest. [What’s new in 0.9.2](https://github.com/A-K-6/time-left/releases/tag/v0.9.2)
+With 45 minutes until your next meeting, use the whole gap for focus or leave five minutes free after a focus and a rest. [What’s new in 0.9.3](https://github.com/A-K-6/time-left/releases/tag/v0.9.3)
 
 ![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.1/today.png)
 
@@ -58,7 +57,9 @@ With 45 minutes until your next meeting, use the whole gap for focus or leave fi
 4. **Continue on another device.** Open **Devices**, turn on local sync on both devices, scan or paste a fresh code and compare the IDs before approving. Wait for **Up to date**. [Pairing and recovery](docs/nearby-devices.md)
 5. **Review screen time.** Open **Progress → Screen time → Review** on an Android phone or tablet, or **History → Recording & privacy** on Mac or Linux. You can mark distracting apps and sites separately. Their totals stay separate so browser time doesn’t count twice. [Screen time guide](docs/screen-time.md)
 
-If your Mac and tablet are each paired with your phone, turn on **Automatic links** in **Devices** on all three. Your phone can introduce its directly paired devices to each other without another QR scan. Only devices that opt in participate. For connections across networks, run your own relay and enter its `host:port` on each paired device. Both devices must be online.
+If your Mac and tablet are each paired with your phone, turn on **Automatic links** in **Devices** on all three. Your phone can introduce its directly paired devices to each other without another QR scan. Only devices that opt in participate. Once linked, the Mac and tablet can sync directly even when the phone is away.
+
+**Switching networks** — Time Left syncs directly on your local network without a server or account. Your phone can carry timer changes between home and work. When devices are apart, each saves changes locally and catches up on reconnection. Screen time reports only travel directly between devices that opt in. [How reconnection works](docs/nearby-devices.md#moving-between-networks)
 
 <p align="center">
   <a href="site/screenshots/0.9.1/week.png"><img alt="Week view with overlapping events" src="site/screenshots/0.9.1/week.png" width="48%"></a>
@@ -94,16 +95,16 @@ See the [module map](AGENTS.md) for fast checks and the [release guide](docs/rel
 
 ### Reproduce the published release
 
-Use JDK 17. To run 0.9.2 on Linux, start from a fresh clone.
+Use JDK 17. To run 0.9.3 on Linux, start from a fresh clone.
 
 ```sh
-git clone --branch v0.9.2 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.3 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.2 verification report](VERIFICATION_0.9.2.md) for JVM tests, network checks, installer upgrades and device limits.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.3 verification report](VERIFICATION_0.9.3.md) for JVM tests, network checks, installer upgrades and device limits.
 
 [0.9.1 development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [0.9.1 performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 

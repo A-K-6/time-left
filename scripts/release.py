@@ -31,7 +31,7 @@ def apk_name(name, version):
 
 def companions(version):
     return [f"time-left-{name}-{version}.zip" for name in
-            ("browser", "browser-firefox-android", "relay", "gnome")]
+            ("browser", "browser-firefox-android", "gnome")]
 
 
 def package_companions(directory, version):
@@ -43,7 +43,7 @@ def package_companions(directory, version):
             for path, content in (generated or {}).items():
                 package.writestr(ZipInfo(path), content, compress_type=ZIP_DEFLATED)
 
-    desktop, android, relay, gnome = companions(version)
+    desktop, android, gnome = companions(version)
     browser = Path("browser-extension")
     common = ["background.js", "settings.html", "settings.js", "settings.css", "README.md"]
     manifest = json.loads((browser / "manifest.json").read_text())
@@ -54,7 +54,6 @@ def package_companions(directory, version):
     manifest["browser_specific_settings"]["gecko_android"] = {"strict_min_version": "142.0"}
     del manifest["background"]["service_worker"]
     archive(android, browser, common, {"manifest.json": json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"})
-    archive(relay, "relay", ["server.py", "README.md"])
     archive(gnome, "desktop/gnome", ["metadata.json", "extension.js", "README.md"])
 
 
@@ -150,8 +149,9 @@ def main():
     version = Path("desktop/src/main/resources/time-left-version.txt").read_text().strip()
     info = plistlib.loads(Path("desktop/packaging/Info.plist").read_bytes())
     require(re.fullmatch(r"\d+\.\d+\.\d+", version) and info["CFBundleShortVersionString"] == version
+            and json.loads(Path("browser-extension/manifest.json").read_text())["version"] == version
             and f'versionName = "{version}"' in Path("app/build.gradle.kts").read_text(),
-            "Expected matching stable Android, desktop and Mac versions")
+            "Expected matching stable Android, desktop, Mac and browser versions")
     tag = "v" + version
     sha = output("git", "rev-parse", "HEAD")
     names = assets(version)

@@ -19,7 +19,7 @@ object LinkedDevicesProbe {
             synchronized(lock) { state = edit(state); state }
         }
         // Force direct hints on the first LAN, including automatically introduced devices.
-        val blocker = DatagramSocket(42878)
+        var blocker = DatagramSocket(42878)
         var app = open()
         val other = if (role == "mac") "tablet" else "mac"
         fun peer() = app.status().devices.singleOrNull { it.name == other }
@@ -55,6 +55,7 @@ object LinkedDevicesProbe {
                 check(app.screenTime.reports(today).size == 1)
                 app.enable(false)
                 done("phone-away")
+                waitFor("same-network")
                 waitFor("revoked")
                 app.enable(true)
                 await("back on LAN") { app.status().devices.count { it.current } == 2 }
@@ -99,32 +100,54 @@ object LinkedDevicesProbe {
             barrier("resumed")
             if (role == "mac") edit(49)
             await("phone offline, automatic peer syncs") { value() == 49 && peer()?.current == true }
+            val id = peer()!!.id
+            fun saved(key: String) = java.util.Properties().run {
+                home.resolve("nearby.properties").inputStream().use(::load)
+                getProperty("$key.$id")
+            }
+            val homeAddress = checkNotNull(saved("endpoint"))
             barrier("move")
             waitFor("different-networks")
             await("separate LANs") { peer()?.online == false }
-            val key = "endpoint." + peer()!!.id
-            fun endpoint() = home.resolve("nearby.properties").readLines().single { it.startsWith(key) }
-            val saved = endpoint()
-            app.setRelay("rendezvous:42879")
-            if (role == "tablet") edit(51)
-            await("encrypted sync across separate networks") { peer()?.let { it.relayed && it.current } == true && value() == 51 }
-            check(endpoint() == saved)
-            barrier("relayed")
-            waitFor("relay-down")
-            await("relay outage") { peer()?.online == false }
-            if (role == "mac") edit(53)
+            if (role == "tablet") {
+                edit(51)
+                app.screenTime.addApp(today, "tablet.test", "Test tablet", 20_000)
+            } else synchronized(lock) {
+                state = app.record(state, state.copy(breakMinutes = 13))
+                app.changed()
+            }
+            check(peer()?.pending == true)
             barrier("pending")
-            waitFor("relay-up")
-            await("offline edit recovered") { peer()?.let { it.current && it.relayed } == true && value() == 53 }
+            waitFor("office")
+            check(value() == if (role == "tablet") 51 else 49)
+            // Discovery is available at work. Both addresses changed.
+            app.close()
             blocker.close()
+            app.start()
+            await("direct catch-up at work with phone offline") {
+                peer()?.current == true && value() == 51 && synchronized(lock) { state.breakMinutes == 13 } &&
+                    app.screenTime.reports(today).any { it.screenMs == 80_000L }
+            }
+            barrier("caught-up")
+            check(saved("endpoint") != homeAddress)
+            check(saved("previous") == homeAddress) { "A trip to work lost the home address" }
+            // Restart with multicast unavailable. Neither device can ask the phone for hints.
+            app.close()
+            app.screenTime.close()
+            blocker = DatagramSocket(42878)
             barrier("return")
             waitFor("same-network")
-            await("back to direct transport") { peer()?.let { it.current && !it.relayed } == true }
-            app.setRelay("")
+            app = open()
+            if (role == "mac") edit(53)
+            app.start()
+            await("home addresses recovered after restart without discovery or phone") {
+                peer()?.current == true && value() == 53 && peer()?.introducedBy == "phone"
+            }
+            check(saved("endpoint") == homeAddress)
             barrier("direct")
             if (role == "mac") {
-                val id = peer()!!.id
                 app.revoke(id)
+                check(saved("endpoint") == null && saved("previous") == null)
                 check(app.screenTime.reports(today).size == 1)
                 app.close()
                 app.screenTime.close()

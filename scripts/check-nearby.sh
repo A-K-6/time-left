@@ -72,6 +72,7 @@ pair() {
 pair timing publisher scanner
 pair direct direct-publisher direct-scanner
 pair skew skew-publisher skew-scanner
+pair refresh refresh-publisher refresh-scanner
 # The publisher joins a second bridge while running. Only that interface
 # reaches the scanner. Both clients have multicast unavailable.
 mkdir "$data/dual"
@@ -90,6 +91,13 @@ wait_for direct/disconnect
 docker network disconnect "$prefix-home" "$prefix-direct-scanner"
 wait_for direct/offline
 docker network connect "$prefix-home" "$prefix-direct-scanner"
+wait_for refresh/ready-home
+wait_for refresh/ready-phone
+for role in publisher scanner; do
+    docker network disconnect "$prefix-home" "$prefix-refresh-$role"
+    docker network connect "$prefix-office" "$prefix-refresh-$role"
+done
+touch "$data/refresh/moved"
 for client in "${clients[@]}"; do [[ $(timeout 300s docker wait "$client") == 0 ]]; done
 for role in home mac tablet phone; do launch "$role" home RoamingProbe "$role"; done
 launch office office RoamingProbe office

@@ -28,7 +28,7 @@ Automatic links is optional. Your participating directly paired devices can intr
 
 Share screen time is off by default. When you enable it, Time Left exchanges seven days of local daily reports with every linked device that also enables it, including automatically linked devices. Reports include dates, update times, app names and identifiers, site domains and durations. Domains can reveal sensitive activity. Received summaries are cached locally and never forwarded. Turning sharing off clears received summaries here.
 
-Connect across networks lets you specify a relay. Its operator and network providers can observe IP addresses, a stable pair identifier, timing and traffic volume. The devices authenticate and encrypt the contents end to end. Remove the relay address to stop using this route.
+Device sync uses direct connections on the local network. Each device remembers up to two recent private addresses per approved peer so it can reconnect when you return to a network. It ignores any server address saved by an earlier release. Changes made while apart sync when devices reconnect.
 
 Turn sync off in Devices to stop discovery and connections. This keeps approvals for later. Reset pairing clears local approvals and the local identity key without deleting focus progress. Revoke a device on each of its direct peers to remove access. This cannot erase records already received. Recent shared completions cover up to 30 days or 1,000 sessions. Your own progress totals can outlast this window.
 

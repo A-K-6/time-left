@@ -5,7 +5,7 @@ Available from Android 0.8.0 and desktop 0.4.0. Local sync is off by default.
 ## Pair once
 
 1. Open **Devices** on the timer. In earlier versions, use **Setup → Nearby devices** on Android or **Settings → Nearby devices** on desktop. Turn on local sync on each device. Give them recognizable names.
-2. On one device choose **Show QR**. With trusted devices already present, Android shows this under **Pair another device**. On the other use **Scan QR** on Android, **Read QR image** on desktop or paste the displayed code. Keep the image and text private. An invitation expires in two minutes.
+2. On one device choose **Show QR**. With trusted devices already present, Android shows this under **Pair or reconnect a device**. On the other use **Scan QR** on Android, **Read QR image** on desktop or paste the displayed code. Keep the image and text private. An invitation expires in two minutes.
 3. Compare the ten characters on the requesting device with the approval screen. Approve only a match. Stay on this screen until both sides say **Connected · Up to date**. On Today, **Devices · 1/2** means one of two trusted peers has confirmed the current state.
 4. Pair a phone with each computer and tablet that should exchange changes with it. For a direct connection between the other devices, enable automatic links as described below or pair them manually.
 
@@ -13,17 +13,21 @@ Try a short focus on a computer. Pause on the tablet, resume on the phone and ch
 
 ## Link a Mac and tablet through a phone
 
-Update all three to 0.9.2 or newer. Keep the existing phone pairings. Open **Devices**, enable **Automatic links** on each device and let the phone connect to both. Wait until the Mac and tablet list each other. Pause a timer on one and resume on the other with the phone offline.
+Update all three to 0.9.3 or newer. Keep the existing phone pairings. Open **Devices**, enable **Automatic links** on each device and let the phone connect to both. Wait until the Mac and tablet list each other. Pause a timer on one and resume on the other with the phone offline.
 
 This option starts off. Each participating manual pairing can introduce its other participating manual peers. It shares names, certificate fingerprints and sometimes a private address. Only enable it with devices you trust to approve new links. Automatically added peers cannot introduce further devices. Each device can have up to 16 peers.
 
 Turn off Automatic links to remove the links added this way on this device. Removing an introducing device also removes links that depended on it. Revoke a peer everywhere it is linked. A revoked ID stays blocked from automatic introductions until you approve it manually again or reset the identity.
 
-## Connect across networks
+## Moving between networks
 
-Pair first. If you have a host reachable from both networks, run the [optional relay](../relay/README.md) on it. In **Devices → Connect across networks**, enter the same address on each device, for example `relay.example.org:42879`. Clear the field to return to local connections only. No relay is configured by default.
+Time Left syncs directly between devices on the same private network. It uses no sync server or account. Your devices keep working while apart and catch up as soon as they can reach each other locally. A phone on mobile data and a Mac on isolated home Wi-Fi cannot exchange changes live.
 
-Both devices must be online. Each opens an outbound TCP connection. The relay can see IP addresses, a stable pair identifier, timing and traffic volumes. The devices authenticate each other and encrypt the contents end to end. The relay cannot approve pairings or deliver offline messages. Devices retry after interruptions and prefer the local route when it becomes available again.
+- **Leave home.** Pause a timer on your Mac. When your phone shows **Up to date**, it has that change. At the office, your phone can pass it to your linked work computer.
+- **Return home.** Changes made at work can travel back the same way. Leave local sync on. Each device remembers up to two recently verified private addresses for each peer, so returning to a familiar network can work even if it blocks discovery.
+- **Review a day.** When both devices enable sharing, they exchange their own screen time summaries on reconnection. Your phone can show a cached Mac report while away. It never forwards that report to your work computer.
+
+If the network blocks discovery and both devices have new addresses, open **Devices → Pair or reconnect a device**. Show a fresh QR code on one and scan or paste it on the other. When both still trust each other, this refreshes the connection without deleting either pairing. A network that blocks all traffic between clients also blocks this method.
 
 ## What syncs
 
@@ -40,14 +44,14 @@ The newest session start wins. Within a session, stop or completion beats an off
 
 - **Looking for a device** — Use the same private IPv4 subnet and allow local network access. A fresh code can include private addresses for a direct connection when multicast is blocked. Guest networks that isolate clients can block both routes.
 - **Earlier versions** — Let the older device show its code, or choose the option for older versions on the new device. This path requires multicast. Upgrade both ends for direct pairing and faster changes.
-- **Offline · Changes pending** — Keep the app open on both ends. Check Wi-Fi, firewall, VPN routes and both clocks. A device retries automatically. A device that has been offline for a while may take longer. If both addresses changed and discovery is blocked, use a configured relay, restore discovery or pair again.
+- **Offline · Changes pending** — Keep the app open on both ends. Check Wi-Fi, firewall, VPN routes and both clocks. A device retries automatically. A device that has been offline for a while may take longer. If both addresses changed and discovery is blocked, [try a fresh code](#moving-between-networks).
 - **Connection blocked** — Follow the hint next to the device. Correct a bad clock and allow future-dated edits to become valid. Update both apps if a message cannot be read. An interrupted approval can leave a one-sided pairing. Revoke that entry and start again.
 - **Lost or replaced device** — Compare the ID beside the device name. Revoke it on every directly paired device. Existing copies remain. If the local key was lost, turn sync off and confirm **Reset pairing**. Remove the old entry elsewhere, then pair again. This leaves your own timer and progress intact.
 
 ## Privacy and platform limits
 
-No account, internet connection or hosted relay is required. Discovery can announce a stable certificate fingerprint and listening port on UDP 239.255.42.78 port 42878. Other LAN users can see those announcements. No names or timer data are in them. State travels over mutual TLS with approved identities. Keep the identity file private and never copy it between devices. The app remembers approved devices’ private addresses, sync times and the last confirmed state fingerprint.
+Local sync works offline. Discovery can announce a stable certificate fingerprint and listening port on UDP 239.255.42.78 port 42878. Other LAN users can see those announcements. No names or timer data are in them. State travels over mutual TLS with approved identities. Keep the identity file private and never copy it between devices. The app remembers approved devices’ private addresses, sync times and the last confirmed state fingerprint.
 
 Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Reopen after reboot or force-stop. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.2.md) for test commands and physical acceptance gaps.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.3.md) for test commands and physical acceptance gaps.

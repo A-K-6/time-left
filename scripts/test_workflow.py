@@ -80,6 +80,8 @@ class ReleaseTest(unittest.TestCase):
             root = Path(tmp)
             version = Path("desktop/src/main/resources/time-left-version.txt").read_text().strip()
             names = release.companions(version)
+            self.assertEqual(names, [f"time-left-{kind}-{version}.zip" for kind in
+                                     ("browser", "browser-firefox-android", "gnome")])
             release.package_companions(root, version)
             self.assertEqual(sorted(names), sorted(p.name for p in root.iterdir()))
             for name in names:
@@ -93,15 +95,13 @@ class ReleaseTest(unittest.TestCase):
                         self.assertEqual(manifest.get("optional_host_permissions", []),
                                          ["https://*/*"] if "android" in name else [])
                         self.assertIn("background.js", package.namelist())
-                    elif "relay" in name:
-                        self.assertIn("server.py", package.namelist())
                     else:
                         self.assertIn("metadata.json", package.namelist())
 
     def test_manifest_rejects_missing_or_changed_download(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.assertEqual(len(release.assets("1.2.3")), 16)
+            self.assertEqual(len(release.assets("1.2.3")), 15)
             names = release.assets("1.2.3")
             for name in names:
                 (root / name).write_bytes(b"fixture")

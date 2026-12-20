@@ -27,7 +27,6 @@ import dev.calendarquiet.NearbyService
 import dev.calendarquiet.core.Device
 import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
-import dev.calendarquiet.core.validRelayAddress
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.*
 import java.io.File
@@ -43,7 +42,6 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var revoking by remember { mutableStateOf<Device?>(null) }
     var resetting by remember { mutableStateOf(false) }
-    var editingRelay by remember { mutableStateOf(false) }
     var confirmLinks by remember { mutableStateOf(false) }
     val visible = rememberUiStarted(context)
     LaunchedEffect(snapshot?.joining) { if (snapshot?.joining == true) input = "" }
@@ -108,8 +106,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         if (status.enabled) OutlinedButton(enabled = !busy, onClick = toggle) { Text("Turn off sync") }
         else {
             if (status.meshEnabled) Text("Automatic links will resume.")
-            if (status.relay.isNotEmpty()) Text("Will also use relay · " + status.relay)
-            Button(enabled = !busy, onClick = toggle) { Text(if (status.relay.isEmpty()) "Turn on local sync" else "Turn on sync") }
+            Button(enabled = !busy, onClick = toggle) { Text("Turn on local sync") }
         }
         if (status.enabled && status.id == null) {
             TextButton(enabled = !busy, onClick = { perform { NearbyService.start(context) } }) { Text("Retry") }
@@ -147,10 +144,13 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                     var showForm by remember(status.devices.isEmpty()) { mutableStateOf(status.devices.isEmpty()) }
                     if (status.devices.isEmpty()) Text("Pair another device", style = MaterialTheme.typography.titleMedium)
                     else TextButton(onClick = { showForm = !showForm }) {
-                        Text(if (showForm) "Hide pairing options" else "Pair another device")
+                        Text(if (showForm) "Hide pairing options" else "Pair or reconnect a device")
                     }
                     if (!showForm) return@let
                     Text("Use the same private network. Only scan codes from your own devices.", style = MaterialTheme.typography.bodyMedium)
+                    if (status.devices.any { !it.online }) Text(
+                        "A fresh code can reconnect a trusted device without removing it.",
+                        style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(enabled = !busy, onClick = { perform { nearby.invite() } }) { Text("Show QR") }
                         FilledTonalButton(enabled = !busy, onClick = {
@@ -170,7 +170,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                     if (input.isNotBlank()) TextButton(enabled = !busy, onClick = {
                         val codeToUse = input
                         perform { nearby.join(codeToUse) }
-                    }) { Text("Request pairing") }
+                    }) { Text("Connect") }
                 }
             }
         }
@@ -184,15 +184,16 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             }
             Text("Turn this on across your own devices. A phone paired with a Mac and tablet can link them without another code.",
                 style = MaterialTheme.typography.bodyMedium)
-            TextButton(enabled = !busy, onClick = { editingRelay = true }) {
-                Text(if (status.relay.isEmpty()) "Connect across networks" else "Relay · " + status.relay)
-            }
         }
         if (error) Text("Couldn’t complete that step. Check your code, storage or network, then try again.",
             color = MaterialTheme.colorScheme.error)
         if (status.devices.isNotEmpty()) {
             HorizontalDivider()
             Text("Trusted devices", style = MaterialTheme.typography.titleMedium)
+            if (status.enabled && status.devices.any { !it.online }) {
+                Text("Changes sync automatically when your devices share a local network again.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(visible) {
                 while (visible) {
@@ -212,7 +213,6 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                         Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
                             MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                         device.introducedBy?.let { Text("Linked through $it", style = MaterialTheme.typography.bodySmall) }
-                        if (device.relayed) Text("Connected by relay", style = MaterialTheme.typography.bodySmall)
                         Text(device.lastUpdate(maxOf(now, device.lastSync)), style = MaterialTheme.typography.bodySmall)
                         if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
@@ -240,23 +240,6 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 perform { nearby.setMeshEnabled(enable) }
             }) { Text(if (enable) "Enable" else "Remove links") } },
             dismissButton = { TextButton(onClick = { confirmLinks = false }) { Text("Cancel") } })
-    }
-    if (editingRelay) {
-        var address by remember { mutableStateOf(snapshot?.relay.orEmpty()) }
-        AlertDialog(onDismissRequest = { editingRelay = false }, title = { Text("Connect across networks") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Run a Time Left relay on a server you control. Enter its address on each paired device. Local connections take priority.")
-                OutlinedTextField(address, { address = it.take(259) }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("Relay host and port") },
-                    placeholder = { Text("relay.example.org:42879") }, isError = !validRelayAddress(address))
-                Text("The relay sees IP addresses, a pair identifier and traffic timing. Your devices encrypt the data. Clear the address to use only the local network.",
-                    style = MaterialTheme.typography.bodySmall)
-            } },
-            confirmButton = { TextButton(enabled = validRelayAddress(address) && !busy, onClick = {
-                editingRelay = false
-                perform { nearby.setRelay(address) }
-            }) { Text(if (address.isBlank()) "Use local only" else "Save relay") } },
-            dismissButton = { TextButton(onClick = { editingRelay = false }) { Text("Cancel") } })
     }
     revoking?.let { device ->
         AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.displayName + "?") },

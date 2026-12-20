@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Real JVM clients, two private bridges and a relay with no published port.
+# Three real JVM clients. No network has internet access or a published port.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 jre=${TEST_IMAGE:-eclipse-temurin:17-jre}
-python=${RELAY_TEST_IMAGE:-python:3.12-alpine}
-docker image inspect "$jre" "$python" >/dev/null
+docker image inspect "$jre" >/dev/null
 ./gradlew --offline :core:nearbyProbes
 prefix=time-left-links-$$
 signals=$(mktemp -d)
@@ -36,11 +35,6 @@ for side in home away; do
     docker network create --internal "$prefix-$side" >/dev/null
     networks+=("$prefix-$side")
 done
-docker run --name "$prefix-relay" -d --cap-drop ALL --network "$prefix-home" --network-alias rendezvous \
-  --user "$(id -u):$(id -g)" -v "$PWD/relay:/relay:ro" --entrypoint python3 "$python" \
-  -B /relay/server.py --host 0.0.0.0 >/dev/null
-clients+=("$prefix-relay")
-docker network connect --alias rendezvous "$prefix-away" "$prefix-relay"
 for role in phone mac tablet; do
     docker run --name "$prefix-$role" -d --network "$prefix-home" --cap-drop ALL \
         --user "$(id -u):$(id -g)" -v "$PWD/core/build/nearby-probes:/app:ro" \
@@ -49,18 +43,22 @@ for role in phone mac tablet; do
     clients+=("$prefix-$role")
 done
 both move
+# Restore the exact same leases when they return home, as on a stable home LAN.
+for role in mac tablet; do
+    docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$prefix-$role" > "$signals/$role-ip"
+done
 docker network disconnect "$prefix-home" "$prefix-tablet"
 docker network connect "$prefix-away" "$prefix-tablet"
 touch "$signals/different-networks"
-both relayed
-docker stop -t 1 "$prefix-relay" >/dev/null
-touch "$signals/relay-down"
 both pending
-docker start "$prefix-relay" >/dev/null
-touch "$signals/relay-up"
+docker network disconnect "$prefix-home" "$prefix-mac"
+docker network connect "$prefix-away" "$prefix-mac"
+touch "$signals/office"
 both return
-docker network disconnect "$prefix-away" "$prefix-tablet"
-docker network connect "$prefix-home" "$prefix-tablet"
+for role in tablet mac; do
+    docker network disconnect "$prefix-away" "$prefix-$role"
+    docker network connect --ip "$(cat "$signals/$role-ip")" "$prefix-home" "$prefix-$role"
+done
 touch "$signals/same-network"
 for role in phone mac tablet; do
     [[ $(timeout 100s docker wait "$prefix-$role") == 0 ]]

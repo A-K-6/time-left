@@ -2,12 +2,41 @@ package dev.calendarquiet.core
 
 import java.io.File
 import java.net.DatagramSocket
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 
 /** Two independent JVMs on a disposable, multicast-capable test LAN.
  * Only the one-time invitation and synchronization barriers use the test directory.
  * All timer data travels over the production transport. */
 object LanProbe {
+    // The dual-interface fixture lets us observe both dials in the same private namespace.
+    private fun revokeDuringDial(directory: File, addresses: List<java.net.InetSocketAddress>) {
+        directory.mkdirs()
+        Identity(directory)
+        val peer = digest(byteArrayOf(91))
+        ServerSocket(0, 1, addresses[0].address).use { first ->
+            ServerSocket(0, 1, addresses[1].address).use { fallback ->
+                directory.resolve("nearby.properties").writeText("""
+                    peer.$peer=Test
+                    endpoint.$peer=${first.inetAddress.hostAddress}:${first.localPort}
+                    previous.$peer=${fallback.inetAddress.hostAddress}:${fallback.localPort}
+                """.trimIndent())
+                Nearby(directory, "Test") { error("Unapproved session") }.use { client ->
+                    client.enable(true)
+                    first.soTimeout = 5000
+                    first.accept().use { client.revoke(peer) }
+                    fallback.soTimeout = 1500
+                    try {
+                        fallback.accept().use { error("Dialed a second address after revocation") }
+                    } catch (_: SocketTimeoutException) {
+                        println("revocation stopped the second dial")
+                    }
+                }
+            }
+        }
+    }
+
     @JvmStatic fun main(args: Array<String>) {
         val dir = File(args[0])
         val host = args[1] == "home"
@@ -21,7 +50,7 @@ object LanProbe {
         }
         val mode = args.getOrNull(3)
         // Occupy the real discovery port without SO_REUSEADDR on both peers.
-        val blocker = if (mode == "direct" || mode == "dual") DatagramSocket(42878) else null
+        val blocker = if (mode in setOf("direct", "dual", "refresh")) DatagramSocket(42878) else null
         var app = open()
         fun edit(change: (TimerState) -> TimerState) = synchronized(lock) {
             state = Replica.record(state, change(state))
@@ -40,7 +69,11 @@ object LanProbe {
                 app.invite()
                 val full = app.status().code!!
                 if (blocker != null) check('@' in full)
-                if (mode == "dual") check(Invitation.parse(full).endpoints.size == 2)
+                if (mode == "dual") {
+                    val addresses = Invitation.parse(full).endpoints
+                    check(addresses.size == 2)
+                    revokeDuringDial(local.resolve("revocation"), addresses)
+                }
                 val code = if (mode == "legacy") full.substringBefore('@') else full
                 val pixels = PairingQr.pixels(code, 360)
                 qr.writeText(PairingQr.read(pixels, 360, 360))
@@ -73,6 +106,34 @@ object LanProbe {
                 }
             }
             await("mutual approval") { app.status().devices.singleOrNull()?.online == true }
+            if (mode == "refresh") {
+                val peer = app.status().devices.single().id
+                await("initial agreement") { app.status().devices.single().current }
+                dir.resolve("ready-${args[1]}").createNewFile()
+                await("both addresses changed") {
+                    dir.resolve("moved").exists() && !app.status().devices.single().online
+                }
+                val fresh = dir.resolve("fresh")
+                if (host) {
+                    edit { it.copy(focusMinutes = 41) }
+                    app.invite()
+                    fresh.writeText(app.status().code!!)
+                    dir.resolve("issued").createNewFile()
+                } else {
+                    await("fresh code") { dir.resolve("issued").exists() }
+                    app.join(fresh.readText())
+                }
+                await("fresh address without pairing again") {
+                    val view = app.status()
+                    check(view.request == null && view.devices.single().id == peer)
+                    view.devices.single().current && !view.joining && view.code == null && read().focusMinutes == 41
+                }
+                dir.resolve("synced-${args[1]}").createNewFile()
+                await("confirmed on both devices") {
+                    dir.resolve("synced-home").exists() && dir.resolve("synced-phone").exists()
+                }
+                return
+            }
             if (mode == "skew") {
                 await("initial agreement") { app.status().devices.single().current }
                 dir.resolve("ready-${args[1]}").createNewFile()

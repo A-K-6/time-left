@@ -12,8 +12,8 @@ android {
             "dev.calendarquiet.PerformanceRunner" else "dev.calendarquiet.TimerSmokeRunner"
         minSdk = 33
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.9.2"
+        versionCode = 20
+        versionName = "0.9.3"
     }
     // Opt in for a separate assembleRelease run. App bundles handle ABI selection themselves.
     if (providers.gradleProperty("timeLeftAbiSplits").orNull == "true") {

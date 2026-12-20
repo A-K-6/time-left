@@ -18,16 +18,35 @@ class DeviceLinksTest {
         val app = open()
         assertFalse(app.status().meshEnabled)
         assertFalse(app.screenTime.sharing)
-        assertEquals("", app.status().relay)
         app.setMeshEnabled(true)
-        app.setRelay("relay.example.org:51432")
         val next = open()
         assertTrue(next.status().meshEnabled)
-        assertEquals("relay.example.org:51432", next.status().relay)
         assertEquals(phone, next.status().devices.single().id)
-        assertFalse(next.status().toString().contains("relay.example.org"))
-        next.setRelay("")
-        assertEquals("", open().status().relay)
+    }
+
+    @Test fun upgradeDropsOldServerAddressButKeepsDirectAndAutomaticApprovals() {
+        val file = directory.root.resolve("nearby.properties")
+        file.writeText("""
+            relay=example.invalid:42879
+            mesh=true
+            peer.$phone=Phone
+            endpoint.$phone=192.168.10.2:3000
+            linked.$tablet=Tablet
+            via.$tablet=$phone
+            pending.$tablet=true
+            revoked.$linux=true
+        """.trimIndent())
+        fun open() = Nearby(directory.root, "Mac") { error("Offline") }
+        open().rename("Laptop")
+        val saved = Properties().apply { file.inputStream().use(::load) }
+        assertNull(saved["relay"])
+        assertEquals("192.168.10.2:3000", saved["endpoint.$phone"])
+        assertEquals("true", saved["revoked.$linux"])
+        val status = open().status()
+        assertTrue(status.meshEnabled)
+        assertEquals(2, status.devices.size)
+        assertTrue(status.devices.single { it.id == tablet }.pending)
+        assertEquals("Phone", status.devices.single { it.id == tablet }.introducedBy)
     }
 
     @Test fun onlyADirectPairMayIntroduceAndWithdrawalDropsSponsoredLinks() {

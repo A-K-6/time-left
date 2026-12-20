@@ -4,7 +4,7 @@ Time Left can read the foreground app on GNOME Shell 45–51 with this optional 
 
 **Privacy** — Enabling the extension lets clients on your session D-Bus ask GNOME Shell for the active app’s desktop ID and display name. That access applies even when Time Left is closed. The extension skips idle and locked sessions, reads no window titles and stores nothing. Disable it to revoke access.
 
-To install the release ZIP, run `gnome-extensions install time-left-gnome-0.9.2.zip` from its download directory as your normal user. To package it yourself instead, run these commands from this source directory.
+To install the release ZIP, run `gnome-extensions install time-left-gnome-0.9.3.zip` from its download directory as your normal user. To package it yourself instead, run these commands from this source directory.
 
 ```sh
 gnome-extensions pack --force .

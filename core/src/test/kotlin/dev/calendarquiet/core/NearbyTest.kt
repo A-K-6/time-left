@@ -7,6 +7,30 @@ import java.net.InetAddress
 class NearbyTest {
     @get:org.junit.Rule val directory = org.junit.rules.TemporaryFolder()
 
+    @Test fun returningFromWorkRetainsBothPrivateAddressesUntilRevocation() {
+        val peer = digest(byteArrayOf(2))
+        val file = directory.root.resolve("nearby.properties")
+        file.writeText("peer.$peer=Phone\nendpoint.$peer=10.3.0.4:3543\nprevious.$peer=192.168.1.7:3543\n")
+        fun open() = Nearby(directory.root, "Laptop") { error("Offline") }
+        fun saved() = java.util.Properties().apply { file.inputStream().use(::load) }
+        open().rename("Mac")
+        assertEquals("10.3.0.4:3543", saved()["endpoint.$peer"])
+        assertEquals("192.168.1.7:3543", saved()["previous.$peer"])
+        open().revoke(peer)
+        assertNull(saved()["endpoint.$peer"])
+        assertNull(saved()["previous.$peer"])
+    }
+
+    @Test fun invalidOrDuplicatePriorAddressesAreDiscarded() {
+        val peer = digest(byteArrayOf(2))
+        val file = directory.root.resolve("nearby.properties")
+        for (old in listOf("8.8.8.8:3543", "host:7821", "10.3.0.4:3543", "127.0.0.1:3543")) {
+            file.writeText("peer.$peer=Phone\nendpoint.$peer=10.3.0.4:3543\nprevious.$peer=$old\n")
+            Nearby(directory.root, "Laptop") { error("Offline") }.rename("Mac")
+            assertFalse(file.readText().contains("previous."))
+        }
+    }
+
     @Test fun anOfflineEditSurvivesProcessDeathBeforeTheDeviceListWasSaved() {
         val peer = digest(byteArrayOf(2))
         val initial = Replica.record(TimerState(), TimerState(focusMinutes = 34))
