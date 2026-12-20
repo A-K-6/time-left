@@ -4,17 +4,19 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## Mac calendar preview · 0.4.3
+## 0.9.0-rc.1 for testing
 
-Quit Time Left before installing 0.4.3 over 0.4.2. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
+Read the [release notes](../RELEASE_0.9.0_NOTES.md) and quit Time Left before upgrading from 0.4.x. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
 **Time Left** is the main Mac app. The preview installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Published downloads · 0.4.0
+## Release candidate downloads · 0.9.0-rc.1
+
+For the current stable desktop 0.4.0, use the [stable downloads](../README.md#download).
 
 ### Mac
 
-1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-macos.pkg) for Apple silicon and Intel.
+1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-macos.pkg) for Apple silicon and Intel.
 2. Quit any running copy of Time Left. Double-click `time-left-macos.pkg` and follow the installer.
 3. Open **Time Left** in **Applications**.
 
@@ -22,9 +24,13 @@ This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [A
 
 ### Linux
 
-On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left_0.4.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left_0.9.0-0.rc.1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
 ## Use the timer
+
+**Today** shows your goal, recent sessions and next busy event. A suggested focus leaves at least five minutes before that event. A changed schedule can show a warning while a timer is running. It never silently shortens your focus. Set your daily goal and dark appearance in **Settings**. The goal can sync but appearance stays here.
+
+Use ⌘ on Mac or Ctrl on Linux with **1** for Today, **2** for Calendar, **Shift+M** for the mini timer and **F** to search the current calendar view. **F11** opens full-screen focus. **Escape** exits full screen without stopping the timer.
 
 Choose a preset or **Custom** for one session. To change direction during a running or paused session, select the other mode, choose a length and press **Switch to focus** or **Switch to break**. **Cancel** returns to the original countdown. It keeps running while you choose unless you paused it first. Switching does not mark the interrupted timer complete.
 
@@ -43,7 +49,7 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ### Google Calendar on Mac
 
-In the 0.4.3 preview, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.
+In 0.9, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.
 
 1. Choose **Open Apple Calendar**. In the Calendar menu, choose **Add Account → Google**. Sign in and enable Calendars. Confirm that your Google events appear in Apple Calendar. [Google’s setup guide](https://support.google.com/calendar/answer/99358?co=GENIE.Platform%3DDesktop&hl=en)
 2. Return to Time Left and choose **Use Apple Calendar**. Allow full calendar access when prompted. If access was denied, check **System Settings → Privacy & Security → Calendars**, then refresh in Time Left.
@@ -54,7 +60,7 @@ In **Open calendar → Show in Time Left**, uncheck any calendars you want to hi
 
 Time Left listens for Mac calendar changes after you grant access. It also checks on return and about once a minute while the full window is visible. **Checked at** shows the last successful read. It cannot tell when Google last synced with your Mac.
 
-The released 0.4.0 build can read Mac calendars through **Use device calendars**. Editing through Apple Calendar requires the preview. Neither route requires a Google Cloud project.
+The released 0.4.0 build can read Mac calendars through **Use device calendars**. Editing through Apple Calendar requires the calendar editor included in 0.9. Neither route requires a Google Cloud project.
 
 ### Linux and calendar files
 
@@ -80,7 +86,7 @@ Timer suggestions look seven days ahead and skip all-day, cancelled, free and de
 
 ## Connect Google Calendar
 
-For the Mac preview, start with [Google Calendar on Mac](#google-calendar-on-mac). The instructions below are for the advanced direct API connection.
+On Mac, start with [Google Calendar on Mac](#google-calendar-on-mac). The instructions below are for the advanced direct API connection.
 
 This optional setup uses your own Google Cloud project. Use the same project throughout. Time Left connects directly to Google and supports one Google account with multiple calendars per computer.
 
@@ -93,6 +99,8 @@ This optional setup uses your own Google Cloud project. Use the same project thr
 Use **Calendar accounts → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
 
 ## Local data and privacy
+
+If Time Left cannot read a saved file, quit the app and back up the entire folder privately before restoring a known good copy from the same installation. Check free space and permissions before retrying. Keep device keys and Google credentials private. Avoid copying this folder to another device. For a lost pairing key, see [pairing recovery](../docs/nearby-devices.md#connection-problems).
 
 `timer.properties` stores preferences, the calendar file path, recent focus completions and the active or last completed timer, including its title. `calendar.json` holds local events and calendar visibility settings. `google-account.json` stores the OAuth client and refresh token in a file readable and writable only by your user account. Optional local pairing stores the device private key in `nearby.pem` and approved peers in `nearby.properties`. These files are unencrypted. Keep them private. Google events are loaded into memory and the app excludes event titles from desktop notification commands.
 
@@ -121,7 +129,7 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.8.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -

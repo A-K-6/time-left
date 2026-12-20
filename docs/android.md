@@ -1,6 +1,12 @@
 # Android guide
 
-This guide covers the Android code on the main branch. See the [release notes](https://github.com/A-K-6/time-left/releases/latest) for features added in newer builds.
+This guide covers the Android app. [Candidate notes](../RELEASE_0.9.0_NOTES.md) · [Stable downloads](../README.md#download)
+
+## In 0.9
+
+**Today** shows your running session, goal and the next busy event in visible calendars. Tap a suggested duration to use it once. Your regular preset stays unchanged. On a wide tablet the agenda sits beside the timer, and selecting a date in the month opens that day beside it.
+
+Open **Devices** for nearby pairing and pending changes. With existing pairings, select **Pair another device**. Check the ID before approving or revoking. The expanded timer notification can pause, resume or add a minute to a duration timer up to 180 minutes. Calendar deadlines stay fixed.
 
 ## Android timers
 

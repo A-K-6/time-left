@@ -13,7 +13,9 @@ Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper p
 | Unsigned Android App Bundle for Google Play | `app/build/outputs/bundle/release/app-release.aab` |
 | Unsigned APK for direct distribution or stores that accept APKs | `app/build/outputs/apk/release/app-release-unsigned.apk` |
 
-This candidate uses `dev.calendarquiet` and version `0.8.0` (code `15`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+This candidate uses `dev.calendarquiet` and version `0.9.0-rc.1` (code `16`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+
+The [candidate](../RELEASE_0.9.0_NOTES.md) is a direct GitHub distribution. No Play submission is part of this release. For stable 0.9.0, use an Android code above 16 and a Mac build above 8. Keep the existing app and bundle IDs. The full desktop version is stored in the application JAR. The candidate uses Mac short version 0.9.0 with installer version 0.9.0.8, and Debian revision 0.rc.1, below the stable revision 1.
 
 ## Sign the store builds
 
