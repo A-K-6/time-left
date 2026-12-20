@@ -75,6 +75,22 @@ h3 small { margin-left: .5em }
 .button { border: 1px solid var(--green); font-size: 15px; width: 175px; flex-shrink: 0; padding: 12px 0 }
 .button:hover { background: var(--green); color: white }
 .links { margin-top: 24px; flex-wrap: wrap }
+.tour { padding-right: clamp(24px, 4vw, 60px) }
+.tour small { color: var(--green); font-weight: 650 }
+.tour h2 { margin: 18px 0 }
+.tour p { max-width: 38ch }
+#views:not([hidden]) { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 22px }
+#views button { border: 1px solid var(--line); padding: 9px 4px; border-radius: 24px; font-size: 14px; min-height: 44px }
+#views button:hover { border-color: var(--green) }
+#views button[aria-pressed=true] { background: var(--green); border-color: var(--green); color: white }
+.preview-link { display: inline-block; font-weight: 600; margin-top: 24px }
+.tour .caution { font-size: 14px }
+#screens { min-width: 0 }
+figure { margin: 0 }
+figure:not([hidden]) ~ figure:not([hidden]) { margin-top: 30px }
+figure a { display: grid; place-items: center; aspect-ratio: 1.32; background: #e4ecdd; border-radius: 20px; padding: 4%; overflow: hidden }
+figure img { width: 100%; height: 100%; min-height: 0; object-fit: contain; filter: drop-shadow(0 6px 12px #163c281f) }
+figcaption { font-size: 15px; margin-top: 14px; color: var(--muted) }
 summary { display: flex; justify-content: space-between; align-items: center; padding: 19px 0; font-weight: 550; gap: 14px }
 summary::-webkit-details-marker { display:none }
 summary::after { content: '+'; font-size: 22px; line-height: 1 }
@@ -82,8 +98,16 @@ details[open] summary::after { content: '−' }
 details[open] p { padding-bottom: 24px; margin-top: 0 }
 details:first-child summary { padding-top: 9px }
 footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wrap: wrap; color: var(--muted) }
+@media (min-width: 851px) and (max-width: 1080px), (max-width: 370px) {
+  #views:not([hidden]) { grid-template-columns: repeat(3, 1fr) }
+}
 @media (max-width: 850px) {
   .block { grid-template-columns: 1fr; gap: 38px }
+  #preview { gap: 22px }
+  .tour { display: contents }
+  .tour p { max-width: 60ch }
+  #views:not([hidden]), .preview-link { margin-top: 0 }
+  .candidate { order: 2 }
   .hero { gap: 24px }
   .hero small { font-size: 13px }
   .hero p { font-size: 17px }
@@ -103,4 +127,5 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   article { flex-direction: column; align-items: start; gap: 18px }
   .links { gap: 16px; font-size: 14px }
   .presets button { padding-inline: 9px }
+  figure[data-view=Phone] a { aspect-ratio: .75 }
 }

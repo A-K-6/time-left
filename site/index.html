@@ -50,7 +50,10 @@
       <noscript><img src="icon.svg" width="180" height="180" alt=""></noscript>
     </section>
     <section id="download" class="block">
-      <h2>Get Time Left</h2>
+      <div><h2>Get Time Left</h2>
+        <p>Current releases</p>
+        <p><a href="#preview">See the 0.9 preview ↓</a></p>
+      </div>
       <div>
         <article>
           <div><h3>Android <small>0.8.0</small></h3><p>Phones and tablets running Android 13 or later. Open the signed APK to install or update.</p></div>
@@ -67,6 +70,47 @@
         <div class="links"><a href="https://github.com/A-K-6/time-left/releases/latest">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.8.0/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
       </div>
     </section>
+    <section id="preview" class="block" aria-labelledby="preview-title">
+      <div class="tour">
+        <div>
+          <small>0.9.0-rc.1 · Release candidate</small>
+          <h2 id="preview-title">Plan your next hour.</h2>
+          <p>Have 52 minutes before a meeting? Start a 45-minute focus without changing your usual timer.</p>
+        </div>
+        <div id="views" role="group" aria-label="Choose a screenshot" hidden></div>
+        <div class="candidate">
+          <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1">Try the release candidate ↗</a>
+          <p class="caution">For testing. Use the downloads above for everyday use. Mac installers are unsigned and unnotarized.</p>
+        </div>
+      </div>
+      <div id="screens" aria-live="polite">
+        <figure data-view="Today">
+          <a href="screenshots/today.png"><img src="screenshots/today.png" width="964" height="716" loading="lazy"
+            alt="Today on Linux, with 25 minutes selected and a 45-minute suggestion before Design review"></a>
+          <figcaption>Today brings your next event, focus goal and timer together.</figcaption>
+        </figure>
+        <figure data-view="Week">
+          <a href="screenshots/week.png"><img src="screenshots/week.png" width="1180" height="780" loading="lazy"
+            alt="A desktop week with overlapping appointments, a month picker and calendar visibility controls"></a>
+          <figcaption>Drag to schedule, move or copy events. Review changes before saving to an external calendar.</figcaption>
+        </figure>
+        <figure data-view="Tablet">
+          <a href="screenshots/tablet.png"><img src="screenshots/tablet.png" width="1920" height="1200" loading="lazy"
+            alt="Android tablet showing a focus dial beside the agenda and upcoming meetings"></a>
+          <figcaption>Keep the timer and the rest of the day side by side on a tablet.</figcaption>
+        </figure>
+        <figure data-view="Phone">
+          <a href="screenshots/phone.png"><img src="screenshots/phone.png" width="640" height="1280" loading="lazy"
+            alt="Time Left on a narrow Android screen in dark mode with enlarged text"></a>
+          <figcaption>Start a focus on a small screen, even with larger text turned on.</figcaption>
+        </figure>
+        <figure data-view="Focus">
+          <a href="screenshots/focus.png"><img src="screenshots/focus.png" width="1600" height="1000" loading="lazy"
+            alt="A full-screen dark desktop countdown with pause and one-minute extension controls"></a>
+          <figcaption>Press F11 to go full screen. Escape returns to Today without stopping the timer.</figcaption>
+        </figure>
+      </div>
+    </section>
     <section id="questions" class="block">
       <h2>Good to know</h2>
       <div>
@@ -75,13 +119,15 @@
         <details><summary>How do I fit a session between meetings?</summary>
           <p>Choose your calendars in the Android Calendar tab or select Use device calendars on desktop. Check the time until your next busy event. If you have 20 minutes, try a 15-minute focus and leave five minutes to get ready.</p></details>
         <details><summary>Can I use one timer across devices?</summary>
-          <p>Yes. Open Nearby devices in Setup on Android or Settings on desktop. <a href="https://github.com/A-K-6/time-left/blob/v0.8.0/docs/nearby-devices.md">Pair your devices</a> on the same private network. Start on your computer and pause on your phone. Changes travel when paired devices connect. The browser timer stays in this tab.</p></details>
+          <p>Yes. Open Nearby devices in Setup on Android or Settings on desktop. On 0.9, open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.0-rc.1/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
+        <details><summary>How do I connect a Google calendar?</summary>
+          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On the 0.9 desktop preview choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.0-rc.1/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
         <details><summary>What stays on my device?</summary>
           <p>Local sync is off by default. Paired devices share the timer, presets, daily goal and recent completions. Personal labels, calendar details and usage records stay on each device. Calendar providers handle their own sync. Reading device usage is optional. Time Left uses existing system records, which can be incomplete. GNOME shows active time only.</p></details>
         <details id="mac"><summary>How do I upgrade on a Mac?</summary>
           <p>Quit Time Left before installing. If you have the older menu bar app named Time Left.app, move it out of Applications first. Open the PKG and launch Time Left from Applications. macOS may block this unsigned preview. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> before deciding whether to open it.</p></details>
         <details><summary>How do I get updates?</summary>
-          <p>You can turn on daily GitHub checks in Setup on Android or Settings on desktop. Download and install updates from the <a href="https://github.com/A-K-6/time-left/releases/latest">latest release</a>. On GitHub, choose Watch → Custom → Releases to receive release notifications.</p></details>
+          <p>Turn on daily GitHub checks in Setup on Android or Settings on desktop. Time Left offers stable releases only. You choose when to download and install. On Android choose Update and keep your data. Quit the desktop app before replacing it. The release candidate is a separate, manual download.</p></details>
       </div>
     </section>
   </main>

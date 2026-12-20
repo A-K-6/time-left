@@ -78,3 +78,21 @@ document.querySelector('a[href="#mac"]').onclick = () => document.querySelector(
 openMacHelp();
 reset();
 dial.hidden = false;
+
+// Without JavaScript each screenshot and its full-size link remain available.
+const views = document.querySelector('#views');
+const screens = [...document.querySelectorAll('#screens figure')];
+for (const screen of screens) {
+  const choice = document.createElement('button');
+  choice.type = 'button';
+  choice.textContent = screen.dataset.view;
+  choice.setAttribute('aria-controls', 'screens');
+  choice.setAttribute('aria-pressed', String(screen === screens[0]));
+  screen.hidden = screen !== screens[0];
+  choice.onclick = () => {
+    for (const other of views.children) other.setAttribute('aria-pressed', String(other === choice));
+    for (const other of screens) other.hidden = other !== screen;
+  };
+  views.append(choice);
+}
+views.hidden = false;
