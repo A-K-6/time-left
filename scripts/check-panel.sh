@@ -12,6 +12,7 @@ from gi.repository import Gio, GLib
 import pathlib, queue, socket, stat, subprocess, threading, time
 
 profile = pathlib.Path.home() / "time-left"
+activation = profile / "activate.sock"
 watcher = "org.kde.StatusNotifierWatcher"
 service = "org.kde.StatusNotifierItem"
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -22,7 +23,14 @@ node = Gio.DBusNodeInfo.new_for_xml(f"""<node><interface name="{watcher}">
 registered = queue.Queue()
 
 def register(conn, sender, path, interface, method, params, invocation):
-    registered.put((sender, params.unpack()[0]))
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(1)
+            client.connect(str(activation))
+        ready = stat.S_IMODE(activation.stat().st_mode) == 0o600
+    except OSError:
+        ready = False
+    registered.put((sender, params.unpack()[0], ready))
     invocation.return_value(None)
 
 bus.register_object("/StatusNotifierWatcher", node.interfaces[0], register, lambda *args: GLib.Variant("b", True), None)
@@ -30,12 +38,13 @@ owner = Gio.bus_own_name_on_connection(bus, watcher, Gio.BusNameOwnerFlags.NONE,
 loop = GLib.MainLoop()
 threading.Thread(target=loop.run, daemon=True).start()
 # Leave a stale local socket as a killed process would.
-activation = profile / "activate.sock"
 with socket.socket(socket.AF_UNIX) as old:
     old.bind(str(activation))
+    activation.chmod(0o600)
 app = subprocess.Popen(["desktop/build/install/time-left/bin/time-left"])
 try:
-    sender, path = registered.get(timeout=10)
+    sender, path, ready = registered.get(timeout=10)
+    assert ready, "Launcher was not accepting connections when the panel registered"
 
     def call(obj, api, method, types, *args):
         return bus.call_sync(sender, obj, api, method, GLib.Variant(types, args), None,
@@ -53,17 +62,19 @@ try:
             time.sleep(.04)
         raise AssertionError(status())
 
+    def menu_index(label):
+        _, root = call("/Menu", "com.canonical.dbusmenu", "GetLayout", "(iias)", 0, -1, ["label"])
+        return next((i for i, properties, _ in root[2] if properties.get("label") == label), None)
+
     def click(label):
-        def index():
-            _, root = call("/Menu", "com.canonical.dbusmenu", "GetLayout", "(iias)", 0, -1, ["label"])
-            return next((i for i, properties, _ in root[2] if properties.get("label") == label), None)
         call("/Menu", "com.canonical.dbusmenu", "Event", "(isvu)",
-             wait_for(index), "clicked", GLib.Variant("i", 0), 0)
+             wait_for(lambda: menu_index(label)), "clicked", GLib.Variant("i", 0), 0)
 
     def digits():
         return status()["XAyatanaLabel"]
 
-    assert activation.is_socket() and stat.S_IMODE(activation.stat().st_mode) == 0o600
+    # A host can read the menu immediately after registration at login.
+    assert menu_index("Quit Time Left") is not None
     assert status()["XAyatanaLabel"] == ""
     click("Focus 25 + rest 15 min")
     click("Pause")

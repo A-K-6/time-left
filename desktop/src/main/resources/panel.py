@@ -82,6 +82,14 @@ def registered(proxy, result):
         loop.quit()
 
 
+def register_panel():
+    # Dbusmenu exports /Menu on the main loop. A host may query it as soon as
+    # we register, so let the pending bus callbacks run first.
+    watcher.call("RegisterStatusNotifierItem", GLib.Variant("(s)", (path,)),
+                 Gio.DBusCallFlags.NONE, 4000, None, registered)
+    return GLib.SOURCE_REMOVE
+
+
 def read_frames():
     try:
         for line in sys.stdin:
@@ -100,7 +108,6 @@ bus.register_object(path, node.interfaces[0], activate, lambda *args: props[args
 watcher.connect("notify::g-name-owner", check_host)
 watcher.connect("g-properties-changed", check_host)
 update(json.loads(sys.stdin.readline()))
-watcher.call("RegisterStatusNotifierItem", GLib.Variant("(s)", (path,)),
-             Gio.DBusCallFlags.NONE, 4000, None, registered)
+GLib.idle_add(register_panel)
 threading.Thread(target=read_frames, daemon=True).start()
 loop.run()

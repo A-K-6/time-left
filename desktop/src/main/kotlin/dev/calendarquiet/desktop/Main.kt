@@ -7,6 +7,8 @@ import java.awt.*
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.FileChannel
+import java.nio.channels.SelectionKey
+import java.nio.channels.Selector
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -58,10 +60,23 @@ private class Launcher(directory: Path) : AutoCloseable {
     }
 
     fun reopen() = runCatching {
-        isSocket(path) && address { SocketChannel.open(it).use { true } }
+        if (!isSocket(path)) return@runCatching false
+        val owner = Files.getAttribute(path, "unix:ino", NOFOLLOW_LINKS)
+        // A connect can enter the queue before the owner has finished loading.
+        // Wait for it to close the connection, as earlier versions also do.
+        // If it removed the listener instead, retry ownership of the profile.
+        address { endpoint ->
+            SocketChannel.open(endpoint).use { client ->
+                client.configureBlocking(false)
+                Selector.open().use { selector ->
+                    client.register(selector, SelectionKey.OP_READ)
+                    selector.select(2000) > 0 && owner == Files.getAttribute(path, "unix:ino", NOFOLLOW_LINKS)
+                }
+            }
+        }
     }.getOrDefault(false)
 
-    fun listen(window: TimerWindow): Boolean {
+    fun bind(): Boolean {
         return try {
             // A crash can leave a stale socket. Never remove another type of file.
             if (Files.exists(path, NOFOLLOW_LINKS)) {
@@ -73,14 +88,6 @@ private class Launcher(directory: Path) : AutoCloseable {
             address { listener.bind(it) }
             inode = Files.getAttribute(path, "unix:ino", NOFOLLOW_LINKS)
             Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"))
-            thread(isDaemon = true, name = "Time Left launcher") {
-                try {
-                    while (listener.isOpen) {
-                        listener.accept().close()
-                        SwingUtilities.invokeLater { if (window.isDisplayable) window.showWindow() }
-                    }
-                } catch (_: java.io.IOException) { /* Closed with the profile. */ }
-            }
             true
         } catch (_: Exception) {
             close()
@@ -88,12 +95,28 @@ private class Launcher(directory: Path) : AutoCloseable {
         }
     }
 
-    override fun close() {
+    fun listen(window: TimerWindow) {
+        val listener = server ?: return
+        thread(isDaemon = true, name = "Time Left launcher") {
+            try {
+                while (listener.isOpen) {
+                    val client = listener.accept()
+                    SwingUtilities.invokeLater {
+                        try {
+                            if (window.isDisplayable) window.showWindow() else close()
+                        } finally { runCatching { client.close() } }
+                    }
+                }
+            } catch (_: java.io.IOException) { /* Closed with the profile. */ }
+        }
+    }
+
+    @Synchronized override fun close() {
         server?.let {
-            runCatching { it.close() }
             runCatching {
                 if (inode != null && inode == Files.getAttribute(path, "unix:ino", NOFOLLOW_LINKS)) Files.delete(path)
             }
+            runCatching { it.close() }
             server = null
             inode = null
         }
@@ -119,10 +142,10 @@ fun main(args: Array<String>) {
         try {
             // A manual click may arrive while login is still loading the profile.
             // Retry both activation and ownership in case the quiet launch exits.
-            var attempts = 0
+            val started = System.nanoTime()
             while (channel.tryLock() == null) {
                 if (background || launcher.reopen()) return channel.close()
-                if (++attempts >= 100) {
+                if (System.nanoTime() - started >= 6_000_000_000L) {
                     SwingUtilities.invokeLater {
                         JOptionPane.showMessageDialog(null, "Time Left is already running. Check the taskbar or tray.")
                     }
@@ -132,8 +155,12 @@ fun main(args: Array<String>) {
             }
             if (background && (!LoginStartup.current(directory).status().ready ||
                     !hasApprovedSync(directory.toFile()))) return channel.close()
+            // A manual open can queue while the desktop loads. A hidden session
+            // must be reachable before it starts a panel, recording or sync.
+            if (!launcher.bind() && background) return channel.close()
             DesktopModel(StateStore(directory)) { launcher.close(); channel.close() }
         } catch (e: Exception) {
+            launcher.close()
             channel.close()
             throw e
         }
@@ -160,8 +187,7 @@ fun main(args: Array<String>) {
             }
             // Keep the frame displayable for AWT and launcher activation without mapping it.
             if (background) window.addNotify() else window.showWindow()
-            // Never strand a hidden instance if the file system lacks local sockets.
-            if (!launcher.listen(window) && background) window.dispose()
+            launcher.listen(window)
         } catch (_: Exception) {
             model.close()
             if (!background) problem()

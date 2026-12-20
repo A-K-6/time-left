@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise a packaged app in a disposable CI desktop. Never install a real login item."""
 from pathlib import Path
+import fcntl
 import os
 import plistlib
 import shlex
@@ -65,9 +66,12 @@ def check(app, home):
     key = profile / "nearby.pem"
     identity = key.read_bytes()
     # A quiet launch must not own the profile if no user action could reveal it.
+    settings = profile / "nearby.properties"
+    original = settings.read_bytes()
     for path in (profile / "activate.sock", profile / "activate-1.sock"):
         path.write_text("unrelated")
     run(*command)
+    assert settings.read_bytes() == original, "Sync ran before the session could be reopened"
     for path in (profile / "activate.sock", profile / "activate-1.sock"):
         assert path.read_text() == "unrelated"
         path.unlink()
@@ -134,6 +138,37 @@ def check(app, home):
     run(*command)
     assert key.read_bytes() == identity
     print("Passed quiet startup, sync listener, duplicate, manual reopen, opt-out and stale launch")
+
+    # Model an earlier instance quitting after a manual launch has connected
+    # but before it could reveal its window. Use an entirely fresh profile.
+    scratch = home / "interrupted"
+    fresh = scratch / profile.relative_to(home)
+    fresh.mkdir(parents=True)
+    (fresh / "calendar.json").write_text('{"useDevice":false}')
+    activation = fresh / "activate.sock"
+    isolated = dict(env, HOME=str(scratch), JAVA_TOOL_OPTIONS=f"-Duser.home={scratch}",
+                    XDG_STATE_HOME=str(scratch / "state"))
+    with (fresh / "app.lock").open("a") as lock, socket.socket(socket.AF_UNIX) as old:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        old.settimeout(10)
+        old.bind(str(activation))
+        old.listen()
+        with sp.Popen([launcher], env=isolated) as manual:
+            try:
+                connection, _ = old.accept()
+                with connection:
+                    activation.unlink()
+                fcntl.lockf(lock, fcntl.LOCK_UN)
+                for _ in range(100):
+                    assert manual.poll() is None, "Manual launch lost during shutdown"
+                    if activation.is_socket() and visible(manual.pid):
+                        print("Manual launch recovered after the previous instance went away")
+                        break
+                    time.sleep(.1)
+                else:
+                    raise AssertionError("Missing new window after interrupted activation")
+            finally:
+                manual.terminate()
 
 
 if __name__ == "__main__":
