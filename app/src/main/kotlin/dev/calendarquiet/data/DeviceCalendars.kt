@@ -23,8 +23,9 @@ class DeviceCalendars(private val context: Context) {
             CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE,
             CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS)
         return buildList {
-            context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, null, null,
-                "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} COLLATE NOCASE ASC")?.use { cursor ->
+            val result = context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, null, null,
+                "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} COLLATE NOCASE ASC")
+            checkNotNull(result) { "Calendar sources unavailable. Refresh to try again." }.use { cursor ->
                 while (cursor.moveToNext()) add(CalendarSource(cursor.getLong(0), cursor.getString(1).orEmpty(),
                     cursor.getString(2).orEmpty(), cursor.getString(3).orEmpty(), cursor.getInt(4) != 0, cursor.getInt(5) != 0))
             }
@@ -47,11 +48,12 @@ class DeviceCalendars(private val context: Context) {
             CalendarContract.Events.SELF_ATTENDEE_STATUS, CalendarContract.Events.AVAILABILITY, CalendarContract.Events.DISPLAY_COLOR)
         // Instances expands recurrence and respects moved/deleted occurrence exceptions.
         return measuredRead("TimeLeft.CalendarEvents", eventReads) { buildList {
-            context.contentResolver.query(builder.build(), columns,
+            val result = context.contentResolver.query(builder.build(), columns,
                 "(${CalendarContract.Events.STATUS} IS NULL OR ${CalendarContract.Events.STATUS} != ?) AND " +
                     "${CalendarContract.Instances.CALENDAR_ID} IN (${ids.joinToString { "?" }})",
                 arrayOf(CalendarContract.Events.STATUS_CANCELED.toString(), *ids.map { it.toString() }.toTypedArray()),
-                "${CalendarContract.Instances.BEGIN} ASC")?.use { cursor ->
+                "${CalendarContract.Instances.BEGIN} ASC")
+            checkNotNull(result) { "Calendar events unavailable. Refresh to try again." }.use { cursor ->
                 while (cursor.moveToNext()) {
                     val calendar = cursor.getLong(1)
                     if (calendar in ids) add(CalendarEvent(cursor.getLong(0), calendar, cursor.getString(2).orEmpty(),

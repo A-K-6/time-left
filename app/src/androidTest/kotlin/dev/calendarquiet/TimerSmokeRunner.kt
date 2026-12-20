@@ -327,6 +327,25 @@ class TimerSmokeRunner : Instrumentation() {
                 check(dev.calendarquiet.data.DeviceCalendars.sourceReads.get() == beforeSources + 2)
                 messages.append("PASS: UI calendar reads coalesce, reuse sources, preserve empty selection and reload after invalidation\n"); passed++
 
+                val unavailable = object : android.content.ContentProvider() {
+                    override fun onCreate() = true
+                    override fun query(uri: android.net.Uri, columns: Array<out String>?, selection: String?,
+                        args: Array<out String>?, order: String?): android.database.Cursor? = null
+                    override fun getType(uri: android.net.Uri): String? = null
+                    override fun insert(uri: android.net.Uri, values: android.content.ContentValues?) = error("Read only")
+                    override fun update(uri: android.net.Uri, values: android.content.ContentValues?,
+                        selection: String?, args: Array<out String>?) = error("Read only")
+                    override fun delete(uri: android.net.Uri, selection: String?, args: Array<out String>?) = error("Read only")
+                }
+                val missing = dev.calendarquiet.data.DeviceCalendars(object : android.content.ContextWrapper(context) {
+                    override fun getContentResolver() = android.content.ContentResolver.wrap(unavailable)
+                })
+                check(runCatching { missing.calendars() }.exceptionOrNull() is IllegalStateException)
+                val source = dev.calendarquiet.core.CalendarSource(1, "Local", "", "LOCAL", true, true)
+                check(runCatching { missing.events(window.from, window.until, null, listOf(source)) }
+                    .exceptionOrNull() is IllegalStateException)
+                messages.append("PASS: a missing calendar cursor reports an error instead of an empty schedule\n"); passed++
+
                 val automation = context.quietApp.automation
                 check(!automation.store.enabled) { "Run smoke checks with optional quiet automation paused" }
                 automation.reconcile()
