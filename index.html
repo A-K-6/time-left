@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Time Left — Focus around your calendar</title>
   <meta name="description" content="Find a gap before your next meeting and turn it into a focus session. Free, open-source timers for Android, macOS and Linux.">
-  <meta name="theme-color" content="#f7f7ed">
+  <meta name="theme-color" content="#f7f8fc">
   <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
   <script defer src="timer.js"></script>
@@ -19,91 +19,94 @@
     <section class="hero" aria-labelledby="headline">
       <div>
         <h1 id="headline">Find time<br>for <em>focus.</em></h1>
-        <p>See how long you have before your next meeting. Start a timer that fits, then get back to what matters.</p>
+        <p>Have 45 minutes before a meeting? Focus for 25, rest for 15 and keep five minutes free. Or use all 45 for focus.</p>
         <a class="cta" href="#download">Get Time Left <span aria-hidden="true">↓</span></a>
         <small>Free and open source · No account required</small>
       </div>
       <div class="demo" hidden>
-        <div class="dial">
-          <svg viewBox="0 0 400 400" aria-hidden="true">
-            <circle class="track" cx="200" cy="200" r="181"/>
-            <circle class="progress" cx="200" cy="200" r="181" pathLength="100" stroke-dasharray="100" transform="rotate(-90 200 200)"/>
-            <g id="ticks"></g>
-            <circle id="hand" cx="200" cy="19" r="7"/>
-          </svg>
-          <div class="face">
-            <span class="mode" aria-live="polite">Focus</span>
-            <span role="timer" id="time">25:00</span>
-            <div class="actions">
-              <button id="toggle">Start</button>
-              <button id="reset" aria-label="Reset timer" title="Reset timer">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
-              </button>
-            </div>
+        <div class="face">
+          <span class="mode" aria-live="polite">Focus</span>
+          <span role="timer" id="time">25:00</span>
+          <div class="timeline" aria-hidden="true">
+            <span class="focus-segment"></span><span class="rest-segment"></span><span class="spare-segment"></span>
+          </div>
+          <span id="summary">25 min focus · 15 min rest · 5 min spare</span>
+          <div class="presets" role="group" aria-label="Try a timer in this tab">
+            <button data-minutes="25" data-rest="15" aria-pressed="true" aria-label="25 minutes of focus and 15 minutes of rest">25 + 15</button>
+            <button data-minutes="45" aria-pressed="false">45 min</button>
+            <button data-minutes="5" data-break aria-pressed="false">5 min break</button>
+          </div>
+          <div class="actions">
+            <button id="toggle">Start focus</button>
+            <button id="reset" aria-label="Reset timer" title="Reset timer">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+            </button>
           </div>
         </div>
-        <div class="presets" role="group" aria-label="Try a timer in this tab">
-          <button data-minutes="25" aria-pressed="true">Focus · 25 min</button>
-          <button data-minutes="5" aria-pressed="false">Break · 5 min</button>
-        </div>
+        <small>Try the timer here. It runs in this tab.</small>
       </div>
       <noscript><img src="icon.svg" width="180" height="180" alt=""></noscript>
     </section>
     <section id="download" class="block">
       <div><h2>Get Time Left</h2>
-        <p>Stable release · 0.9.0</p>
+        <p>Stable release · 0.9.1</p>
         <p><a href="#preview">See how it works ↓</a></p>
       </div>
       <div>
         <article>
-          <div><h3>Android <small>0.9.0</small></h3><p>Phones and tablets running Android 13 or later. Open the signed APK to install or update.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-0.9.0.apk">Download APK ↓</a>
+          <div><h3>Android <small>0.9.1</small></h3><p>Phones and tablets running Android 13 or later. Open the signed APK to install or update.</p></div>
+          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk">Download APK ↓</a>
         </article>
         <article>
-          <div><h3>macOS <small>0.9.0</small></h3><p>Apple silicon and Intel. This installer is unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-macos.pkg">Download PKG ↓</a>
+          <div><h3>macOS <small>0.9.1</small></h3><p>Apple silicon and Intel. This installer is unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p></div>
+          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-macos.pkg">Download PKG ↓</a>
         </article>
         <article>
-          <div><h3>Linux <small>0.9.0</small></h3><p>x86-64 with X11 or XWayland. Use the Debian package on compatible Debian or Ubuntu systems, or get the <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-linux-x86_64.tar.gz">portable archive</a>.</p></div>
-          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left_0.9.0-1_amd64.deb">Download DEB ↓</a>
+          <div><h3>Linux <small>0.9.1</small></h3><p>x86-64 with X11 or XWayland. Use the Debian package on compatible Debian or Ubuntu systems, or get the <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-linux-x86_64.tar.gz">portable archive</a>.</p></div>
+          <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left_0.9.1-1_amd64.deb">Download DEB ↓</a>
         </article>
-        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/latest">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.0/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
+        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/latest">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.1/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
       </div>
     </section>
     <section id="preview" class="block" aria-labelledby="preview-title">
       <div class="tour">
         <div>
-          <small>New in 0.9.0</small>
+          <small>New in 0.9.1</small>
           <h2 id="preview-title">Plan your next hour.</h2>
-          <p>Have 52 minutes before a meeting? Start a 45-minute focus without changing your usual timer.</p>
+          <p>See how a break fits before your next event. If you pause or add a minute, the timeline shows how much room is left.</p>
         </div>
         <div id="views" role="group" aria-label="Choose a screenshot" hidden></div>
-        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.0">What’s new in 0.9.0 ↗</a>
+        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.1">What’s new in 0.9.1 ↗</a>
       </div>
       <div id="screens" aria-live="polite">
         <figure data-view="Today">
-          <a href="screenshots/today.png"><img src="screenshots/today.png" width="964" height="716" loading="lazy"
-            alt="Today on Linux, with 25 minutes selected and a 45-minute suggestion before Design review"></a>
+          <a href="screenshots/0.9.1/today.png"><img src="screenshots/0.9.1/today.png" width="964" height="716" loading="lazy"
+            alt="Today on Linux with 25 minutes for focus, 15 for rest and five minutes spare before Design review"></a>
           <figcaption>Today brings your next event, focus goal and timer together.</figcaption>
         </figure>
         <figure data-view="Week">
-          <a href="screenshots/week.png"><img src="screenshots/week.png" width="1180" height="780" loading="lazy"
+          <a href="screenshots/0.9.1/week.png"><img src="screenshots/0.9.1/week.png" width="1180" height="780" loading="lazy"
             alt="A desktop week with overlapping appointments, a month picker and calendar visibility controls"></a>
           <figcaption>Drag to schedule, move or copy events. Review changes before saving to an external calendar.</figcaption>
         </figure>
         <figure data-view="Tablet">
-          <a href="screenshots/tablet.png"><img src="screenshots/tablet.png" width="1920" height="1200" loading="lazy"
-            alt="Android tablet showing a focus dial beside the agenda and upcoming meetings"></a>
+          <a href="screenshots/0.9.1/tablet.png"><img src="screenshots/0.9.1/tablet.png" width="1280" height="800" loading="lazy"
+            alt="An Android tablet showing the focus timeline beside today’s appointments"></a>
           <figcaption>Keep the timer and the rest of the day side by side on a tablet.</figcaption>
         </figure>
         <figure data-view="Phone">
-          <a href="screenshots/phone.png"><img src="screenshots/phone.png" width="640" height="1280" loading="lazy"
+          <a href="screenshots/0.9.1/phone.png"><img src="screenshots/0.9.1/phone.png" width="640" height="1280" loading="lazy"
             alt="Time Left on a narrow Android screen in dark mode with enlarged text"></a>
           <figcaption>Start a focus on a small screen, even with larger text turned on.</figcaption>
         </figure>
+        <figure data-view="Panel">
+          <a href="screenshots/0.9.1/panel.png"><img src="screenshots/0.9.1/panel.png" width="312" height="440" loading="lazy"
+            alt="Ubuntu panel showing 24:59 left and controls to pause, add a minute or open the mini timer"></a>
+          <figcaption>Pause, extend or end a timer from a supported Ubuntu panel. Mac users have a menu bar timer.</figcaption>
+        </figure>
         <figure data-view="Focus">
-          <a href="screenshots/focus.png"><img src="screenshots/focus.png" width="1600" height="1000" loading="lazy"
-            alt="A full-screen dark desktop countdown with pause and one-minute extension controls"></a>
+          <a href="screenshots/0.9.1/focus.png"><img src="screenshots/0.9.1/focus.png" width="1600" height="1000" loading="lazy"
+            alt="A full-screen desktop countdown with pause and one-minute extension controls"></a>
           <figcaption>Press F11 to go full screen. Escape returns to Today without stopping the timer.</figcaption>
         </figure>
       </div>
@@ -115,10 +118,12 @@
           <p>Yes. Choose a focus or break length and press Start. The timer on this page runs only in this tab. The installed app adds finish alerts, local history and quick controls through Android widgets or the desktop mini timer.</p></details>
         <details><summary>How do I fit a session between meetings?</summary>
           <p>Choose your calendars in the Android Calendar tab or select Connect calendar on desktop. Check the time until your next busy event. If you have 20 minutes, try a 15-minute focus and leave five minutes to get ready.</p></details>
+        <details><summary>How can I see the timer while I work?</summary>
+          <p>On Android, choose Widgets and notifications. Resize the Timer controls widget for more actions. On Mac and Linux, use the mini timer or turn on the menu bar or panel timer in Settings. Choose During sessions, Always or Off. Some Linux panels show only the icon.</p></details>
         <details><summary>Can I use one timer across devices?</summary>
-          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.0/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
+          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.1/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
         <details><summary>How do I connect a Google calendar?</summary>
-          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.0/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
+          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.1/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
         <details><summary>What stays on my device?</summary>
           <p>Local sync is off by default. Paired devices share the timer, presets, daily goal and recent completions. Personal labels, calendar details and usage records stay on each device. Calendar providers handle their own sync. Reading device usage is optional. Time Left uses existing system records, which can be incomplete. GNOME shows active time only.</p></details>
         <details id="mac"><summary>How do I upgrade on a Mac?</summary>

@@ -1,35 +1,46 @@
-const dial = document.querySelector('.demo');
+const demo = document.querySelector('.demo');
 const display = document.querySelector('#time');
 const toggle = document.querySelector('#toggle');
 const presets = [...document.querySelectorAll('[data-minutes]')];
-const progress = document.querySelector('.progress');
-const hand = document.querySelector('#hand');
 const mode = document.querySelector('.mode');
-const ticks = document.querySelector('#ticks');
-for (let i = 0; i < 60; i++) {
-  const tick = document.createElementNS(ticks.namespaceURI, 'path');
-  tick.setAttribute('d', i % 5 ? 'M200 34v6' : 'M200 33v14');
-  tick.setAttribute('stroke-width', i % 5 ? 1 : 2);
-  tick.setAttribute('transform', 'rotate(' + i * 6 + ' 200 200)');
-  ticks.append(tick);
-}
-
+const summary = document.querySelector('#summary');
+const focusBar = document.querySelector('.focus-segment');
+const restBar = document.querySelector('.rest-segment');
+const spareBar = document.querySelector('.spare-segment');
 const initialTitle = document.title;
 let selected = presets[0];
-let duration, remaining, deadline, interval;
+let resting = false;
+let duration, remaining, deadline, interval, exampleEnd;
+
+function segment(bar, minutes, fraction) {
+  bar.hidden = !minutes;
+  bar.style.flex = String(minutes);
+  bar.style.setProperty('--fraction', fraction);
+}
 function render() {
   const seconds = Math.ceil(remaining / 1000);
   display.textContent = [Math.floor(seconds / 60), seconds % 60]
     .map(n => String(n).padStart(2, '0')).join(':');
-  const elapsed = 1 - remaining / duration;
-  progress.setAttribute('stroke-dashoffset', elapsed * 100);
-  hand.setAttribute('transform', 'rotate(' + (-elapsed * 360) + ' 200 200)');
-  const label = selected === presets[0] ? 'Focus' : 'Break';
+  const label = resting ? 'Break' : 'Focus';
+  const canRest = !resting && selected.dataset.rest && !remaining;
   const status = !remaining ? label + ' complete' : deadline || remaining === duration ? label : 'Paused';
   if (mode.textContent !== status) mode.textContent = status;
+  const focus = resting ? 0 : Number(selected.dataset.minutes);
+  const rest = resting ? duration / 60000 : Number(selected.dataset.rest || 0);
+  // The example meeting stays fixed through pauses and the wait before a break.
+  const projectedEnd = (deadline || Date.now() + remaining) + (resting ? 0 : rest * 60000);
+  const spare = !selected.dataset.rest ? null : !exampleEnd ? 5
+    : Math.round((exampleEnd - projectedEnd) / 60000);
+  segment(focusBar, focus, remaining / duration);
+  segment(restBar, rest, resting ? remaining / duration : 1);
+  segment(spareBar, Math.max(0, spare), 1);
+  const fit = spare === null ? '' : spare < 0 ? -spare + ' min over' : spare + ' min spare';
+  summary.textContent = [focus && focus + ' min focus', rest && rest + ' min rest', fit]
+    .filter(Boolean).join(' · ');
   document.title = remaining === duration && !deadline ? initialTitle
     : display.textContent + ' · ' + status + ' · Time Left';
-  toggle.textContent = deadline ? 'Pause' : remaining && remaining < duration ? 'Resume' : 'Start';
+  toggle.textContent = deadline ? 'Pause' : canRest ? 'Start ' + rest + ' min rest'
+    : !remaining ? 'Start again' : remaining < duration ? 'Resume' : resting ? 'Start break' : 'Start focus';
   for (const preset of presets) {
     preset.disabled = Boolean(deadline);
     preset.setAttribute('aria-pressed', String(preset === selected));
@@ -42,11 +53,16 @@ function stop() {
 function tick() {
   if (!deadline) return;
   remaining = Math.max(0, deadline - Date.now());
-  if (!remaining) stop();
+  if (!remaining) {
+    stop();
+    if (exampleEnd && !resting) interval = setInterval(render, 15000);
+  }
   render();
 }
 function reset() {
   stop();
+  exampleEnd = null;
+  resting = selected.hasAttribute('data-break');
   duration = remaining = Number(selected.dataset.minutes) * 60000;
   render();
 }
@@ -54,8 +70,18 @@ toggle.onclick = () => {
   if (deadline) {
     tick();
     stop();
+    if (exampleEnd && (remaining || !resting)) interval = setInterval(render, 15000);
   } else {
-    if (!remaining) remaining = duration;
+    if (!remaining) {
+      if (!resting && selected.dataset.rest) {
+        resting = true;
+        duration = remaining = Number(selected.dataset.rest) * 60000;
+      } else {
+        reset();
+      }
+    }
+    if (selected.dataset.rest && !exampleEnd) exampleEnd = Date.now() + 45 * 60000;
+    clearInterval(interval);
     deadline = Date.now() + remaining;
     interval = setInterval(tick, 1000);
   }
@@ -77,7 +103,7 @@ window.addEventListener('hashchange', openMacHelp);
 document.querySelector('a[href="#mac"]').onclick = () => document.querySelector('#mac').open = true;
 openMacHelp();
 reset();
-dial.hidden = false;
+demo.hidden = false;
 
 // Without JavaScript each screenshot and its full-size link remain available.
 const views = document.querySelector('#views');
