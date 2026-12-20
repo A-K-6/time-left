@@ -1,5 +1,6 @@
 const demo = document.querySelector('.demo');
 const display = document.querySelector('#time');
+const progress = document.querySelector('#progress');
 const toggle = document.querySelector('#toggle');
 const presets = [...document.querySelectorAll('[data-minutes]')];
 const mode = document.querySelector('.mode');
@@ -25,6 +26,8 @@ function render() {
   const canRest = !resting && selected.dataset.rest && !remaining;
   const status = !remaining ? label + ' complete' : deadline || remaining === duration ? label : 'Paused';
   if (mode.textContent !== status) mode.textContent = status;
+  progress.setAttribute('stroke-dashoffset', 100 * (1 - remaining / duration));
+  progress.classList.toggle('resting', resting);
   const focus = resting ? 0 : Number(selected.dataset.minutes);
   const rest = resting ? duration / 60000 : Number(selected.dataset.rest || 0);
   // The example meeting stays fixed through pauses and the wait before a break.
