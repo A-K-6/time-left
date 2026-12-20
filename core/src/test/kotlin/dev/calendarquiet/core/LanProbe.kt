@@ -21,7 +21,7 @@ object LanProbe {
         }
         val mode = args.getOrNull(3)
         // Occupy the real discovery port without SO_REUSEADDR on both peers.
-        val blocker = if (mode == "direct") DatagramSocket(42878) else null
+        val blocker = if (mode == "direct" || mode == "dual") DatagramSocket(42878) else null
         var app = open()
         fun edit(change: (TimerState) -> TimerState) = synchronized(lock) {
             state = Replica.record(state, change(state))
@@ -36,9 +36,11 @@ object LanProbe {
         try {
             app.enable(true)
             if (host) {
+                if (mode == "dual") await("second network") { dir.resolve("attached").exists() }
                 app.invite()
                 val full = app.status().code!!
                 if (blocker != null) check('@' in full)
+                if (mode == "dual") check(Invitation.parse(full).endpoints.size == 2)
                 val code = if (mode == "legacy") full.substringBefore('@') else full
                 val pixels = PairingQr.pixels(code, 360)
                 qr.writeText(PairingQr.read(pixels, 360, 360))
@@ -71,6 +73,16 @@ object LanProbe {
                 }
             }
             await("mutual approval") { app.status().devices.singleOrNull()?.online == true }
+            if (mode == "dual") {
+                if (host) {
+                    edit { it.copy(breakMinutes = 21) }
+                    await("second network acknowledged") { dir.resolve("verified").exists() }
+                } else {
+                    await("two-network direct QR") { read().breakMinutes == 21 && app.status().devices.single().current }
+                    dir.resolve("verified").createNewFile()
+                }
+                return
+            }
             if (mode == "timing" || mode == "direct") {
                 val saved = local.resolve("nearby.properties")
                 val secret = qr.readText().substringBefore('@').substringAfterLast(':')

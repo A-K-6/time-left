@@ -117,7 +117,7 @@ object RecoveryProbe {
             report("approval-to-agreement", approval)
             report("restart-to-merged-agreement", reconnect)
             app.invite()
-            val port = requireNotNull(Invitation.parse(app.status().code!!).endpoint).port
+            val port = Invitation.parse(app.status().code!!).endpoints.first().port
             app.enable(false)
             check(app.status().let { !it.enabled && it.id == null && it.code == null })
             DatagramSocket(42878).close()

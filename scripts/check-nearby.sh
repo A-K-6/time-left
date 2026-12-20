@@ -71,6 +71,13 @@ pair() {
 }
 pair timing publisher scanner
 pair direct direct-publisher direct-scanner
+# The publisher joins a second bridge while running. Only that interface
+# reaches the scanner. Both clients have multicast unavailable.
+mkdir "$data/dual"
+launch dual-publisher office LanProbe /signals/dual home /tmp/keys dual
+docker network connect "$prefix-home" "$prefix-dual-publisher"
+touch "$data/dual/attached"
+launch dual-scanner home LanProbe /signals/dual phone /tmp/keys dual
 # Optionally supply the unmodified nearbyProbes output from a TL1 release.
 if [[ -n ${TL1_PROBES:-} ]]; then
     pair legacy publisher-legacy old-scanner

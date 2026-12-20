@@ -52,8 +52,12 @@ internal class Discovery(private val id: String, private val port: Int,
     private var joined = emptySet<NetworkInterface>()
     @Volatile private var routes = emptyList<InterfaceAddress>()
 
-    fun hint() = interfaces().minByOrNull { it.key.index }?.value?.firstOrNull()?.let {
-        InetSocketAddress(it.address, port)
+    // Two private IPv4 endpoints fit a 128-character invitation. Prefer physical
+    // interfaces and take one address per network before considering aliases.
+    fun hints(): List<InetSocketAddress> {
+        val networks = interfaces().entries.sortedWith(compareBy({ it.key.isVirtual }, { it.key.index }))
+        return (networks.map { it.value.first() } + networks.flatMap { it.value.drop(1) })
+            .map { InetSocketAddress(it.address, port) }.distinct().take(2)
     }
     fun local(ip: InetAddress) = routes.any { onSubnet(it.address, it.networkPrefixLength.toInt(), ip) }
     fun attached(ip: InetAddress) = interfaces().values.flatten().any {

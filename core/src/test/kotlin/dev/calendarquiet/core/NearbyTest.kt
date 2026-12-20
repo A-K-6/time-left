@@ -112,11 +112,11 @@ class NearbyTest {
 
     @Test fun codeRetainsLegacyTokenAndExpiresAtTwoMinutes() {
         val legacy = Invitation.parse(token, 0)
-        assertNull(legacy.endpoint)
+        assertTrue(legacy.endpoints.isEmpty())
         val code = "$token@192.168.10.8:65535"
         val invitation = Invitation.parse(PairingQr.read(PairingQr.pixels(code, 360), 360, 360), 5)
         assertEquals(token, invitation.token)
-        assertEquals("192.168.10.8:65535", invitation.endpoint?.literal())
+        assertEquals("192.168.10.8:65535", invitation.endpoints.single().literal())
         assertFalse(invitation.expired(120_000_000_004))
         assertTrue(invitation.expired(120_000_000_005))
     }
@@ -125,10 +125,22 @@ class NearbyTest {
         for (invalid in listOf("", "host:3000", "127.0.0.1:3000", "169.254.1.2:3000",
             "172.32.0.1:3000", "8.8.8.8:3000", "[::1]:3000", "10.0.1:3000", "10.0.0.256:3000",
             "010.0.0.1:3000", "10.0.0.1:1023", "10.0.0.1:65536", "10.0.0.1:+3000",
-            "10.0.0.1:3000@10.0.0.2:3000", "x".repeat(200))) {
+            "10.0.0.1:3000@10.0.0.2:3000", "x".repeat(200),
+            "10.0.0.1:3000,10.0.0.1:3000", "10.0.0.1:3000,10.0.0.2:4000",
+            "10.0.0.1:3000,10.0.0.2:3000,10.0.0.3:3000", "10.0.0.1:3000,8.8.8.8:3000")) {
             assertThrows(IllegalArgumentException::class.java) { Invitation.parse("$token@$invalid", 0) }
         }
         assertThrows(IllegalArgumentException::class.java) { Invitation.parse(token.replaceFirst(':', '.'), 0) }
+    }
+
+    @Test fun aTwoNetworkInvitationFitsBothScannersAndPreservesTheLegacyToken() {
+        val code = "$token@192.168.123.234:65535,192.168.143.254:65535"
+        assertEquals(128, code.length)
+        for (size in listOf(220, 480)) {
+            val scan = PairingQr.read(PairingQr.pixels(code, size), size, size)
+            assertEquals(code, scan)
+            assertEquals(token, Invitation.parse(scan).token)
+        }
     }
 
     @Test fun onlyAttachedUnicastAddressesQualify() {

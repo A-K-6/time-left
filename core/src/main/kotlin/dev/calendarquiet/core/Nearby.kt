@@ -206,7 +206,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     @Synchronized fun invite() {
         val current = checkNotNull(network)
         cancel()
-        val hint = current.hint()?.let { "@" + it.literal() }.orEmpty()
+        val hints = current.hints()
+        val hint = if (hints.isEmpty()) "" else hints.joinToString(",", prefix = "@") { it.literal() }
         offer = Invitation.parse("TL1:" + current.id + ":" + UUID.randomUUID() + hint)
     }
 
@@ -304,7 +305,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         } as SSLServerSocket
         val listeningPort = server.localPort
         private val discovery = Discovery(id, listeningPort, ::found)
-        fun hint() = runCatching { discovery.hint() }.getOrNull()
+        fun hints() = runCatching { discovery.hints() }.getOrDefault(emptyList())
 
         private fun dispatch(task: () -> Unit): Boolean = try {
             pool.execute { try { task() } catch (_: Exception) { /* Retry on the next discovery cycle. */ } }
@@ -349,10 +350,12 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }
 
         fun retry(invite: Invitation) {
-            invite.endpoint?.let { found(invite.peer, it) }
+            if (invite.endpoints.isNotEmpty()) dial(invite.peer, invite.endpoints)
         }
 
-        private fun found(peer: String, address: InetSocketAddress) {
+        private fun found(peer: String, address: InetSocketAddress) = dial(peer, listOf(address))
+
+        private fun dial(peer: String, addresses: List<InetSocketAddress>) {
             synchronized(this@Nearby) {
                 expire()
                 if (network !== this || peer in connected ||
@@ -360,7 +363,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             }
             if (!dispatch {
                 try {
-                    if (!discovery.attached(address.address)) {
+                    val local = addresses.filter { discovery.attached(it.address) }
+                    if (local.isEmpty()) {
                         synchronized(this@Nearby) {
                             if (network === this && joining?.peer == peer)
                                 joinMessage = "Address outside this network. Check Wi-Fi or use a new code."
@@ -368,7 +372,14 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                         return@dispatch
                     }
                     val context = identity.context(peer) { false }
-                    session(context.socketFactory.createSocket() as SSLSocket, peer, address)
+                    for (address in local) {
+                        try {
+                            session(context.socketFactory.createSocket() as SSLSocket, peer, address)
+                            break
+                        } catch (e: IOException) {
+                            if (address == local.last() || network !== this) throw e
+                        }
+                    }
                 } catch (error: IOException) {
                     synchronized(this@Nearby) {
                         if (network === this && peer !in connected) {

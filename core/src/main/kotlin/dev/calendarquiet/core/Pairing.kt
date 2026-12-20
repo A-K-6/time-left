@@ -79,7 +79,7 @@ internal class Identity(directory: File) {
 // The optional address never travels in the TLS pairing token. Older scanners
 // can paste the part before '@', or issue a plain TL1 invitation themselves.
 internal class Invitation private constructor(val code: String, val token: String, val peer: String,
-                                              val endpoint: InetSocketAddress?, private val created: Long) {
+                                              val endpoints: List<InetSocketAddress>, private val created: Long) {
     fun expired(now: Long) = now - created >= TimeUnit.MINUTES.toNanos(2)
 
     companion object {
@@ -91,8 +91,11 @@ internal class Invitation private constructor(val code: String, val token: Strin
             require(parts.size == 3 && parts[0] == "TL1" && parts[1].length == 43 &&
                 Base64.getUrlDecoder().decode(parts[1]).size == 32 &&
                 UUID.fromString(parts[2]).toString() == parts[2])
-            val address = if (token == code) null else requireNotNull(endpoint(code.substringAfter('@')))
-            return Invitation(code, token, parts[1], address, now)
+            val hints = if (token == code) emptyList() else code.substringAfter('@').split(',').map {
+                requireNotNull(endpoint(it))
+            }
+            require(hints.size <= 2 && hints.distinct().size == hints.size && hints.distinctBy { it.port }.size <= 1)
+            return Invitation(code, token, parts[1], hints, now)
         }
     }
 }
