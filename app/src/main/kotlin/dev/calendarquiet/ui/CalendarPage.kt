@@ -29,7 +29,7 @@ import dev.calendarquiet.core.Rule
 import dev.calendarquiet.core.MAX_SNOOZE_MINUTES
 import dev.calendarquiet.core.RuleEngine
 import dev.calendarquiet.core.Session
-import dev.calendarquiet.core.occursOn
+import dev.calendarquiet.core.calendarMonth
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.CancellationException
@@ -56,7 +56,6 @@ internal fun CalendarPage(
 ) {
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var view by rememberSaveable { mutableStateOf("day") }
-    var selectedEvent by remember { mutableStateOf<CalendarEvent?>(null) }
     var timerError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
@@ -70,8 +69,11 @@ internal fun CalendarPage(
     val calendarWindow = remember(month, zone, selectedCalendars) { dev.calendarquiet.core.CalendarWindow(
         month.atDay(1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
         month.plusMonths(1).atDay(1).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars?.toSet()) }
-    var events by remember(calendarWindow) { mutableStateOf(calendarCache.peekEvents(calendarWindow).orEmpty()) }
-    var loading by remember(calendarWindow, hasAccess) { mutableStateOf(hasAccess && calendarCache.peekEvents(calendarWindow) == null) }
+    var selectedEvent by remember(date, hasAccess, selectedCalendars) { mutableStateOf<CalendarEvent?>(null) }
+    var eventsByDay by remember(calendarWindow, hasAccess) {
+        mutableStateOf(emptyMap<LocalDate, List<CalendarEvent>>())
+    }
+    var loading by remember(calendarWindow, hasAccess, revision, calendarRevision) { mutableStateOf(hasAccess) }
     androidx.activity.compose.ReportDrawnWhen { !loading }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -84,13 +86,12 @@ internal fun CalendarPage(
     LaunchedEffect(calendarWindow, revision, hasAccess, calendarRevision) {
         lifecycle.withVisibleUi {
             error = null
-            if (!hasAccess) { events = emptyList(); loading = false; return@withVisibleUi }
-            val cached = calendarCache.peekEvents(calendarWindow)
-            if (cached != null) events = cached
-            loading = cached == null
+            if (!hasAccess) return@withVisibleUi
+            loading = true
             try {
-                if (cached == null) withFrameNanos { }
-                events = calendarCache.events(calendarWindow)
+                if (calendarCache.peekEvents(calendarWindow) == null) withFrameNanos { }
+                val events = calendarCache.events(calendarWindow)
+                eventsByDay = withContext(Dispatchers.Default) { calendarMonth(events, month, zone) }
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
@@ -99,14 +100,6 @@ internal fun CalendarPage(
             loading = false
         }
     }
-    val eventsByDay = remember(events, month, zone) {
-        (1..month.lengthOfMonth()).associate { day ->
-            val value = month.atDay(day)
-            value to events.filter { it.occursOn(value, zone) }.sortedWith(
-                compareByDescending<CalendarEvent> { it.allDay }.thenBy { it.start })
-        }
-    }
-
     val dayEvents = eventsByDay[date].orEmpty()
     fun openCalendarEditor(event: CalendarEvent? = null) {
         val intent = if (event != null) {
@@ -199,14 +192,15 @@ internal fun CalendarPage(
         }
     }
     selectedEvent?.let { event ->
-        val canCountDown = !loading && error == null && event in events && !event.allDay && !event.declined && event.start <= now && event.end > now
+        val current = !loading && error == null && event in dayEvents
+        val canCountDown = current && !event.allDay && !event.declined && event.start <= now && event.end > now
         AlertDialog(onDismissRequest = { selectedEvent = null }, title = { Text("Event details") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     EventAgenda(event, calendars.firstOrNull { it.id == event.calendarId },
                         rules, enabled, status, now, zone, snoozeAccess, reminderAccess, onEditRule)
-                    TextButton(onClick = { openCalendarEditor(event) },
-                        enabled = !loading && hasAccess && error == null && event in events) {
+                    if (!loading && !current) Text("This event changed or is unavailable. Reopen it from the calendar.")
+                    TextButton(onClick = { openCalendarEditor(event) }, enabled = current) {
                         Text("Edit in calendar app")
                     }
                     if (!event.busy) Text("Marked free", style = MaterialTheme.typography.bodySmall)
@@ -217,8 +211,12 @@ internal fun CalendarPage(
                 if (canCountDown && timerState.active == null) TextButton(onClick = {
                     scope.launch {
                         try {
-                            withContext(Dispatchers.IO) { context.quietApp.timers.startUntil(TimerKind.EVENT,
-                                event.title.ifBlank { "Event" }, event.end) }
+                            withContext(Dispatchers.IO) {
+                                check(calendarCache.peekEvents(calendarWindow)?.contains(event) == true) {
+                                    "This event changed. Check the latest calendar."
+                                }
+                                context.quietApp.timers.startUntil(TimerKind.EVENT, event.title.ifBlank { "Event" }, event.end)
+                            }
                             selectedEvent = null
                             onOpenTimer()
                         } catch (exception: CancellationException) { throw exception }
