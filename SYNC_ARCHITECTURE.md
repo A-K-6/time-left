@@ -1,0 +1,54 @@
+# Nearby sync in Time Left 0.9
+
+[Pair devices and recover a connection](docs/nearby-devices.md) · [Measurements](PERFORMANCE_0.9.0.md) · [Acceptance evidence](VERIFICATION_0.9.0.md)
+
+## Boundary
+
+Local sync starts off. Every device keeps its own state and works without an account, internet connection or coordinator. Pairwise links form a graph. A phone can carry committed changes between two networks without either computer seeing the other. Approvals stay on the two directly paired devices. Anyone with access to an approved device can change or forward shared state.
+
+| Shared after approval | Kept local |
+| --- | --- |
+| Device name, current timer ID, kind, timestamps, state, pause remainder | Timer and event titles, raw calendars, visibility, invalidation tokens, guest details |
+| Focus, short and long break lengths, long-break interval, daily goal | Boot clock, cycle position, sounds, appearance, alerts, permissions, update settings |
+| Up to 1,000 focus IDs and completion instants in 30 days | Earlier personal records, lifetime totals, usage, quiet rules, notification content, OAuth and private keys |
+
+A timer running at opt-in can join the timeline. A new focus completed entirely with sharing off stays private. Turning sync off pauses network traffic. It preserves keys, approvals and receipts, and does not undo changes already shared. Resuming can send changed presets and changes to a previously shared session.
+
+## Discovery and trust
+
+1. A local key and self-signed certificate identify each installation. The public ID is a certificate fingerprint. While looking for peers, UDP group `239.255.42.78:42878` receives the protocol marker, ID and listening port. These are visible to other LAN users. An idle client without peers or a pairing attempt skips sending. With all peers connected, advertising drops from every two seconds to every ten.
+2. Discovery tracks eligible private IPv4 addresses on active non-loopback, non-point-to-point interfaces. A code can include up to two literal IP and port hints after `@`. The scanner only tries attached private subnets. It does not resolve hostnames. A code is sensitive, even in a screenshot. Hints can reveal private network addresses.
+3. TLS checks the expected certificate on a dial. The inviting side admits unknown client certificates only during the invitation window. The requester presents the one-use token and a name inside TLS. The owner checks the displayed ID before approving. Changes flow only after the directly connected peer has been approved and saved. Both sides authenticate subsequent connections against pinned identities.
+4. Offers and joins expire after two minutes on a monotonic clock. Cancelling, disabling or revoking clears the current offer and pending request. Active and in-progress links close on disable. A revoked device has to pair again. Remove it on **every directly connected peer**. Revocation cannot recall copies or prevent another trusted device from forwarding them.
+5. The local trust file keeps names, pins, the last confirmed state hash, sync times and private endpoints learned from authenticated connections. A cached address is a routing hint and may be reused by an unrelated host. It cannot grant trust. A missing key with retained approvals stops sync. **Reset pairing** is available with sync off, asks for confirmation, clears approvals before removing the old key and leaves the timer and history alone.
+
+## Transport and recovery
+
+TL1 remains independent of the app version. A new scanner accepts the original invitation. Use **Code for older versions** with old scanners or let the older app invite. The original form needs multicast. The optional TLS ALPN value `tl1-wake` enables exchanging listening ports and starting a round from either end. Older clients keep the one-second polling exchange. There is no plaintext fallback.
+
+Each round exchanges a digest and name. Matching state needs no snapshot. Otherwise, a length-prefixed Base64 snapshot of at most 70,000 bytes follows, with fixed version, five bounded settings, at most one session and bounded receipts. Check the digest, canonical UUIDs, ranges, byte count and dates before merging. Repeated deliveries are safe within the supported window. Two simultaneous dials resolve to one socket by fingerprint order.
+
+A durable edit wakes the peer without polling. A shared send task coalesces simultaneous wakeups. A merge prompts another digest comparison. Persistent disagreement falls back to heartbeats. A confirmed match for the current revision clears pending status. An in-flight older match cannot confirm a newer edit. After a crash, comparing the local hash with the peer’s stored confirmation restores the pending indication. **Connected** alone is insufficient evidence of agreement.
+
+A four-second outbound heartbeat, nine-second read timeout and 2.5-second connect timeout bound common idle failure paths. Failed cached dials back off with jitter up to 32 seconds. Fresh discovery after silence, route changes and successful authentication reset or bypass delays. Workers are bounded and duplicates per peer are suppressed. Reconnect may take longer after a long outage, especially with multicast blocked. If both addresses have changed and neither device can discover the other, restore discovery or remove the pairing on both ends and use a new code. Client isolation, VPN routing and firewalls can block even direct access.
+
+## What wins
+
+| Concurrent actions | Result |
+| --- | --- |
+| Change two presets | Merge each of the five fields separately. An untouched default has a zero stamp. |
+| Change the same preset, pause, resume or extend | Compare a time advanced past the latest observed edit and a UUID tie-breaker. Equal stamps also have deterministic value ordering. |
+| Start different timers offline | The later creation stamp wins the single current slot. The session ID breaks ties. Finished independent focuses can both count. |
+| Stop or complete versus pause or resume | A terminal state beats an active edit of the same session. Terminal edits compete by stamp. A known completion receipt also rules out a stale active copy. |
+| Finish the same focus twice | Merge by ID and keep the earliest completion. Reconcile a changed date instead of adding a second credit. Each receiver uses its local calendar day. |
+| Incorrect clocks | Peer stamps over five minutes ahead are refused, with a clock warning and automatic retry. Saved local receipts survive a rollback. A slow clock can still lose a concurrent edit. |
+
+This is a bounded current-state protocol. It does not keep a vector clock, a tombstone for every stopped timer, or a permanent global ledger. Backups replayed outside the receipt window, independently reconstructed old sessions, disconnection beyond retention and large clock corrections cannot be given unlimited exactly-once guarantees. Accurate clocks matter for shared deadlines. Local break-cycle position and lifetime totals can legitimately differ.
+
+## Storage and alerts
+
+Android serializes timer edits, wakeups and incoming merges under the timer mutex. Desktop uses one storage queue per running app. Commit timer, progress and replica together before publishing. Failed writes leave the previous committed state authoritative. Desktop files use private temporary files, a content flush and atomic replacement. This protects interrupted replacements and does not establish power-loss durability on every filesystem.
+
+Duration timers on Android use elapsed time when the boot ID matches. Desktop and reboot recovery use saved wall deadlines. Calendar countdowns keep their chosen deadline when the underlying event moves. A mirrored timer normally stays silent at completion. The starter owns the alert, so there is no automatic failover if that device is asleep. On Android the ongoing service and network access remain subject to system restrictions. On desktop quit closes sync.
+
+The implementation lives in [Discovery](core/src/main/kotlin/dev/calendarquiet/core/Discovery.kt), [Pairing](core/src/main/kotlin/dev/calendarquiet/core/Pairing.kt), [Nearby](core/src/main/kotlin/dev/calendarquiet/core/Nearby.kt) and [Replica](core/src/main/kotlin/dev/calendarquiet/core/Replica.kt). Changes to the allowlist, framing or merge rules need mixed-version and replay tests before release.
