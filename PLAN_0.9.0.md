@@ -34,5 +34,7 @@ Retain Swing, FlatLaf, MigLayout and the packaged JDK 17. The existing grid supp
 - 00:58 · Froze features for acceptance. Kept stable unchanged because real network, device power management and live calendar checks were still open.
 - 01:00 · The production-signed upgrade from the shipped Android APK preserved the paused session, presets, progress and an existing pairing. Both Linux packages opened the migrated profile.
 - 01:09 · Rechecked the fix for a missing desktop recovery warning reproduced on launch. Passed 124 core and 78 desktop tests, including all real-input tests. Interrupting a pairing required fresh approval. Both test clients stopped transmitting after sync was disabled.
+- 01:22 · Published the [release candidate](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1) from 221df1f.
+- 10:51 · Timer sync and calendar editing passed the owner’s checks. Proceed with 0.9.0 on all three platforms. Keep the candidate’s application code and document the remaining field checks separately.
 
-See [verification](VERIFICATION_0.9.0.md) for the final test matrix, acceptance limits and path to stable. The [candidate release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1) identifies the build commit, Mac workflow and downloads.
+See [verification](VERIFICATION_0.9.0.md) for test coverage and limitations. The [stable release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0) identifies the distribution commit, Mac workflow and downloads.

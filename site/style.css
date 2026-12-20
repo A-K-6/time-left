@@ -84,7 +84,6 @@ h3 small { margin-left: .5em }
 #views button:hover { border-color: var(--green) }
 #views button[aria-pressed=true] { background: var(--green); border-color: var(--green); color: white }
 .preview-link { display: inline-block; font-weight: 600; margin-top: 24px }
-.tour .caution { font-size: 14px }
 #screens { min-width: 0 }
 figure { margin: 0 }
 figure:not([hidden]) ~ figure:not([hidden]) { margin-top: 30px }
@@ -106,8 +105,8 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   #preview { gap: 22px }
   .tour { display: contents }
   .tour p { max-width: 60ch }
-  #views:not([hidden]), .preview-link { margin-top: 0 }
-  .candidate { order: 2 }
+  #views:not([hidden]) { margin-top: 0 }
+  .preview-link { margin-top: 0; order: 2 }
   .hero { gap: 24px }
   .hero small { font-size: 13px }
   .hero p { font-size: 17px }

@@ -1,6 +1,6 @@
 # Android guide
 
-This guide covers the Android app. [Candidate notes](../RELEASE_0.9.0_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [Release notes](../RELEASE_0.9.0_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## In 0.9
 

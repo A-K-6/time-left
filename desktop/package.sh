@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build self-contained preview packages. Run from any directory with JDK 17.
+# Build self-contained packages. Run from any directory with JDK 17.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-}" in

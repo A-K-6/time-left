@@ -1,8 +1,20 @@
-# Time Left 0.9.0-rc.1 verification
+# Time Left 0.9.0 verification
 
-**Decision · candidate for testing.** Keep [v0.8.0](https://github.com/A-K-6/time-left/releases/tag/v0.8.0) as Latest. The remaining physical and provider checks below block stable 0.9.0. The [candidate release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1) identifies the distribution commit, matching hosted Mac run and checksums. The release includes the unpublished calendar editor at b211f26 and Mac preview 33ed19c.
+**Release decision · December 20, 2026.** The owner reported successful timer sync and calendar editing and approved release on Android, macOS and Linux. See the [field checks](#field-checks) for network, device and provider scenarios that remain unverified.
 
-## Test results
+## Stable packages
+
+The [stable release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0) lists the exact source commit, Mac build, upgrade results and checksums. Application logic is unchanged from the [candidate](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1) at 221df1f, which includes the calendar editor at b211f26 and Mac preview 33ed19c.
+
+| Platform | Stable build | Upgrade check |
+| --- | --- | --- |
+| Android | `dev.calendarquiet` 0.9.0, code 17 | Match the production certificate and update over codes 15 and 16. |
+| Mac | `dev.calendarquiet.desktop` 0.9.0, build 9, installer 0.9.0.9 | Fresh Apple silicon install, Intel upgrade from 0.4.0 and Apple silicon upgrade from build 8. The PKG is unsigned and unnotarized. |
+| Linux | 0.9.0 portable and Debian 0.9.0-1 | Open existing profiles with both packages and verify revision ordering. |
+
+## Candidate test results
+
+These are the original candidate measurements. See the stable release for checks repeated on the distribution builds.
 
 | Scope | Passed | Failed / errors / skipped | Coverage |
 | --- | ---: | --- | --- |
@@ -51,11 +63,11 @@ Check each module's XML under `build/test-results/test` for failures, errors **a
 
 Corrections made during verification included a missed offline badge after restart, a one-second full-screen offset, a first-read birthday omission in an experimental provider optimization, a stale spoken widget action, a malformed completion flag that could replay a credit and a startup warning lost before the desktop window opened. Each was reproduced and checked again.
 
-## Installation evidence
+## Candidate installation evidence
 
 - **Android** · Optimized `dev.calendarquiet`, code 16, version 0.9.0-rc.1. Checked the APK with apksigner, aapt and 16 KiB zip alignment. The signer certificate SHA-256 matches the shipped code 15 APK, `f9ad31170beb5e197415c471917c82f94d7efdf4f7bff0db9267e6ce6dbb99c6`. A production-signed in-place emulator upgrade retained a paused nine-minute break, one-minute focus preset, one earned focus, local identity and pairing. It reconnected without a new code. The debug test runner separately covers legacy preferences, widgets, alarms and notifications. No Play submission.
 - **Linux** · DEB `0.9.0-0.rc.1` sorts after `0.4.0-1` and before `0.9.0-1`. Extracted the DEB and portable archive, checked declared dependencies, linked libraries, permissions, runtime mappings and application JARs. Both opened a 964 × 716 window under Xvfb with a synthetic 0.4.x profile. An overdue focus recovered once. Both retained presets, history, calendar visibility and the update preference. No system-wide install on the host.
-- **Mac** · The [source workflow](.github/workflows/check-macos-release.yml) pins the input commit and checks the same PKG on Apple silicon and Intel. It verifies `dev.calendarquiet.desktop`, short version 0.9.0, build 8, installer 0.9.0.8, both runtimes, the universal calendar helper, permissions, editor and a window owned by the process holding the app lock. The [first run](https://github.com/A-K-6/time-left/actions/runs/50561061365) opened a fresh Apple silicon install and upgraded the published 0.4.0 package on Intel with synthetic state. Only the run matching the distributed commit is eligible for the release. No Developer ID signature or notarization.
+- **Mac** · The [source workflow](.github/workflows/check-macos-release.yml) pins the input commit and checks the same PKG on Apple silicon and Intel. It verifies `dev.calendarquiet.desktop`, short version 0.9.0, build 8, installer 0.9.0.8, both runtimes, the universal calendar helper, permissions, editor and a window owned by the process holding the app lock. The [candidate run](https://github.com/A-K-6/time-left/actions/runs/50563730508) opened a fresh Apple silicon install and upgraded the published 0.4.0 package on Intel with synthetic state. No Developer ID signature or notarization.
 
 ## Visual review
 
@@ -63,9 +75,8 @@ Actual app windows and emulators used synthetic data. See [Today](site/screensho
 
 The narrow phone check used 1.35× text, dark appearance and animations off. The wide tablet used 1280 dp landscape, overlapping events and mixed Persian and English. Inspected selected-day navigation, large text, focus order and button labels. The website was exercised locally at 320, 390, 768, 960 and 1440 pixels, with keyboard controls and a separate JavaScript-disabled pass.
 
-## Before stable
+## Field checks
 
-1. **Real devices and networks.** On a phone, tablet, Mac and two Linux machines, compare approving IDs and scan a fresh QR code. Repeat the handoff above, including a Wi-Fi change, blocked multicast, sleep across expiry, process restart, offline revocation and disabling sync. Record OS versions, p95 propagation, discovery, reconnect, clock disagreement and alert ownership. Investigate missed edits or double credits before promotion.
+1. **Real devices and networks.** On a phone, tablet, Mac and two Linux machines, compare approving IDs and scan a fresh QR code. Repeat the handoff above, including a Wi-Fi change, blocked multicast, sleep across expiry, process restart, offline revocation and disabling sync. Record OS versions, p95 propagation, discovery, reconnect, clock disagreement and alert ownership. Investigate any missed edits or double credits.
 2. **Live calendars.** With disposable calendars, deny then grant Mac access. Check EventKit and Google read, create, move, single-occurrence edit, conflict, cancel and recovery from expired authorization. Verify hidden calendars remain hidden after restart. Confirm the review step before any guest effect, with no unsolicited invites. Measure local refresh separately from provider propagation.
 3. **Day-long behavior and accessibility.** Confirm alarm delivery, battery cost, background permission handling, reboot, an actual launcher widget and screen reader behavior. Include tablet rotation, split view, hardware keyboard, long mixed-script and RTL titles. Check the Mac menu, shortcuts and Linux tray on real desktops. No physical-device sign-off is claimed.
-4. **Promotion.** Resolve acceptance failures, use Android code above 16 and Mac build above 8, test upgrades from stable and this candidate, rebuild and verify every package and public link. Confirm that the stable feed offers 0.9.0 while idle. Keep the candidate tag immutable.

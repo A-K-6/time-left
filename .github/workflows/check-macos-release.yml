@@ -57,7 +57,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        include:
+          - runner: macos-15
+            previous: fresh
+          - runner: macos-15-intel
+            previous: v0.8.0
+            digest: ff69f75209f7ac4acff04dc8d5713cef04d6eee8d7a8f9d2e9811ffd97e07079
+            version: 0.4.0
+          - runner: macos-15
+            previous: v0.9.0-rc.1
+            digest: bfc87001e234202f76d3eef2ec178359692990c2ab6ab536da2b96b0722a1a4f
+            version: 0.9.0-rc.1
+    name: Launch on ${{ matrix.runner }} (${{ matrix.previous }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
@@ -72,6 +83,9 @@ jobs:
         env:
           SHA256: ${{ needs.package.outputs.digest }}
           TAG: ${{ inputs.tag }}
+          PREVIOUS: ${{ matrix.previous }}
+          PREVIOUS_SHA256: ${{ matrix.digest }}
+          PREVIOUS_VERSION: ${{ matrix.version }}
         run: |
           set -euo pipefail
           uname -m
@@ -79,13 +93,13 @@ jobs:
           app="/Applications/Time Left.app"
           test ! -e "$app"
           test ! -e "/Applications/Time Left Desktop.app"
-          # Exercise a fresh install and an in-place upgrade of the same installer.
+          # Both the previous stable and the RC must accept the same installer.
           state="$HOME/Library/Application Support/Time Left"
-          if [[ "$TAG" == source && $(uname -m) == x86_64 ]]; then
-            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.8.0/time-left-macos.pkg" -o previous.pkg
-            echo 'ff69f75209f7ac4acff04dc8d5713cef04d6eee8d7a8f9d2e9811ffd97e07079  previous.pkg' | shasum -a 256 -c -
+          if [[ "$TAG" == source && "$PREVIOUS" != fresh ]]; then
+            curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS/time-left-macos.pkg" -o previous.pkg
+            printf '%s  previous.pkg\n' "$PREVIOUS_SHA256" | shasum -a 256 -c -
             sudo -n installer -pkg previous.pkg -target /
-            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.4.0
+            test "$(unzip -p "$app/Contents/app/desktop.jar" time-left-version.txt)" = "$PREVIOUS_VERSION"
             mkdir -p "$(dirname "$state")"
             scripts/check-desktop-upgrade.sh seed "$state"
           fi
@@ -100,6 +114,9 @@ jobs:
               test "$value" = "$(plutil -extract "$key" raw desktop/packaging/Info.plist)"
             done
             jar="$app/Contents/app/desktop.jar"
+            version=$(plutil -extract CFBundleShortVersionString raw "$info")
+            build=$(plutil -extract CFBundleVersion raw "$info")
+            pkgutil --pkg-info dev.calendarquiet.desktop.pkg | grep -Fx "version: $version.$build"
             test "$(unzip -p "$jar" time-left-version.txt)" = "$(cat desktop/src/main/resources/time-left-version.txt)"
             unzip -tq "$jar" dev/calendarquiet/desktop/EventEditor.class
             lipo "$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
@@ -142,6 +159,6 @@ jobs:
           }
           fatalError("Time Left did not show a window")
           SWIFT
-          if [[ "$TAG" == source && $(uname -m) == x86_64 ]]; then
+          if [[ "$TAG" == source && "$PREVIOUS" != fresh ]]; then
             scripts/check-desktop-upgrade.sh check "$state"
           fi

@@ -4,27 +4,27 @@ Packaged desktop builds include a Java runtime. You can run them without an Andr
 
 For local pairing and offline testing, see the [Nearby devices guide](../docs/nearby-devices.md). Local sync and daily GitHub update checks are separate options in Settings. Both are off by default. Update checks send GitHub your IP address and a generic request header. You choose when to download and install.
 
-## 0.9.0-rc.1 for testing
+## Upgrading to 0.9.0
 
-Read the [release notes](../RELEASE_0.9.0_NOTES.md) and quit Time Left before upgrading from 0.4.x. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
+Read the [release notes](../RELEASE_0.9.0_NOTES.md) and quit Time Left before upgrading from 0.4.x or the 0.9.0 release candidate. Your existing calendars, visibility settings and timers use the same data folder. See the [calendar editing guide](../docs/desktop-calendar-editing.md) for gestures, keyboard shortcuts and sync behavior.
 
-**Time Left** is the main Mac app. The preview installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
+**Time Left** is the main Mac app. It installs as `Time Left.app`. If you still have the separate menu bar timer named `Time Left.app`, quit it and move it out of Applications first. The package checks the existing app identifier before installation. If you have 0.2.0, quit **Time Left Desktop** before launching **Time Left**. Both desktop versions use the same local data folder. The old bundle can remain on disk.
 
-## Release candidate downloads · 0.9.0-rc.1
+## Downloads · 0.9.0
 
-For the current stable desktop 0.4.0, use the [stable downloads](../README.md#download).
+Compare the downloaded file with the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.0/SHA256SUMS.txt).
 
 ### Mac
 
-1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-macos.pkg) for Apple silicon and Intel.
+1. [Download the Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-macos.pkg) for Apple silicon and Intel.
 2. Quit any running copy of Time Left. Double-click `time-left-macos.pkg` and follow the installer.
 3. Open **Time Left** in **Applications**.
 
-This preview is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
+This installer is unsigned and hasn’t been notarized. If macOS blocks it, see [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 ### Linux
 
-On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left_0.9.0-0.rc.1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
+On compatible x86-64 Debian or Ubuntu systems, [download and install the .deb](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left_0.9.0-1_amd64.deb) and open Time Left from the applications menu. For a portable copy, [download the archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-linux-x86_64.tar.gz), extract it and run `"./Time Left/bin/Time Left"` from the directory where you extracted it. Keep the whole folder together. The graphical app needs X11 or XWayland.
 
 ## Use the timer
 
@@ -60,7 +60,7 @@ In **Open calendar → Show in Time Left**, uncheck any calendars you want to hi
 
 Time Left listens for Mac calendar changes after you grant access. It also checks on return and about once a minute while the full window is visible. **Checked at** shows the last successful read. It cannot tell when Google last synced with your Mac.
 
-The released 0.4.0 build can read Mac calendars through **Use device calendars**. Editing through Apple Calendar requires the calendar editor included in 0.9. Neither route requires a Google Cloud project.
+You can read and edit events through Apple Calendar without setting up a Google Cloud project.
 
 ### Linux and calendar files
 
@@ -129,7 +129,7 @@ To make the installer on a Mac, run `desktop/packaging/macos-installer.sh` after
 
 ## Check a Mac release
 
-Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1). Run the following in the directory containing both files. Check that the installer reports `OK`.
+Download the installer and `SHA256SUMS.txt` from the [combined release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0). Run the following in the directory containing both files. Check that the installer reports `OK`.
 
 ```sh
 grep ' time-left-macos[.]pkg$' SHA256SUMS.txt | shasum -a 256 -c -

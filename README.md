@@ -12,29 +12,27 @@
 <p align="center">
   <a href="https://a-k-6.github.io/time-left/"><strong>Try a timer</strong></a> ·
   <a href="#download">Download</a> ·
-  <a href="#preview-09">Preview 0.9</a> ·
+  <a href="#getting-started">Getting started</a> ·
   <a href="docs/nearby-devices.md">Pair devices</a>
 </p>
 
 ## Download
 
-The current stable [v0.8.0 release](https://github.com/A-K-6/time-left/releases/tag/v0.8.0) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.8.0/SHA256SUMS.txt) before installing.
+The current stable [v0.9.0 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.0) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.0/SHA256SUMS.txt) before installing.
 
 | Platform | Version | Downloads |
 | --- | --- | --- |
-| Android 13+ · phones and tablets | 0.8.0 | [Signed APK](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-0.8.0.apk) |
-| macOS · Apple silicon and Intel | 0.4.0 | [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-macos.pkg) |
-| Linux · x86-64 with X11 or XWayland | 0.4.0 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left_0.4.0-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.8.0/time-left-linux-x86_64.tar.gz) |
+| Android 13+ · phones and tablets | 0.9.0 | [Signed APK](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-0.9.0.apk) |
+| macOS · Apple silicon and Intel | 0.9.0 | [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-macos.pkg) |
+| Linux · x86-64 with X11 or XWayland | 0.9.0 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left_0.9.0-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.0/time-left-linux-x86_64.tar.gz) |
 
 **Upgrading** — On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
 
 Optional daily GitHub checks offer stable releases while the app is open. Enable them in **Setup** on Android or **Settings** on desktop. You choose when to download and install.
 
-## Preview 0.9
+## Getting started
 
-**[0.9.0-rc.1](https://github.com/A-K-6/time-left/releases/tag/v0.9.0-rc.1) is for testing.** Physical Wi-Fi roaming, long background sessions and live Mac calendar changes still need confirmation. Read the [release notes](RELEASE_0.9.0_NOTES.md) and [verification report](VERIFICATION_0.9.0.md) before upgrading. An Android downgrade can require uninstalling and losing local data.
-
-[Android APK](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-0.9.0-rc.1.apk) · [Mac installer](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-macos.pkg) · [Linux DEB](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left_0.9.0-0.rc.1_amd64.deb) · [Portable Linux](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/time-left-linux-x86_64.tar.gz) · [SHA-256](https://github.com/A-K-6/time-left/releases/download/v0.9.0-rc.1/SHA256SUMS.txt)
+Time Left 0.9.0 brings your timer, daily goal and next meeting together on Today. You can upgrade in place from the previous release or the 0.9.0 release candidate. See the [release notes](RELEASE_0.9.0_NOTES.md) and [verification report](VERIFICATION_0.9.0.md) for platform limits.
 
 ![Today on Linux, with 52 free minutes and a suggested 45-minute focus](site/screenshots/today.png)
 
@@ -59,10 +57,10 @@ Optional usage reports read existing OS records on request. Android needs Usage 
 
 ## Build and test
 
-Use JDK 17. Check out the tag matching your download. For the candidate on Linux, run the following from a fresh clone.
+Use JDK 17. Check out the tag matching your download. For 0.9.0 on Linux, run the following from a fresh clone.
 
 ```sh
-git clone --branch v0.9.0-rc.1 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.0 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run

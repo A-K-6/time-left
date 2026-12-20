@@ -1,10 +1,10 @@
 # Next for Time Left
 
-## Before stable 0.9
+## Follow-up checks for 0.9
 
-1. Run the [physical acceptance checklist](VERIFICATION_0.9.0.md) on personal test devices and disposable calendars. In particular, verify Mac permission prompts, saves and guest review, Android QR capture, background survival, and Wi-Fi roaming. Record device and OS versions, observed delays, duplicate alerts and any failures.
+1. Run the [physical acceptance checklist](VERIFICATION_0.9.0.md#field-checks) on personal test devices and disposable calendars. In particular, verify Mac permission prompts, saves and guest review, Android QR capture, background survival, and Wi-Fi roaming. Record device and OS versions, observed delays, duplicate alerts and any failures.
 2. Repeat a workday on battery with local sync off, on with no peers, and on with paired peers. Record wakeups, idle energy and missed deadlines. Investigate the observed Android CPU and memory tradeoffs before promising efficiency gains.
-3. Keep the existing signing identity. Advance Android’s code and the Mac build number past the last distributed candidate. Rebuild, verify checksums, test candidate-to-stable upgrades and check the public feed. Decide whether to distribute a Developer ID signed and notarized Mac installer.
+3. Evaluate Developer ID signing and notarization for the Mac installer. Keep Android updates compatible with the existing production signing identity.
 
 ## Reliability beyond 0.9
 
