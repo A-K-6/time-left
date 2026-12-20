@@ -37,6 +37,22 @@ class TimerWindowTest {
         } finally { SwingUtilities.invokeAndWait { window.dispose() } }
     }
 
+    @Test fun aMissingLocalKeyShowsTheRecoveryHintOnFirstLaunch() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        folder.root.resolve("nearby.properties").writeText("enabled=true\npeer.test=Tablet\n")
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        // As in Main, loading precedes construction of the window on the event queue.
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model)
+            try {
+                window.showWindow()
+                assertTrue(window.contentPane.children().filterIsInstance<JButton>()
+                    .any { it.isShowing && it.text == "Devices · Check" })
+            } finally { window.dispose() }
+        }
+        assertFalse(folder.root.resolve("nearby.pem").exists())
+    }
+
     @Test fun fullAndMiniControlsShareOneTimer() = exercise { store, click ->
         click("15 min")
         click("Start focus")

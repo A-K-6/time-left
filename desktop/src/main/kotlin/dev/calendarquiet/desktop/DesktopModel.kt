@@ -12,9 +12,22 @@ internal class DesktopModel(
 ) : AutoCloseable {
     var onCommit: (DesktopState, DesktopState, Boolean) -> Unit = { _, _, _ -> }
     var onUpdate: () -> Unit = {}
+    // The initial notification can reach Swing before the window is constructed.
+    private var deviceHeading = "Devices"
     var onDevices: (String) -> Unit = {}
+        set(listener) {
+            field = listener
+            listener(deviceHeading)
+        }
     val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", initial.timers.replica, ::receive)
-    init { nearby.observeHeading { text -> SwingUtilities.invokeLater { onDevices(text) } } }
+    init {
+        nearby.observeHeading { text ->
+            SwingUtilities.invokeLater {
+                deviceHeading = text
+                onDevices(text)
+            }
+        }
+    }
     val session = DesktopSession(initial, store::save, nearby::record, nearby::changed) { before, next, finished ->
         SwingUtilities.invokeLater { onCommit(before, next, finished) }
     }
