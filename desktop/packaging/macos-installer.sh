@@ -18,6 +18,8 @@ done
 
 mkdir "$work/scripts"
 if [[ $app = "Time Left.app" ]]; then
+    # A stable build can upgrade a candidate with the same short version.
+    version="$version.$(plutil -extract CFBundleVersion raw "$info")"
     test -x "$work/root/$app/Contents/MacOS/Calendars"
     lipo "$work/root/$app/Contents/MacOS/Calendars" -verify_arch arm64 x86_64
     # Never overwrite the separate Swift menu-bar timer or an unrelated bundle.

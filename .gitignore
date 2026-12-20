@@ -22,6 +22,7 @@ play-service-account.json
 *.apk
 *.aab
 artifacts/
+dist/
 
 # Local Google desktop OAuth configuration
 client_secret*.json
