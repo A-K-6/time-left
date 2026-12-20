@@ -99,3 +99,11 @@ internal class Invitation private constructor(val code: String, val token: Strin
         }
     }
 }
+
+internal fun validPin(id: String): Boolean {
+    if (id.length != 43) return false
+    return runCatching {
+        val raw = Base64.getUrlDecoder().decode(id)
+        raw.size == 32 && Base64.getUrlEncoder().withoutPadding().encodeToString(raw) == id
+    }.getOrDefault(false)
+}

@@ -1,0 +1,6 @@
+{
+  "uuid": "time-left@calendarquiet.dev",
+  "name": "Time Left foreground app",
+  "description": "Allow session D-Bus clients to ask for your foreground app ID and name while unlocked and active. Enable only if you want app recording in Time Left. Disable this extension to revoke access.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
+}

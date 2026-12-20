@@ -1,5 +1,7 @@
 """Offline workflow checks. Run with python3 -B scripts/test_workflow.py."""
 import contextlib
+import json
+from zipfile import ZipFile
 import io
 import subprocess
 import tempfile
@@ -73,10 +75,33 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.check_run({**run, **change}, "macos", "abc")
 
+    def test_companions_are_installable_and_keep_desktop_permissions_narrow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            version = Path("desktop/src/main/resources/time-left-version.txt").read_text().strip()
+            names = release.companions(version)
+            release.package_companions(root, version)
+            self.assertEqual(sorted(names), sorted(p.name for p in root.iterdir()))
+            for name in names:
+                with ZipFile(root / name) as package:
+                    self.assertIsNone(package.testzip())
+                    self.assertFalse(any("test" in path or ".." in path for path in package.namelist()))
+                    if "browser" in name:
+                        manifest = json.loads(package.read("manifest.json"))
+                        self.assertEqual(manifest["version"], version)
+                        self.assertEqual("scripting" in manifest["permissions"], "android" in name)
+                        self.assertEqual(manifest.get("optional_host_permissions", []),
+                                         ["https://*/*"] if "android" in name else [])
+                        self.assertIn("background.js", package.namelist())
+                    elif "relay" in name:
+                        self.assertIn("server.py", package.namelist())
+                    else:
+                        self.assertIn("metadata.json", package.namelist())
+
     def test_manifest_rejects_missing_or_changed_download(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.assertEqual(len(release.assets("1.2.3")), 12)
+            self.assertEqual(len(release.assets("1.2.3")), 16)
             names = release.assets("1.2.3")
             for name in names:
                 (root / name).write_bytes(b"fixture")

@@ -1,6 +1,28 @@
+import AppKit
 import CoreGraphics
 import EventKit
 import Foundation
+
+// The foreground query never initializes EventKit or requests Calendar access.
+if CommandLine.arguments.dropFirst().first == "--foreground" {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+          let onConsole = session[kCGSessionOnConsoleKey as String] as? Bool else { exit(2) }
+    let input: [CGEventType] = [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown,
+                                .leftMouseDragged, .scrollWheel, .flagsChanged]
+    guard onConsole, session["CGSSessionScreenIsLocked"] as? Bool != true,
+          input.contains(where: {
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < 60
+          }),
+          let app = NSWorkspace.shared.frontmostApplication,
+          app.activationPolicy == .regular,
+          let id = app.bundleIdentifier ?? app.executableURL?.lastPathComponent else {
+        print("{}")
+        exit(0)
+    }
+    let item = ["id": id, "name": app.localizedName ?? id]
+    FileHandle.standardOutput.write(try JSONEncoder().encode(item))
+    exit(0)
+}
 
 struct Request: Decodable {
     let ranges: [[Int64]]

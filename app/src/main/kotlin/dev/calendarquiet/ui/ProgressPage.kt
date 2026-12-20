@@ -128,7 +128,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
                 }
             }
         }
-        item { DeviceUsage(context, selected, revision) }
+        item { DeviceUsage(context, selected, today, revision, ::chooseDay) { selectedIso = it.toString() } }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Level ${summary.level}", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)

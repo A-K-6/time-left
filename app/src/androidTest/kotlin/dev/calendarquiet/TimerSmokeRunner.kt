@@ -47,11 +47,12 @@ class TimerSmokeRunner : Instrumentation() {
         try {
             sounds.edit().putBoolean("on_start", false).putBoolean("on_finish", true).commit()
             runBlocking {
+                checkScreenUsage()
                 val ops = context.getSystemService(android.app.AppOpsManager::class.java)
                 if (ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
                         android.os.Process.myUid(), context.packageName) == android.app.AppOpsManager.MODE_ALLOWED) {
-                    val report = dev.calendarquiet.ui.readUsage(context, java.time.LocalDate.now())
-                    check(report.apps.all { it.second > 0 })
+                    val report = dev.calendarquiet.usage.readUsage(context, java.time.LocalDate.now())
+                    check(report.apps.all { it.ms > 0 && it.id.isNotBlank() })
                     check(report.apps.isNotEmpty() || (report.screen ?: 0) > 0)
                     messages.append("PASS: existing Android usage events produce a local report\n"); passed++
                 }

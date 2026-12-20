@@ -17,6 +17,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import dev.calendarquiet.NearbyService
 import dev.calendarquiet.core.Device
 import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
+import dev.calendarquiet.core.validRelayAddress
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.*
 import java.io.File
@@ -40,6 +43,8 @@ internal fun DevicesDialog(onClose: () -> Unit) {
     var error by remember { mutableStateOf(false) }
     var revoking by remember { mutableStateOf<Device?>(null) }
     var resetting by remember { mutableStateOf(false) }
+    var editingRelay by remember { mutableStateOf(false) }
+    var confirmLinks by remember { mutableStateOf(false) }
     val visible = rememberUiStarted(context)
     LaunchedEffect(snapshot?.joining) { if (snapshot?.joining == true) input = "" }
     LaunchedEffect(visible, snapshot?.enabled, busy) {
@@ -90,7 +95,7 @@ internal fun DevicesDialog(onClose: () -> Unit) {
         }
         if (status.enabled || status.message != "Off") Text(status.message,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!status.enabled) Text("Share one timer, presets, goal and recent progress on your local network. Event titles, focus names and app usage stay private. Sync uses an ongoing notification.",
+        if (!status.enabled) Text("Share a timer, presets, goal and recent progress. Event titles and focus names stay private. Screen time sharing is a separate choice in Progress. Sync uses an ongoing notification.",
             style = MaterialTheme.typography.bodyMedium)
         val toggle = {
             val enable = !status.enabled
@@ -100,8 +105,12 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 else context.stopService(Intent(context, NearbyService::class.java))
             }
         }
-        if (status.enabled) OutlinedButton(enabled = !busy, onClick = toggle) { Text("Turn off local sync") }
-        else Button(enabled = !busy, onClick = toggle) { Text("Turn on local sync") }
+        if (status.enabled) OutlinedButton(enabled = !busy, onClick = toggle) { Text("Turn off sync") }
+        else {
+            if (status.meshEnabled) Text("Automatic links will resume.")
+            if (status.relay.isNotEmpty()) Text("Will also use relay · " + status.relay)
+            Button(enabled = !busy, onClick = toggle) { Text(if (status.relay.isEmpty()) "Turn on local sync" else "Turn on sync") }
+        }
         if (status.enabled && status.id == null) {
             TextButton(enabled = !busy, onClick = { perform { NearbyService.start(context) } }) { Text("Retry") }
         }
@@ -165,6 +174,20 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                 }
             }
         }
+        if (status.enabled && status.id != null && !status.joining && status.code == null) {
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Automatic links", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Switch(checked = status.meshEnabled, enabled = !busy,
+                    onCheckedChange = { confirmLinks = true },
+                    modifier = Modifier.semantics { contentDescription = "Automatic links" })
+            }
+            Text("Turn this on across your own devices. A phone paired with a Mac and tablet can link them without another code.",
+                style = MaterialTheme.typography.bodyMedium)
+            TextButton(enabled = !busy, onClick = { editingRelay = true }) {
+                Text(if (status.relay.isEmpty()) "Connect across networks" else "Relay · " + status.relay)
+            }
+        }
         if (error) Text("Couldn’t complete that step. Check your code, storage or network, then try again.",
             color = MaterialTheme.colorScheme.error)
         if (status.devices.isNotEmpty()) {
@@ -188,6 +211,8 @@ internal fun DevicesDialog(onClose: () -> Unit) {
                         }
                         Text(device.stateLabel(status.enabled), color = if (device.blocked && status.enabled)
                             MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        device.introducedBy?.let { Text("Linked through $it", style = MaterialTheme.typography.bodySmall) }
+                        if (device.relayed) Text("Connected by relay", style = MaterialTheme.typography.bodySmall)
                         Text(device.lastUpdate(maxOf(now, device.lastSync)), style = MaterialTheme.typography.bodySmall)
                         if (!device.online) device.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     }
@@ -204,9 +229,38 @@ internal fun DevicesDialog(onClose: () -> Unit) {
             Text("Only the device that started a timer normally gives its completion alert.", style = MaterialTheme.typography.bodySmall)
         }
     }
+    if (confirmLinks) {
+        val enable = snapshot?.meshEnabled != true
+        AlertDialog(onDismissRequest = { confirmLinks = false },
+            title = { Text(if (enable) "Enable automatic links?" else "Remove automatic links?") },
+            text = { Text(if (enable) "Devices you paired directly can introduce other devices you own. They exchange names, IDs and local connection addresses. Each linked device can change the timer and exchange screen time if both opt in."
+                else "This device will keep only the devices you paired manually. It will stop introducing them to one another.") },
+            confirmButton = { TextButton(onClick = {
+                confirmLinks = false
+                perform { nearby.setMeshEnabled(enable) }
+            }) { Text(if (enable) "Enable" else "Remove links") } },
+            dismissButton = { TextButton(onClick = { confirmLinks = false }) { Text("Cancel") } })
+    }
+    if (editingRelay) {
+        var address by remember { mutableStateOf(snapshot?.relay.orEmpty()) }
+        AlertDialog(onDismissRequest = { editingRelay = false }, title = { Text("Connect across networks") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Run a Time Left relay on a server you control. Enter its address on each paired device. Local connections take priority.")
+                OutlinedTextField(address, { address = it.take(259) }, Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Relay host and port") },
+                    placeholder = { Text("relay.example.org:42879") }, isError = !validRelayAddress(address))
+                Text("The relay sees IP addresses, a pair identifier and traffic timing. Your devices encrypt the data. Clear the address to use only the local network.",
+                    style = MaterialTheme.typography.bodySmall)
+            } },
+            confirmButton = { TextButton(enabled = validRelayAddress(address) && !busy, onClick = {
+                editingRelay = false
+                perform { nearby.setRelay(address) }
+            }) { Text(if (address.isBlank()) "Use local only" else "Save relay") } },
+            dismissButton = { TextButton(onClick = { editingRelay = false }) { Text("Cancel") } })
+    }
     revoking?.let { device ->
         AlertDialog(onDismissRequest = { revoking = null }, title = { Text("Revoke " + device.displayName + "?") },
-            text = { Text("Stops direct sync with this device. Existing copies remain.") },
+            text = { Text("Removes this device and links it introduced. To add it again, pair manually. Copies on other devices remain.") },
             confirmButton = { TextButton(onClick = { revoking = null; perform { nearby.revoke(device.id) } }) { Text("Revoke") } },
             dismissButton = { TextButton(onClick = { revoking = null }) { Text("Cancel") } })
     }

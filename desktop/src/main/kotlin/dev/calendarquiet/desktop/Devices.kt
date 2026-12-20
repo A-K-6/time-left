@@ -3,6 +3,7 @@ package dev.calendarquiet.desktop
 import dev.calendarquiet.core.Nearby
 import dev.calendarquiet.core.NearbyStatus
 import dev.calendarquiet.core.PairingQr
+import dev.calendarquiet.core.validRelayAddress
 import java.awt.Dimension
 import java.awt.image.BufferedImage
 import java.io.File
@@ -111,7 +112,7 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                     busy = false
                     progress.foreground = if (result.isSuccess) muted else warning
                     progress.text = when (result.exceptionOrNull()) {
-                        null -> "Local network only"
+                        null -> if (status.relay.isEmpty()) "Local network only" else "Local network and optional relay"
                         is java.io.IOException -> "Check storage and network access. Try again."
                         else -> "Check the code, device name or image and try again."
                     }
@@ -124,6 +125,26 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                     render(status, code, image)
                 }
             }
+        }
+    }
+
+    private fun editRelay(current: String) {
+        val field = JTextField(current, 28).apply { accessibleContext.accessibleName = "Relay host and port" }
+        val text = arrayOf("Run a Time Left relay on a server you control.",
+            "Enter the same address on each paired device.",
+            "Local connections take priority. Clear the address for local only.",
+            "Relay host and port, e.g. relay.example.org:42879", field,
+            "The relay sees IP addresses, a pair identifier and traffic timing.",
+            "Your devices encrypt the data.")
+        while (JOptionPane.showConfirmDialog(this, text, "Connect across networks",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            val value = field.text
+            if (validRelayAddress(value)) {
+                submit { nearby.setRelay(value) }
+                return
+            }
+            JOptionPane.showMessageDialog(this, "Use a host name or IPv4 address and port, without a URL path.",
+                "Check the relay address", JOptionPane.WARNING_MESSAGE)
         }
     }
 
@@ -141,11 +162,13 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
         if (!status.enabled) {
             body.add(label("One timer across your devices", 18, strong = true), "gaptop 10")
             note("Share timers, presets, goals and recent focus progress.")
-            note("Event titles, focus names and application usage stay private.")
-            note("Only devices you approve can connect. No account is needed.")
-            body.add(action("Turn on local sync") { nearby.enable(true) }.primary(), "align left, h 46!, gaptop 8")
+            note("Screen time sharing is a separate choice in History.")
+            note("Calendar details and focus names stay private.")
+            if (status.meshEnabled) note("Automatic links will resume.")
+            if (status.relay.isNotEmpty()) note("Relay · " + status.relay)
+            body.add(action(if (status.relay.isEmpty()) "Turn on local sync" else "Turn on sync") { nearby.enable(true) }.primary(), "align left, h 46!, gaptop 8")
         } else {
-            body.add(action("Turn off local sync") { nearby.enable(false) }, "align left")
+            body.add(action("Turn off sync") { nearby.enable(false) }, "align left")
             if (!status.joining && code == null) status.id?.let { note("Your device ID · " + it.take(10)) }
         }
         if (status.message != "Off") note(status.message)
@@ -190,6 +213,27 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
                     }
                 })
                 note("The device that starts a timer normally gives the completion alert.")
+                body.add(JSeparator())
+                body.add(label("Automatic links", 16, strong = true), "split 2, growx")
+                body.add(button(if (status.meshEnabled) "Turn off" else "Enable") {
+                    val enable = !status.meshEnabled
+                    val text = if (enable) arrayOf(
+                        "Turn this on across your own devices. Devices you pair",
+                        "directly can introduce their other paired devices.",
+                        "They share device names, IDs and local addresses.",
+                        "Linked devices can change timers and exchange screen",
+                        "time if both enable sharing.")
+                    else arrayOf("Keep only manually paired devices and stop introducing",
+                        "them to one another? This removes automatic links here.")
+                    val choice = if (enable) "Enable" else "Remove links"
+                    if (JOptionPane.showOptionDialog(this, text, "Automatic links",
+                            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                            arrayOf("Cancel", choice), "Cancel") == 1) submit { nearby.setMeshEnabled(enable) }
+                }.quiet().apply { accessibleContext.accessibleName = "Automatic links" })
+                note(if (status.meshEnabled) "On · Devices you pair can introduce your other devices."
+                    else "Link your Mac and tablet through a paired phone without another code.")
+                body.add(button("Connect across networks…") { editRelay(status.relay) }, "align left")
+                if (status.relay.isNotEmpty()) note("Relay · " + status.relay)
             }
         }
         if (status.devices.isNotEmpty()) {
@@ -200,13 +244,16 @@ private class DeviceWindow(parent: JFrame, private val nearby: Nearby) : JDialog
             body.add(label(peer.name, 15, strong = true), "split 2, growx, wmin 0")
             body.add(button("Revoke") {
                 if (JOptionPane.showConfirmDialog(this, arrayOf(label("Stop syncing directly with " + peer.displayName + "?"),
-                        label("Existing copies remain on each device.")), "Revoke device", JOptionPane.YES_NO_OPTION)
+                        label("Links it introduced will also be removed."),
+                        label("Copies on other devices remain. Pair manually to add it back.")), "Revoke device", JOptionPane.YES_NO_OPTION)
                     == JOptionPane.YES_OPTION) submit { nearby.revoke(peer.id) }
             }.quiet().apply { foreground = warning })
             val color = when { peer.current -> accent; peer.blocked && status.enabled -> warning; else -> ink }
             body.add(label(peer.stateLabel(status.enabled), 14, color, true))
             body.add(label(peer.lastUpdate(), 13, muted).also { lastUpdates[peer.id] = it }, "split 2, growx")
             note("ID · " + peer.id.take(10))
+            peer.introducedBy?.let { note("Linked through $it") }
+            if (peer.relayed) note("Connected by relay")
             if (!peer.online) peer.detail?.let { note(it) }
         }
         if (status.canReset) {

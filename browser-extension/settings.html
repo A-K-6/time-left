@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Time Left · Site time</title>
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <main>
+    <header><span>Time Left</span><strong id="state">Off</strong></header>
+    <h1>Site time</h1>
+    <p id="status" role="status">Checking settings…</p>
+    <p id="android" hidden>Open this extension on each page to grant temporary access. For automatic timing, you can separately allow access to all HTTPS pages. Time Left checks only whether the page is visible and focused.</p>
+    <button id="automatic" hidden>Allow automatic HTTPS timing</button>
+    <form autocomplete="off">
+      <label for="token">Time Left token</label>
+      <input id="token" type="password" maxlength="64" autocomplete="off" spellcheck="false"
+             autocapitalize="off" placeholder="Paste token from the app" aria-describedby="hint">
+      <small id="hint">Enable Sites in Time Left on this device to get your token.</small>
+      <button id="submit" disabled>Enable site time</button>
+    </form>
+    <button id="pause" hidden>Pause</button>
+    <button id="forget" hidden>Turn off and forget token</button>
+    <footer>Only the focused site’s domain, including subdomains, and active time go to Time Left on this device. Private tabs are skipped. The app can share daily totals with linked devices if you enable sharing there.</footer>
+  </main>
+</body>
+</html>

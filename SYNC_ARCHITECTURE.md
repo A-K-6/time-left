@@ -4,13 +4,14 @@
 
 ## Boundary
 
-Local sync starts off. Every device keeps its own state and works without an account, internet connection or coordinator. Pairwise links form a graph. A phone can carry committed changes between two networks without either computer seeing the other. Approvals stay on the two directly paired devices. Anyone with access to an approved device can change or forward shared state.
+Local sync starts off. Every device keeps its own state and works without an account, internet connection or coordinator. Pairwise links form a graph. A phone can carry committed changes between two networks without either computer seeing the other. Approvals are pairwise. The optional automatic linking feature delegates introductions to consenting manual peers. Anyone with access to an approved device can change or forward shared state.
 
 | Shared after approval | Kept local |
 | --- | --- |
 | Device name, current timer ID, kind, timestamps, state, pause remainder | Timer and event titles, raw calendars, visibility, invalidation tokens, guest details |
 | Focus, short and long break lengths, long-break interval, daily goal | Boot clock, cycle position, sounds, appearance, alerts, permissions, update settings |
-| Up to 1,000 focus IDs and completion instants in 30 days | Earlier personal records, lifetime totals, usage, quiet rules, notification content, OAuth and private keys |
+| Up to 1,000 focus IDs and completion instants in 30 days | Earlier personal records, lifetime totals, raw usage events, quiet rules, notification content, OAuth and private keys |
+| With separate consent at both ends, seven days of per-device screen, app and site summaries | Distraction marks, browser tokens, previews and previously received reports |
 
 A timer running at opt-in can join the timeline. A new focus completed entirely with sharing off stays private. Turning sync off pauses network traffic. It preserves keys, approvals and receipts, and does not undo changes already shared. Resuming can send changed presets and changes to a previously shared session.
 
@@ -21,6 +22,14 @@ A timer running at opt-in can join the timeline. A new focus completed entirely 
 3. TLS checks the expected certificate on a dial. The inviting side admits unknown client certificates only during the invitation window. The requester presents the one-use token and a name inside TLS. The owner checks the displayed ID before approving. Changes flow only after the directly connected peer has been approved and saved. Both sides authenticate subsequent connections against pinned identities.
 4. Offers and joins expire after two minutes on a monotonic clock. Cancelling, disabling or revoking clears the current offer and pending request. Active and in-progress links close on disable. A revoked device has to pair again. Remove it on **every directly connected peer**. Revocation cannot recall copies or prevent another trusted device from forwarding them.
 5. The local trust file keeps names, pins, the last confirmed state hash, sync times and private endpoints learned from authenticated connections. A cached address is a routing hint and may be reused by an unrelated host. It cannot grant trust. A missing key with retained approvals stops sync. **Reset pairing** is available with sync off, asks for confirmation, clears approvals before removing the old key and leaves the timer and history alone.
+
+## Automatic links and reports
+
+Peers that negotiate `tl2-links` can exchange introduction and report consent flags on an authenticated connection. The older protocol remains available without those features. Each [manual link](core/src/main/kotlin/dev/calendarquiet/core/DeviceLinks.kt) can introduce consenting manual peers by name and pin, with a private routing hint when applicable. Automatic links cannot act as introducers. The local trust file records the introducing pin separately and persists revoked IDs. A device can drop an introduction when the introducer withdraws it. Removing an introducer removes its dependent links.
+
+[Report exchange](core/src/main/kotlin/dev/calendarquiet/core/ReportExchange.kt) sends a full local summary after mutual opt-in or reconnection. During normal operation it checks for changes every 30 seconds. Cached reports are keyed by authenticated peer and replaced on receipt. There is no forwarding of received reports. The sender retains its own date boundaries. Each day is capped at 512 apps and 512 domains. See [retention and controls](docs/screen-time.md).
+
+A configured [relay](relay/README.md) matches two outbound sockets by pair identifier. Only saved identities are eligible. The usual mutually authenticated TLS connection runs over the matched stream. A local connection takes priority. The relay keeps no offline queue.
 
 ## Transport and recovery
 

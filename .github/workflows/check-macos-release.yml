@@ -118,6 +118,7 @@ jobs:
           name: macos-native
       - name: Install into Applications and verify the window
         env:
+          SOURCE_TAG: ${{ inputs.tag }}
           SHA256: ${{ needs.package.outputs.digest }}
           ARM_SHA256: ${{ needs.package.outputs.arm64 }}
           INTEL_SHA256: ${{ needs.package.outputs.x86_64 }}
@@ -202,6 +203,16 @@ jobs:
           if [[ -d "$app" ]]; then
             test -x "$app/Contents/MacOS/Calendars"
             codesign --verify "$app/Contents/MacOS/Calendars"
+            if [[ "$SOURCE_TAG" == source ]]; then
+              # Do not log the CI session's app name. An idle session returns {}.
+              python3 - "$app/Contents/MacOS/Calendars" <<'PY'
+          import json, subprocess, sys
+          reply = subprocess.check_output([sys.argv[1], "--foreground"], timeout=8)
+          sample = json.loads(reply)
+          assert sample == {} or (set(sample) == {"id", "name"} and all(
+              isinstance(value, str) and value for value in sample.values()))
+          PY
+            fi
           else
             app="/Applications/Time Left Desktop.app"
           fi

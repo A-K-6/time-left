@@ -8,7 +8,8 @@ import javax.net.ssl.*
 
 data class Device(val id: String, val name: String, val lastSync: Long = 0, val online: Boolean = false,
                   val pending: Boolean = false, val detail: String? = null, val blocked: Boolean = false,
-                  val connecting: Boolean = false) {
+                  val connecting: Boolean = false, val introducedBy: String? = null,
+                  val relayed: Boolean = false) {
     override fun toString() = "Device(online=$online, pending=$pending, blocked=$blocked)"
     val current get() = online && !pending && lastSync > 0
     val displayName get() = "$name · ${id.take(10)}"
@@ -38,7 +39,7 @@ data class Device(val id: String, val name: String, val lastSync: Long = 0, val 
 }
 data class NearbyStatus(val enabled: Boolean, val name: String, val message: String,
                         val devices: List<Device>, val request: Device?, val code: String?, val id: String?, val joining: Boolean,
-                        val canReset: Boolean = false) {
+                        val canReset: Boolean = false, val meshEnabled: Boolean = false, val relay: String = "") {
     override fun toString() = "NearbyStatus(enabled=$enabled, trusted=${devices.size}, online=${devices.count { it.online }}, " +
         "request=${request != null}, inviting=${code != null}, joining=$joining)"
     val heading get() = when {
@@ -59,6 +60,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     }
     private val prefs = loaded.getOrDefault(Properties())
     private var loadProblem = loaded.exceptionOrNull()
+    val screenTime = ScreenTime(directory)
+    private var links = DeviceLinks.load(prefs)
+    private val meshEnabled get() = links.automatic
+    private var relay = prefs.getProperty("relay")?.let { runCatching { RelayAddress.parse(it) }.getOrNull() }
     private val keyFile = directory.resolve("nearby.pem")
     private var hasKey = !java.nio.file.Files.notExists(keyFile.toPath())
     private var identityProblem = false
@@ -67,14 +72,18 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     // The timer is the source of truth. A process kill can prevent close() from
     // persisting a pending bit, but cannot change the last hash the peer confirmed.
     private val agreements = mutableMapOf<String, String>()
-    private val peers = prefs.stringPropertyNames().filter { it.startsWith("peer.") }.associate {
-        val id = it.drop(5)
+    private val peers = prefs.stringPropertyNames().filter { key ->
+        key.startsWith("peer.") || (key.startsWith("linked.") && meshEnabled &&
+            links.via[key.removePrefix("linked.")]?.let { prefs.containsKey("peer.$it") } == true)
+    }.associate {
+        val id = it.substringAfter('.')
         val confirmed = prefs.getProperty("agreed.$id")
         if (confirmed != null) agreements[id] = confirmed
         id to Device(id, prefs.getProperty(it), prefs.getProperty("last.$id")?.toLongOrNull() ?: 0,
             pending = if (confirmed != null && initial != null) confirmed != initial.hash
                 else prefs.getProperty("pending.$id").toBoolean())
     }.toMutableMap()
+    init { screenTime.trustOnly(peers.keys) }
     private val endpoints = peers.keys.mapNotNull { peer ->
         prefs.getProperty("endpoint.$peer")?.let(::endpoint)?.let { peer to it }
     }.toMap().toMutableMap()
@@ -109,15 +118,21 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }
     }
 
-    private fun save(savedName: String = name, savedEnabled: Boolean = enabled, removing: String? = null, reset: Boolean = false) {
+    private fun save(savedName: String = name, savedEnabled: Boolean = enabled, reset: Boolean = false,
+                     savedLinks: DeviceLinks = links, savedPeers: Collection<Device> = peers.values,
+                     savedRelay: RelayAddress? = relay) {
         if (loadProblem != null && !reset) throw IOException("Could not read nearby device settings", loadProblem)
         val data = Properties()
         data.setProperty("enabled", savedEnabled.toString())
         data.setProperty("name", savedName)
         data.setProperty("port", if (reset) "0" else port.toString())
-        if (!reset) peers.values.forEach {
-            if (it.id == removing) return@forEach
-            data.setProperty("peer." + it.id, it.name)
+        if (!reset) {
+            savedLinks.save(data)
+            savedRelay?.let { data.setProperty("relay", it.text) }
+        }
+        if (!reset) savedPeers.forEach {
+            // Older versions ignore automatic links instead of treating them as manual approvals.
+            data.setProperty((if (it.id in savedLinks.via) "linked." else "peer.") + it.id, it.name)
             agreements[it.id]?.let { hash -> data.setProperty("agreed." + it.id, hash) }
             endpoints[it.id]?.let { address -> data.setProperty("endpoint." + it.id, address.literal()) }
             if (it.pending) data.setProperty("pending." + it.id, "true")
@@ -151,20 +166,24 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         }, peers.values.map { device ->
             val online = device.id in connected
             val connecting = !online && network?.connecting(device.id) == true
-            device.copy(online = online, connecting = connecting, detail = when {
+            device.copy(online = online, connecting = connecting,
+                introducedBy = links.via[device.id]?.let { peers[it]?.name },
+                relayed = online && network?.relayed(device.id) == true, detail = when {
                 network == null -> null
                 online && device.pending -> "Waiting for sync confirmation"
                 online -> null
                 device.detail != null -> device.detail
                 connecting -> "Checking the saved device ID"
+                relay != null -> "Waiting for a local connection or relay"
                 else -> "Waiting for this device on the local network"
             })
         }, request, offer?.code, network?.id, joining != null,
-            canReset = !enabled && (hasKey || identityProblem || peers.isNotEmpty() || loadProblem != null))
+            canReset = !enabled && (hasKey || identityProblem || peers.isNotEmpty() || loadProblem != null),
+            meshEnabled = meshEnabled, relay = relay?.text.orEmpty())
     }
 
     @Synchronized fun rename(value: String) {
-        val next = clean(value)
+        val next = deviceName(value)
         save(savedName = next)
         name = next
         network?.wake()
@@ -251,30 +270,67 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
     }
 
     private fun trust(device: Device) {
-        require(peers.size < 16)
-        peers[device.id] = device.copy(pending = true)
-        try { save() } catch (e: IOException) { peers.remove(device.id); throw e }
+        require(peers.size < MAX_PEERS)
+        val next = links.approve(device.id)
+        val added = device.copy(pending = true)
+        save(savedLinks = next, savedPeers = peers.values + added)
+        links = next
+        peers[device.id] = added
+        screenTime.trustOnly(peers.keys)
         updateHeading()
     }
 
-    @Synchronized fun revoke(id: String) {
-        save(removing = id)
-        cancel()
-        peers.remove(id)
-        agreements.remove(id)
-        endpoints.remove(id)
-        connected.remove(id)
-        network?.drop(id)
+    // Store the entire new approval set before admitting the first new pin.
+    private fun applyLinks(next: DeviceLinks, offers: List<Introduction> = emptyList(), revoke: String? = null) {
+        if (next == links && revoke == null) return
+        val removed = (links.via.keys - next.via.keys) + listOfNotNull(revoke)
+        val added = offers.filter { it.id in next.via && it.id !in peers }
+        val remaining = peers.filterKeys { it !in removed }.values
+        val incoming = added.map { Device(it.id, it.name, pending = true) }
+        save(savedLinks = next, savedPeers = remaining + incoming)
+        links = next
+        for (id in removed) {
+            peers.remove(id)
+            agreements.remove(id)
+            endpoints.remove(id)
+            connected.remove(id)
+            network?.drop(id)
+        }
+        for (device in incoming) peers[device.id] = device
+        screenTime.trustOnly(peers.keys)
         updateHeading()
+        network?.wake()
+    }
+
+    @Synchronized fun setMeshEnabled(enabled: Boolean) {
+        applyLinks(if (enabled) links.copy(automatic = true) else links.disabled())
+    }
+
+    @Synchronized fun setRelay(value: String) {
+        val next = value.takeUnless { it.isBlank() }?.let(RelayAddress::parse)
+        if (next?.text == relay?.text) return
+        save(savedRelay = next)
+        relay = next
+        network?.relayChanged()
+    }
+
+    @Synchronized fun revoke(id: String) {
+        require(id in peers)
+        applyLinks(links.revoke(id), revoke = id)
+        cancel()
     }
 
     // Called only after explicit confirmation. Commit a disabled, empty trust list
     // first so even a crash cannot attach old approvals to a replacement key.
     @Synchronized fun resetPairing() {
         check(!enabled && network == null)
+        if (screenTime.sharing) screenTime.enableSharing(false)
         save(reset = true)
+        links = DeviceLinks()
+        relay = null
         loadProblem = null
         peers.clear()
+        screenTime.trustOnly(emptySet())
         agreements.clear()
         endpoints.clear()
         port = 0
@@ -287,17 +343,18 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         updateHeading()
     }
 
-    private fun clean(value: String) = value.trim().also {
-        require(it.length in 1..32 && it.none { c -> c.isISOControl() || c == '<' || c == '>' ||
-            Character.getType(c) == Character.FORMAT.toInt() })
-    }
-
     private inner class Network(private val identity: Identity) : AutoCloseable {
         val id = identity.id
         private val pool = ThreadPoolExecutor(0, 40, 10, TimeUnit.SECONDS, SynchronousQueue(),
             ThreadFactory { work -> Thread(work, "Time Left nearby").apply { isDaemon = true } })
         private val dialing = ConcurrentHashMap.newKeySet<String>()
         private val retries = RetrySchedule()
+        // A relay waits independently of direct discovery. An available LAN
+        // connection always wins, even while the relay is waiting for a match.
+        private val tunnels = ConcurrentHashMap<String, Socket>()
+        private val relayedSockets = ConcurrentHashMap.newKeySet<SSLSocket>()
+        private val retryRelayAt = mutableMapOf<String, Long>()
+        private val relayFailures = mutableMapOf<String, Int>()
         // Include pending handshakes so disabling also closes unauthenticated sockets.
         private val sockets = ConcurrentHashMap<SSLSocket, String>()
         private val rounds = mutableMapOf<SSLSocket, FutureTask<Replica>>()
@@ -342,18 +399,24 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     }
                     val status = runCatching { discovery.announce(advertise) }.getOrDefault("Waiting for a private network")
                     sockets.keys.forEach { socket ->
-                        if (socket.isConnected && !discovery.local(socket.inetAddress)) runCatching { socket.close() }
+                        if (socket.isConnected && socket !in relayedSockets && !discovery.local(socket.inetAddress))
+                            runCatching { socket.close() }
                     }
                     synchronized(this@Nearby) {
                         if (network !== this) return@dispatch
                         message = status
-                        if (discovery.networkChanged) retries.clear()
+                        if (discovery.networkChanged) {
+                            retries.clear()
+                            retryRelayAt.clear()
+                            relayFailures.clear()
+                        }
                         expire()
                         joining?.let(::retry)
                         if (tick++ % 2 == 0) {
                             endpoints.forEach { (peer, address) ->
                                 if (discovery.local(address.address)) dial(peer, listOf(address))
                             }
+                            if (tick > 1) relay?.let { route -> peers.keys.forEach { tryRelay(it, route) } }
                             wake(heartbeat = true)
                         }
                     }
@@ -366,12 +429,67 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             if (invite.endpoints.isNotEmpty()) dial(invite.peer, invite.endpoints)
         }
 
-        fun connecting(peer: String) = peer in dialing
+        fun connecting(peer: String) = peer in dialing || tunnels.containsKey(peer)
+
+        fun relayed(peer: String) = connected[peer]?.let { it in relayedSockets } == true
+
+        fun tryHint(peer: String, hint: InetSocketAddress) {
+            if (discovery.local(hint.address)) dial(peer, listOf(hint))
+        }
+
+        fun relayChanged() {
+            retryRelayAt.clear()
+            relayFailures.clear()
+            tunnels.values.forEach { runCatching { it.close() } }
+        }
+
+        // Called with the Nearby lock. Only already pinned peers can use a relay.
+        private fun tryRelay(peer: String, route: RelayAddress) {
+            if (peer in connected || tunnels.containsKey(peer) ||
+                retryRelayAt[peer]?.let { System.nanoTime() - it < 0 } == true) return
+            val raw = Socket()
+            tunnels[peer] = raw
+            if (!dispatch {
+                try {
+                    route.meet(raw, id, peer)
+                    synchronized(this@Nearby) {
+                        check(trusted(peer) && route === relay && peer !in connected)
+                    }
+                    val client = id < peer
+                    val context = identity.context(peer) { it == peer }
+                    val secure = context.socketFactory.createSocket(raw, raw.inetAddress.hostAddress,
+                        raw.port, true) as SSLSocket
+                    secure.useClientMode = client
+                    if (!client) secure.needClientAuth = true
+                    relayedSockets.add(secure)
+                    try {
+                        session(secure, peer.takeIf { client }, null, peer)
+                    } finally { relayedSockets.remove(secure) }
+                } finally {
+                    runCatching { raw.close() }
+                    synchronized(this@Nearby) {
+                        tunnels.remove(peer, raw)
+                        if (trusted(peer) && relay === route && peer !in connected) {
+                            val failures = (relayFailures[peer] ?: 0).coerceAtMost(4)
+                            relayFailures[peer] = failures + 1
+                            val delay = TimeUnit.SECONDS.toNanos(2L shl failures)
+                            retryRelayAt[peer] = System.nanoTime() + delay -
+                                ThreadLocalRandom.current().nextLong(delay / 3)
+                            peers[peer] = peers.getValue(peer).copy(
+                                detail = "Retrying. Check the relay address and both devices’ connections.")
+                        }
+                    }
+                }
+            }) {
+                tunnels.remove(peer, raw)
+                raw.close()
+            }
+        }
 
         private fun dial(peer: String, addresses: List<InetSocketAddress>, announced: Boolean = false) {
             synchronized(this@Nearby) {
                 expire()
-                if (network !== this || peer in connected || peer in dialing) return
+                if (network !== this || (peer in connected && !relayed(peer)) || peer in dialing) return
                 if (peer in peers) {
                     if (!retries.ready(peer, addresses.first(), announced)) return
                 } else if (joining?.peer != peer) return
@@ -402,6 +520,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     }
                 } catch (error: IOException) {
                     synchronized(this@Nearby) {
+                        if (network === this && relayed(peer)) retries.failed(peer, addresses.first())
                         if (network === this && peer !in connected) {
                             val blocked = error is SSLException
                             val advice = if (blocked) "Check both clocks. If unpaired, revoke here and pair again."
@@ -419,12 +538,13 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
 
         private fun trusted(peer: String) = network === this && enabled && peer in peers
 
-        private fun session(socket: SSLSocket, target: String?, address: InetSocketAddress?) = socket.use {
-            sockets[socket] = target.orEmpty()
+        private fun session(socket: SSLSocket, target: String?, address: InetSocketAddress?,
+                            relayPeer: String? = null) = socket.use {
+            sockets[socket] = relayPeer ?: target.orEmpty()
             try {
                 check(network === this)
                 if (address != null) socket.connect(address, 2500)
-                talk(socket, target)
+                talk(socket, target, relayPeer)
             } finally {
                 synchronized(this@Nearby) {
                     rounds.remove(socket)
@@ -434,16 +554,20 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             }
         }
 
-        private fun talk(socket: SSLSocket, target: String?) {
+        private fun talk(socket: SSLSocket, target: String?, relayPeer: String?) {
             socket.soTimeout = 9000
             socket.tcpNoDelay = true
             // ALPN is optional. Old TL1 clients and servers negotiate no extension.
-            socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf("tl1-wake") }
+            socket.sslParameters = socket.sslParameters.apply { applicationProtocols = arrayOf("tl2-links", "tl1-wake") }
             socket.startHandshake()
-            val wakeable = socket.applicationProtocol == "tl1-wake"
+            val extended = socket.applicationProtocol == "tl2-links"
+            val wakeable = extended || socket.applicationProtocol == "tl1-wake"
             val peer = digest(socket.session.peerCertificates.first().encoded)
             require(target == null || target == peer)
-            require(discovery.attached(socket.inetAddress))
+            if (relayPeer == null) require(discovery.attached(socket.inetAddress))
+            else synchronized(this@Nearby) {
+                require(extended && peer == relayPeer && trusted(peer) && tunnels[peer]?.isClosed == false)
+            }
             sockets[socket] = peer
             val input = DataInputStream(BufferedInputStream(socket.inputStream))
             val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
@@ -465,7 +589,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     }
                     return
                 }
-                val remoteName = clean(input.readUTF())
+                val remoteName = deviceName(input.readUTF())
                 synchronized(this@Nearby) {
                     expire()
                     if (!trusted(peer)) {
@@ -476,7 +600,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 }
             } else {
                 val token = input.readUTF()
-                val remoteName = clean(input.readUTF())
+                val remoteName = deviceName(input.readUTF())
                 val approved = synchronized(this@Nearby) {
                     expire()
                     if (!trusted(peer) && network === this && token == offer?.token && request == null) {
@@ -501,8 +625,14 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 check(trusted(peer))
                 // If both peers dial simultaneously, keep the same connection at both ends.
                 val existing = connected[peer]
-                if (existing != null && (existing.useClientMode == outgoing || outgoing != (id < peer))) return
-                if (remotePort != null) {
+                if (existing != null) {
+                    if (relayPeer != null) return
+                    if (!relayed(peer) && (existing.useClientMode == outgoing || outgoing != (id < peer))) return
+                }
+                if (relayPeer == null) runCatching { tunnels[peer]?.close() }
+                retryRelayAt.remove(peer)
+                relayFailures.remove(peer)
+                if (remotePort != null && relayPeer == null) {
                     val address = InetSocketAddress(socket.inetAddress, remotePort)
                     if (endpoints.put(peer, address) != address) save()
                 }
@@ -511,11 +641,11 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 connected.put(peer, socket).also { updateHeading() }
             }
             previousLink?.close()
-            sync(socket, peer, input, output, wakeable)
+            sync(socket, peer, input, output, wakeable, extended)
         }
 
         private fun sync(socket: SSLSocket, peer: String, input: DataInputStream,
-                         output: DataOutputStream, wakeable: Boolean) {
+                         output: DataOutputStream, wakeable: Boolean, extended: Boolean) {
             val outgoing = socket.useClientMode
             // The socket identity also invalidates queued work after a revoke,
             // disable, or replacement connection to the same device.
@@ -524,17 +654,63 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 action()
             }
 
+            val reports = ReportExchange(screenTime, input, output, outgoing)
+            fun features(): Int = (if (links.mayIntroduce(peer)) 1 else 0) or
+                (if (!screenTime.sharing) 0 else if (reports.needsReport) 6 else 2)
+            fun exchange(local: Int, remote: Int, remoteName: String) {
+                val flags = local and remote
+                val mutual = flags and 1 != 0
+                val offers = if (mutual) {
+                    val eligible = connectedPeer {
+                        if (!links.mayIntroduce(peer)) emptyList() else peers.values.filter {
+                            it.id != peer && it.id in links.willing && links.mayIntroduce(it.id)
+                        }.map {
+                            val address = endpoints[it.id]?.takeIf { a ->
+                                !relayed(peer) && !relayed(it.id) && it.id in connected && discovery.local(a.address)
+                            }
+                            Introduction(it.id, it.name, address)
+                        }
+                    }
+                    output.sendIntroductions(eligible)
+                    input.readIntroductions(id, peer)
+                } else emptyList()
+                connectedPeer {
+                    if (links.mayIntroduce(peer)) {
+                        val candidates = offers.filter { it.id != joining?.peer && it.id != request?.id }
+                        val next = links.receive(peer, peers.keys, candidates.map { it.id }.toSet().takeIf { mutual })
+                        applyLinks(next, candidates)
+                        // A first dial can precede reciprocal approval. Refresh hints after
+                        // roaming as well, but let mutual TLS establish the saved address.
+                        for (candidate in candidates) {
+                            if (links.via[candidate.id] == peer)
+                                candidate.address?.let { tryHint(candidate.id, it) }
+                        }
+                    }
+                }
+                reports.exchange(flags and 2 != 0, remote and 4 != 0) { payload ->
+                    connectedPeer {
+                        if (payload == null) screenTime.forget(peer)
+                        else screenTime.receive(peer, remoteName, payload)
+                    }
+                }
+            }
+
             var agreed = -1L
             var retrying = false
             while (true) {
                 // Both peers can start a TL1 round. The reader and the wake
                 // task share one send, even on simultaneous edits.
+                var offered = 0
                 val sendHash = FutureTask {
                     val state = transact { local -> connectedPeer { Replica.snapshot(local) } }
                     val replica = requireNotNull(state.replica)
                     val currentName = connectedPeer { name }
                     output.writeUTF(replica.hash)
                     output.writeUTF(currentName)
+                    if (extended) {
+                        offered = connectedPeer { features() }
+                        output.writeByte(offered)
+                    }
                     output.flush()
                     replica
                 }
@@ -547,7 +723,8 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     sendHash.get()
                 }
                 val remoteHash = input.readUTF()
-                val remoteName = clean(input.readUTF())
+                val remoteName = deviceName(input.readUTF())
+                val remoteFlags = if (extended) input.readUnsignedByte().also { require(it in 0..7) } else 0
                 sendHash.run()
                 val localReplica = sendHash.get()
                 val matches = localReplica.hash == remoteHash
@@ -602,6 +779,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     agreed = if (!matches && !retrying) -1 else version
                     retrying = !matches
                 }
+                if (extended) exchange(offered, remoteFlags, remoteName)
                 if (!wakeable && outgoing) Thread.sleep(1000)
             }
         }
@@ -618,11 +796,15 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
 
         fun drop(peer: String) {
             retries.forget(peer)
+            retryRelayAt.remove(peer)
+            relayFailures.remove(peer)
+            runCatching { tunnels[peer]?.close() }
             sockets.forEach { (socket, remote) -> if (remote == peer) runCatching { socket.close() } }
         }
 
         override fun close() {
             discovery.close()
+            relayChanged()
             server.close()
             sockets.keys.forEach { runCatching { it.close() } }
             pool.shutdownNow()

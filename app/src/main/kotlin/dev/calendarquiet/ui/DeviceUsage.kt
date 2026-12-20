@@ -1,61 +1,202 @@
 package dev.calendarquiet.ui
 
-import android.app.AppOpsManager
-import android.app.usage.UsageEvents.Event
-import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
-import android.os.Process
-import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.MINUTE
-import dev.calendarquiet.core.UsageHistory
+import dev.calendarquiet.core.ScreenDay
+import dev.calendarquiet.core.ScreenTime
+import dev.calendarquiet.core.UsageItem
+import dev.calendarquiet.quietApp
+import dev.calendarquiet.usage.AndroidUsage
+import dev.calendarquiet.usage.readUsage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
-internal data class Report(val screen: Long?, val apps: List<Pair<String, Long>>)
+private data class Review(
+    val reports: List<ScreenDay>, val markedApps: Set<String>, val markedSites: Set<String>,
+    val options: UsageOptions, val preview: Boolean
+)
 
-internal fun readUsage(context: Context, date: LocalDate): Report {
-    val zone = ZoneId.systemDefault()
-    fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
-    val start = midnight(date)
-    val end = minOf(System.currentTimeMillis(), midnight(date.plusDays(1)))
-    val records = context.getSystemService(UsageStatsManager::class.java)
-        .queryEvents(midnight(date.minusDays(1)), end) ?: error("No history")
-    val screen = UsageHistory(start, end)
-    val apps = UsageHistory(start, end)
-    val event = Event()
-    while (records.hasNextEvent()) {
-        records.getNextEvent(event)
-        val time = event.timeStamp
-        when (event.eventType) {
-            Event.SCREEN_INTERACTIVE -> screen.transition("screen", time, true)
-            Event.SCREEN_NON_INTERACTIVE, Event.DEVICE_SHUTDOWN, Event.DEVICE_STARTUP -> {
-                screen.closeAll(time)
-                apps.closeAll(time)
+private fun loadReview(context: Context, date: LocalDate, preview: Boolean): Review {
+    val nearby = context.quietApp.timers.nearby
+    val log = nearby.screenTime
+    val status = AndroidUsage.refresh(context, log)
+    val options = UsageOptions(log.monitoring, log.sitesEnabled, log.sitesListening, log.sharing, nearby.enabled, status)
+    val once = preview && status.allowed && !log.monitoring
+    val reports = log.reports(date).map { day ->
+        if (!once || !day.local) return@map day
+        val snapshot = readUsage(context, date)
+        day.copy(screenMs = snapshot.screen, apps = snapshot.apps,
+            distractingMs = snapshot.apps.filter { log.isMarked(it.id, false) }.sumOf { it.ms })
+    }
+    check(reports.any { it.local })
+    fun marks(site: Boolean) = reports.flatMap { if (site) it.sites else it.apps }
+        .map { it.id }.filter { log.isMarked(it, site) }.toSet()
+    return Review(reports, marks(false), marks(true), options, once)
+}
+
+@Composable
+internal fun DeviceUsage(context: Context, date: LocalDate, today: LocalDate, revision: Int,
+                        chooseDay: () -> Unit, select: (LocalDate) -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    val visible = rememberUiStarted(context)
+    OutlinedCard {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Screen time", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    if (!expanded) UsageHint("Apps and sites by day and device")
+                }
+                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide" else "Review") }
             }
-            Event.ACTIVITY_RESUMED -> apps.transition(event.packageName, time, true)
-            Event.ACTIVITY_PAUSED -> apps.transition(event.packageName, time, false)
+            if (!expanded || !visible) return@Column
+            val formatter = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { select(date.minusDays(1)) }, enabled = date > today.minusDays(364),
+                    modifier = Modifier.width(48.dp).semantics { contentDescription = "Previous day" },
+                    contentPadding = PaddingValues(0.dp)) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+                TextButton(onClick = chooseDay, modifier = Modifier.weight(1f)) {
+                    Text(if (date == today) "Today · ${date.format(formatter)}" else date.format(formatter))
+                }
+                TextButton(onClick = { select(date.plusDays(1)) }, enabled = date < today,
+                    modifier = Modifier.width(48.dp).semantics { contentDescription = "Next day" },
+                    contentPadding = PaddingValues(0.dp)) { Text("›", style = MaterialTheme.typography.headlineSmall) }
+            }
+            UsageReview(context, date, revision, settings) { settings = it }
         }
     }
-    val pm = context.packageManager
-    return Report(screen.totals()["screen"], apps.totals().entries.sortedByDescending { it.value }.map { (id, ms) ->
-        val name = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(id, 0)).toString() }.getOrDefault(id)
-        name to ms
-    })
+}
+
+@Composable
+private fun UsageReview(context: Context, date: LocalDate, revision: Int, settings: Boolean,
+                        showSettings: (Boolean) -> Unit) {
+    val app = context.quietApp
+    val log = app.timers.nearby.screenTime
+    var device by rememberSaveable { mutableStateOf<String?>(null) }
+    var preview by remember(date, revision) { mutableStateOf(false) }
+    var review by remember(date, revision) { mutableStateOf<Result<Review>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(date, revision, refresh, preview, busy) {
+        if (busy) return@LaunchedEffect
+        while (true) {
+            val result = withContext(AndroidUsage.dispatcher) { runCatching { loadReview(app, date, preview) } }
+            review = result
+            val data = result.getOrNull() ?: break
+            val options = data.options
+            if (data.preview || !(options.monitoring || options.sharing || options.sites)) break
+            delay(if (options.sharing || options.sites) 10_000 else MINUTE)
+        }
+    }
+    fun change(action: ScreenTime.() -> Unit) {
+        if (busy) return
+        busy = true
+        failed = false
+        // A confirmed change must finish even if the user leaves Progress immediately.
+        app.scope.launch(AndroidUsage.dispatcher) {
+            val result = runCatching { log.action() }
+            withContext(Dispatchers.Main) {
+                failed = result.isFailure
+                busy = false
+                refresh++
+            }
+        }
+    }
+
+    val data = review?.getOrNull()
+    if (data == null) {
+        if (review == null) UsageHint("Reading screen time…")
+        else {
+            UsageHint(if (preview) "Android’s history is unavailable." else "Couldn’t open screen time data.")
+            TextButton(onClick = { preview = false; refresh++ }) { Text("Retry saved report") }
+        }
+        return
+    }
+    val options = data.options
+    val chosen = data.reports.firstOrNull { it.deviceId == device }
+    val day = chosen ?: data.reports.first { it.local }
+    if (device != null && chosen == null && options.sharing)
+        UsageHint("No report from the selected device for this day. Showing this device.")
+    val localPreview = day.local && data.preview
+    if (data.reports.size > 1) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            data.reports.forEach { report ->
+                FilterChip(selected = report == day, onClick = { device = if (report.local) null else report.deviceId },
+                    label = { Text(if (report.local) "This device" else report.deviceName) })
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(if (day.local) "This device" else day.deviceName, style = MaterialTheme.typography.labelLarge)
+            UsageHint(when {
+                !day.local -> "Shared daily summary"
+                localPreview -> "Preview · Only marks are saved"
+                !options.monitoring -> "App monitoring off"
+                !options.status.allowed -> "Paused · Usage Access needed"
+                else -> "App monitoring on"
+            })
+        }
+        OutlinedButton(onClick = { showSettings(true) }) { Text("Manage") }
+    }
+    if (failed) Text("Couldn’t save your change. Try again.", color = MaterialTheme.colorScheme.error)
+    if (day.local) {
+        when {
+            !options.status.allowed -> UsageAccess(context, options.monitoring)
+            !options.monitoring -> TextButton(onClick = { preview = !preview }) {
+                Text(if (localPreview) "Close preview" else "Preview Android usage without saving")
+            }
+            !options.status.imported -> UsageHint("Couldn’t update today’s Android usage. Saved totals may be incomplete.")
+        }
+        if (options.monitoring && options.status.allowed && !options.status.scheduled)
+            UsageHint("Background updates unavailable. Open Time Left to refresh.")
+        if (options.sharing && data.reports.size == 1) UsageHint("No shared reports for this day.")
+        if (!localPreview && date < LocalDate.now().minusDays(29)) UsageHint("Saved screen time covers the last 30 days.")
+    }
+    if (!localPreview && day.updatedAt > 0) {
+        val updated = Instant.ofEpochMilli(day.updatedAt).atZone(ZoneId.systemDefault())
+        UsageHint("Updated ${updated.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))}")
+    }
+    ReportDetails(day, data, busy, onSites = { showSettings(true) }) { id, site, value ->
+        change { mark(id, site, value) }
+    }
+    if (settings) UsageSettings(context, options, busy, failed, onClose = { showSettings(false) },
+        onChange = { action -> preview = false; change(action) },
+        onDelete = {
+            preview = false
+            device = null
+            change {
+                clear()
+                AndroidUsage.reset(app)
+            }
+        })
 }
 
 private fun duration(ms: Long): String {
     val minutes = ms / MINUTE
     return when {
+        ms == 0L -> "0 min"
         minutes == 0L -> "<1 min"
         minutes < 60 -> "$minutes min"
         else -> "${minutes / 60} h ${minutes % 60} min"
@@ -63,61 +204,86 @@ private fun duration(ms: Long): String {
 }
 
 @Composable
-internal fun DeviceUsage(context: Context, date: LocalDate, revision: Int) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val foreground = rememberUiStarted(context)
-    var refresh by remember { mutableIntStateOf(0) }
-    val allowed = remember(foreground, revision, expanded, refresh) {
-        expanded && foreground && context.getSystemService(AppOpsManager::class.java)
-            .checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) ==
-            AppOpsManager.MODE_ALLOWED
-    }
-    var report by remember(date, revision, allowed) { mutableStateOf<Result<Report>?>(null) }
-    LaunchedEffect(date, revision, allowed, refresh) {
-        if (!allowed) return@LaunchedEffect
-        context.uiLifecycle().withVisibleUi {
-            report = withContext(Dispatchers.IO) { runCatching { readUsage(context, date) } }
-            if (date == LocalDate.now()) {
-                delay(MINUTE)
-                refresh++
-            }
+private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, onSites: () -> Unit,
+                          onMark: (String, Boolean, Boolean) -> Unit) {
+    var sites by rememberSaveable { mutableStateOf(false) }
+    var all by remember(day.deviceId, day.date, sites) { mutableStateOf(false) }
+    val options = data.options
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (day.local) "Screen on" else "Screen time", style = MaterialTheme.typography.labelLarge)
+            Text(day.screenMs?.let(::duration) ?: "Unavailable", style = MaterialTheme.typography.headlineSmall)
+            HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .2f))
+            Text("Distracting apps · " + if (day.apps.isEmpty()) "—" else duration(day.distractingMs),
+                style = MaterialTheme.typography.bodyMedium)
+            Text("Distracting sites · " + if (day.sites.isEmpty()) "—" else duration(day.distractingSiteMs),
+                style = MaterialTheme.typography.bodyMedium)
         }
     }
-    var unavailable by remember { mutableStateOf(false) }
-    OutlinedCard {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Device usage", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide" else "View") }
-            }
-            if (!expanded || !foreground) return@Column
-            if (!allowed) {
-                Text("Allow Usage Access to read Android’s existing history. No background tracking or saved usage logs.")
-                TextButton(onClick = {
-                    unavailable = runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }.isFailure
-                }) { Text("Open Usage Access") }
-                if (unavailable) Text("Open Special app access in Settings and select Usage access.")
-                return@Column
-            }
-            val result = report
-            val data = result?.getOrNull()
-            Text("Activity on $date", style = MaterialTheme.typography.labelLarge)
-            when {
-                result == null -> Text("Reading device history…")
-                data == null -> Text("Android usage history is unavailable.")
-                data.screen == null && data.apps.isEmpty() -> Text("No history available for this day.")
-                else -> {
-                    data.screen?.let { Text("Screen on · " + duration(it), style = MaterialTheme.typography.titleLarge) }
-                    Text("Foreground apps · Android retains recent events only. Times may be partial or overlap.",
-                        style = MaterialTheme.typography.bodySmall)
-                    data.apps.take(10).forEach { (name, ms) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(name, Modifier.weight(1f))
-                            Text(duration(ms))
-                        }
-                    }
-                }
-            }
+    UsageHint("Times may be partial. Apps can overlap in split screen, and site time overlaps browser time.")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf("Apps", "Sites").forEachIndexed { index, label ->
+            SegmentedButton(selected = sites == (index == 1), onClick = { sites = index == 1 },
+                shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(label) }
         }
     }
+    val items = remember(day, sites) { (if (sites) day.sites else day.apps).sortedByDescending { it.ms } }
+    val marked = if (sites) data.markedSites else data.markedApps
+    if (sites && day.local) {
+        UsageHint(when {
+            !options.sites -> "Site collection is off. Android Usage Access can’t see URLs."
+            options.listening -> "Listening for the browser companion on this device."
+            else -> "Browser companion unavailable. Check site settings."
+        })
+        TextButton(onClick = onSites) { Text("Browser companion settings") }
+    }
+    if (items.isEmpty()) {
+        UsageHint(if (sites) "No site data for this day." else "No app data for this day.")
+        return
+    }
+    val duplicates = remember(items) { items.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }
+    val label = if (sites) "sites" else "apps"
+    val row = @Composable { item: UsageItem ->
+        UsageRow(item, items.first().ms, item.name in duplicates, item.id in marked, busy) {
+            onMark(item.id, sites, it)
+        }
+    }
+    UsageHint("Check a row to mark it as distracting. Bars compare time with the top entry.")
+    items.take(5).forEach { row(it) }
+    if (items.size > 5) TextButton(onClick = { all = true }) { Text("Show all ${items.size} $label") }
+    if (all) AlertDialog(onDismissRequest = { all = false }, title = { Text("All $label") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item { UsageHint("Check a row to mark it as distracting.") }
+                items(items, key = { it.id }) { row(it) }
+            }
+        }, confirmButton = { TextButton(onClick = { all = false }) { Text("Done") } })
+}
+
+@Composable
+private fun UsageRow(item: UsageItem, max: Long, duplicate: Boolean, marked: Boolean, busy: Boolean,
+                     onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value = marked, enabled = !busy, role = Role.Checkbox, onValueChange = onChange)
+        .semantics { stateDescription = if (marked) "Distracting" else "Not marked as distracting" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.name, Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content))
+                Text(duration(item.ms), style = MaterialTheme.typography.labelMedium)
+            }
+            if (duplicate) UsageHint(item.id)
+            LinearProgressIndicator(progress = { item.ms.toFloat() / max.coerceAtLeast(1L) },
+                modifier = Modifier.fillMaxWidth().clearAndSetSemantics { }, drawStopIndicator = {},
+                color = if (marked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.outlineVariant)
+        }
+        Checkbox(checked = marked, enabled = !busy, onCheckedChange = null)
+    }
+}
+
+@Composable
+internal fun UsageHint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

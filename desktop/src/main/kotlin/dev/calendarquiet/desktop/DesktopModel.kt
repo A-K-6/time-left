@@ -20,6 +20,7 @@ internal class DesktopModel(
             listener(deviceHeading)
         }
     val nearby = Nearby(store.directory.toFile(), if (mac) "Mac" else "Linux", initial.timers.replica, ::receive)
+    val foreground = ForegroundRecorder(nearby.screenTime)
     init {
         nearby.observeHeading { text ->
             SwingUtilities.invokeLater {
@@ -48,7 +49,9 @@ internal class DesktopModel(
         updates.close()
         // Release the single-instance lock after all accepted writes have finished.
         session.finish {
-            try { nearby.close() } finally { release() }
+            try { nearby.close() } finally {
+                try { foreground.close() } finally { release() }
+            }
         }
     }
 }

@@ -1,0 +1,63 @@
+package dev.calendarquiet.core
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.util.concurrent.TimeUnit
+
+/** One instance per authenticated socket. A new connection always exchanges a full snapshot. */
+internal class ReportExchange(
+    private val store: ScreenTime,
+    private val input: DataInputStream,
+    private val output: DataOutputStream,
+    private val outgoing: Boolean,
+) {
+    private var active: Boolean? = null
+    private var previous: ByteArray? = null
+    private var lastCheck = 0L
+
+    private var receivedAt = -1L
+    val needsReport get() = receivedAt != store.consentRevision
+
+    fun exchange(agreed: Boolean, requested: Boolean, apply: (ByteArray?) -> Unit) {
+        if (!agreed) {
+            if (active != false) runCatching { apply(null) }
+            active = false
+            previous = null
+            receivedAt = -1
+            return
+        }
+        active = true
+        // Changes to the main timer can wake this connection many times per second.
+        // Refresh activity at most twice a minute. A zero length means unchanged.
+        fun send() {
+            val now = System.nanoTime()
+            val next = if (requested || previous == null || now - lastCheck >= TimeUnit.SECONDS.toNanos(30)) {
+                lastCheck = now
+                store.outgoing()
+            } else null
+            if (next != null && (requested || next !== previous) && store.sharing) {
+                output.writeInt(next.size)
+                output.write(next)
+                previous = next
+            } else output.writeInt(0)
+            output.flush()
+        }
+        fun receive() {
+            val size = input.readInt().also { require(it in 0..MAX_REPORT) }
+            if (size > 0) {
+                val revision = store.consentRevision
+                val payload = ByteArray(size).also(input::readFully)
+                try {
+                    apply(payload)
+                    receivedAt = revision
+                } catch (_: java.io.IOException) {
+                    // A read-only profile can still receive timer edits. Retry the report later.
+                    receivedAt = -1
+                }
+            }
+        }
+        if (outgoing) send()
+        receive()
+        if (!outgoing) send()
+    }
+}

@@ -1,16 +1,18 @@
 # Android guide
 
-This guide covers the Android app. [Release notes](../RELEASE_0.9.1_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [Release notes](../RELEASE_0.9.2_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1.apk) and choose **Install** or **Update**. If you already have 0.9.1, you can keep it.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2.apk) and choose **Install** or **Update**.
 
-If you know your device’s ABI, these standalone APKs each save about 50 KB. Install one file. All use the same release certificate.
+If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.1/time-left-0.9.1-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.2/time-left-0.9.2-x86.apk)
 
-## In 0.9.1
+## In 0.9.2
+
+On Today, tap the progress bar and choose **Screen time → Review → Manage** to record daily totals or share them with your other devices. [Screen time and browser setup](screen-time.md) covers Usage Access, background updates, private site tokens and deletion. Under **Devices**, enable **Automatic links** on all devices for introductions through a phone, or configure a [relay across networks](nearby-devices.md#connect-across-networks).
 
 **Today** opens on your timer. If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over. The app keeps your usual lengths.
 
@@ -100,7 +102,7 @@ v0.4.0 improves countdown presentation and reduces unnecessary work. See [perfor
 4. Edit the starter Focus rule or add a rule. Select calendars, timing, reminder text and apps to snooze.
 5. Put the marker in an event, turn automation on, and inspect **Rules → View quiet schedule**. Enabling automation also applies rules to events already underway.
 
-Calendar Quiet reads calendar data already synced to Android. The Internet permission supports optional [nearby sync](nearby-devices.md) and daily release checks on GitHub. Both are off by default in **Setup**. Time Left has no Google OAuth client on Android, hosted sync service or analytics. Sync freshness depends on the calendar account's own sync settings.
+Calendar Quiet reads calendar data already synced to Android. The Internet permission supports optional [device sync and relay connections](nearby-devices.md), the local browser companion and daily release checks on GitHub. Each starts off. Time Left has no Google OAuth client on Android, hosted sync service or analytics. Sync freshness depends on the calendar account's own sync settings.
 
 ## Background behavior
 

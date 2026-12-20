@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 sys.dont_write_bytecode = True
 import check
@@ -28,11 +29,40 @@ def apk_name(name, version):
     return name.replace("app", f"time-left-{version}").replace("-release-unsigned", "")
 
 
+def companions(version):
+    return [f"time-left-{name}-{version}.zip" for name in
+            ("browser", "browser-firefox-android", "relay", "gnome")]
+
+
+def package_companions(directory, version):
+    """Build archives from an explicit allowlist. Exclude local files and test fixtures."""
+    def archive(name, source, paths, generated=None):
+        with ZipFile(directory / name, "x") as package:
+            for path in paths:
+                package.writestr(ZipInfo(path), Path(source, path).read_bytes(), compress_type=ZIP_DEFLATED)
+            for path, content in (generated or {}).items():
+                package.writestr(ZipInfo(path), content, compress_type=ZIP_DEFLATED)
+
+    desktop, android, relay, gnome = companions(version)
+    browser = Path("browser-extension")
+    common = ["background.js", "settings.html", "settings.js", "settings.css", "README.md"]
+    manifest = json.loads((browser / "manifest.json").read_text())
+    require(manifest["version"] == version, "Browser version mismatch")
+    archive(desktop, browser, common + ["manifest.json"])
+    manifest["permissions"] = ["activeTab", "scripting", "storage", "idle", "alarms"]
+    manifest["optional_host_permissions"] = ["https://*/*"]
+    manifest["browser_specific_settings"]["gecko_android"] = {"strict_min_version": "142.0"}
+    del manifest["background"]["service_worker"]
+    archive(android, browser, common, {"manifest.json": json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"})
+    archive(relay, "relay", ["server.py", "README.md"])
+    archive(gnome, "desktop/gnome", ["metadata.json", "extension.js", "README.md"])
+
+
 def assets(version):
     return [apk_name(name, version) for name in APKS] + [
         "time-left-macos.pkg", "time-left-macos-arm64.pkg", "time-left-macos-x86_64.pkg",
         "time-left-linux-x86_64.tar.gz", "time-left-linux-aarch64.tar.gz",
-        f"time-left_{version}-1_amd64.deb", f"time-left_{version}-1_arm64.deb"]
+        f"time-left_{version}-1_amd64.deb", f"time-left_{version}-1_arm64.deb"] + companions(version)
 
 
 def manifest(directory, names):
@@ -149,7 +179,8 @@ def main():
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             target = Path(tmp)
             collect(target, sha, args.linux, args.macos)
-            require({p.name for p in target.iterdir()} == set(names[len(APKS):]), "Unexpected desktop packages")
+            package_companions(target, version)
+            require({p.name for p in target.iterdir()} == set(names[len(APKS):]), "Unexpected package set")
             sign(unsigned, target, version, args.sign)
             (target / sums.name).write_text(manifest(target, names))
             target.rename(packages)
@@ -162,7 +193,7 @@ def main():
         require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == sha,
                 "Tag must already point at the reviewed commit")
         subprocess.run(["gh", "release", "create", tag, "-R", REPO, "--verify-tag",
-                        "--notes-file", f"RELEASE_{version}_NOTES.md", sums,
+                        "--title", f"Time Left {version}", "--notes-file", f"RELEASE_{version}_NOTES.md", sums,
                         *(packages / name for name in names)], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         for name in [sums.name, *names]:

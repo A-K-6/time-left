@@ -212,7 +212,9 @@ internal class TimerWindow(private val model: DesktopModel, enablePanel: Boolean
             add(JLabel(ImageIcon(logo(34))))
             add(label("Time Left", 20, strong = true))
             add(devices)
-            add(button("History") { showHistory(this@TimerWindow) { state.timers.focusFinishedAt } }.quiet())
+            add(button("History") {
+                showHistory(this@TimerWindow, recorder = model.foreground) { state.timers.focusFinishedAt }
+            }.quiet())
             add(button("Mini timer") { setCompact(true) }.quiet().apply {
                 toolTipText = if (mac) "Mini timer (⌘⇧M)" else "Mini timer (Ctrl+Shift+M)"
             })

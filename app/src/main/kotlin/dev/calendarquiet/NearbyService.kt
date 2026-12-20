@@ -15,8 +15,8 @@ class NearbyService : Service() {
             NotificationChannel(channel, "Nearby devices", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(7812, Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_timer)
-            .setContentTitle("Time Left · Local sync")
-            .setContentText("Looking for paired devices on this network")
+            .setContentTitle("Time Left · Device sync")
+            .setContentText("Keeping your paired devices in sync")
             .setContentIntent(open).setOngoing(true).build())
         if (multicast == null) {
             multicast = applicationContext.getSystemService(WifiManager::class.java)

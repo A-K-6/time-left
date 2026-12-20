@@ -30,7 +30,7 @@ if [[ $platform == linux ]]; then
     if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
         jpackage --type deb --name "Time Left" --app-image "$build/Time Left" --dest "$build" \
             --app-version "$version" --linux-app-release "$revision" --linux-shortcut \
-            --linux-package-deps "python3-gi, gir1.2-ecal-2.0, evolution-data-server, gir1.2-dbusmenu-glib-0.4" --linux-package-name time-left \
+            --linux-package-deps "python3-gi, libxss1, x11-utils, gir1.2-ecal-2.0, evolution-data-server, gir1.2-dbusmenu-glib-0.4" --linux-package-name time-left \
             --linux-app-category utils --linux-menu-group Utility --vendor "Time Left" --icon "$build/TimeLeft.png" \
             --description "Focus, break and calendar countdowns"
         deb="$build/time-left_${version}-${revision}_${deb_arch}.deb"

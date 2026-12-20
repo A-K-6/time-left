@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import dev.calendarquiet.ui.QuietScreen
+import dev.calendarquiet.usage.AndroidUsage
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -66,6 +67,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         revision++
         refresh()
+        val app = quietApp
+        app.scope.launch(AndroidUsage.dispatcher) {
+            runCatching {
+                val log = app.timers.nearby.screenTime
+                if (log.monitoring) AndroidUsage.refresh(app, log)
+            }
+        }
     }
     private fun refresh() {
         quietApp.scope.launch { quietApp.automation.reconcile(fromUi = true) }
