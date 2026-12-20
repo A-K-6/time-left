@@ -107,6 +107,31 @@ class DesktopSessionTest {
         assertEquals(listOf(file.toFile()), folder.root.listFiles()!!.toList())
     }
 
+    @Test fun processExitInsideSnapshotWriteLeavesADurableTimerAndReceiptForTheNextLaunch() {
+        val directory = folder.root.toPath()
+        val disk = StateStore(directory)
+        val begin = DesktopState().start(TimerKind.FOCUS, now - 2*MINUTE, 1)
+        val finished = Replica.record(begin.timers, begin.tick(now).timers)
+        val active = DesktopState(finished).start(TimerKind.BREAK, now, 7)
+        val persisted = active.copy(timers = Replica.record(finished, active.timers))
+        disk.save(persisted)
+        val classpath = listOf(InterruptedWrite::class.java, StateStore::class.java, Unit::class.java, TimerState::class.java)
+            .map { java.io.File(it.protectionDomain.codeSource.location.toURI()) }.distinct()
+            .joinToString(java.io.File.pathSeparator)
+        val process = ProcessBuilder(java.io.File(System.getProperty("java.home"), "bin/java").path, "-cp", classpath,
+            InterruptedWrite::class.java.name, directory.toString()).redirectErrorStream(true).start()
+        try {
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS))
+            assertEquals(process.inputStream.bufferedReader().readText(), 29, process.exitValue())
+        } finally { process.destroyForcibly() }
+        val restored = StateStore(directory).load()
+        assertEquals(persisted, restored)
+        assertEquals(1, restored.timers.completedToday(now - MINUTE))
+        assertEquals(restored.timers, Replica.merge(restored.timers, finished.replica!!))
+        disk.save(restored.togglePause(now + 1))
+        assertNotNull(disk.load().pausedMillis)
+    }
+
     @Test fun importedDailyGoalAndLongBreakCycleSurviveACompleteRestart() {
         val store = StateStore(folder.root.toPath())
         val base = TimerState(progress = FocusProgress.importHistory(emptyList(), now, java.time.ZoneId.systemDefault()).copy(dailyGoal = 6),
@@ -118,5 +143,16 @@ class DesktopSessionTest {
         assertEquals(TimerKind.LONG_BREAK, loaded.timers.nextSessionKind)
         assertEquals(1, loaded.timers.focusFinishedAt.size)
         assertEquals(0, loaded.start(TimerKind.LONG_BREAK, now + MINUTE).tick(now + 20*MINUTE).timers.focusesInCycle)
+    }
+}
+
+// Forked only. Exit after a partial flush, without cleanup handlers or an atomic rename.
+object InterruptedWrite {
+    @JvmStatic fun main(args: Array<String>) {
+        writePrivate(java.nio.file.Path.of(args.single()).resolve("timer.properties")) {
+            it.write("focus=99\nhistory=partial".toByteArray())
+            it.flush()
+            Runtime.getRuntime().halt(29)
+        }
     }
 }
