@@ -6,6 +6,7 @@ import Foundation
 let pid = Int(CommandLine.arguments[1])!
 if CommandLine.arguments.contains("--quiet") {
     guard let app = NSRunningApplication(processIdentifier: pid_t(pid)) else { fatalError("Missing login process") }
+    guard app.bundleIdentifier == "dev.calendarquiet.desktop" else { fatalError("Unexpected login app identity") }
     print("Login activation policy \(app.activationPolicy.rawValue), active \(app.isActive)")
     if app.isActive || app.activationPolicy == .regular { exit(1) }
 }

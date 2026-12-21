@@ -181,6 +181,11 @@ jobs:
             mkdir -p "$(dirname "$state")"
             scripts/check-desktop-upgrade.sh seed "$state"
           fi
+          # Seed with the previously installed code, then read the same day after launch.
+          if [[ "$SOURCE_TAG" == source && ( "$PREVIOUS" == v0.9.7 || "$PREVIOUS" == universal ) ]]; then
+            export PATH="$(/usr/libexec/java_home -v 17)/bin:$PATH"
+            java -cp "$app/Contents/app/*" scripts/CheckUsageUpgrade.java seed "$state"
+          fi
           package=time-left-macos.pkg
           if [[ -n "$ARM_SHA256" && -n "$CPU" ]]; then package="time-left-macos-$CPU.pkg"; fi
           sudo -n installer -pkg "$package" -target /
@@ -301,6 +306,9 @@ jobs:
           SWIFT
           if [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             scripts/check-desktop-upgrade.sh check "$state"
+          fi
+          if [[ "$SOURCE_TAG" == source && ( "$PREVIOUS" == v0.9.7 || "$PREVIOUS" == universal ) ]]; then
+            java -cp "$app/Contents/app/*" scripts/CheckUsageUpgrade.java check "$state"
           fi
       - name: Render the installed timer, Devices and synthetic System history in both themes
         if: inputs.tag == 'source' && matrix.previous == 'universal'
