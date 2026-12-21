@@ -14,8 +14,13 @@ internal data class DeviceData(val sources: List<CalendarSource> = emptyList(),
 internal class HelperExit(val code: Int) : java.io.IOException()
 
 // Run only on a worker. Calendar titles and identifiers never appear on a command line or in logs.
-internal fun localOutput(command: List<String>, input: String, timeout: Long): String {
-    val process = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+internal fun localOutput(
+    command: List<String>, input: String, timeout: Long,
+    failure: ((String) -> Exception)? = null,
+): String {
+    val builder = ProcessBuilder(command)
+    if (failure == null) builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+    val process = builder.start()
     val result = FutureTask {
         process.outputStream.bufferedWriter().use { it.write(input) }
         process.inputStream.use { stream ->
@@ -28,7 +33,11 @@ internal fun localOutput(command: List<String>, input: String, timeout: Long): S
     thread(isDaemon = true, name = "local-data-reader") { result.run() }
     try {
         check(process.waitFor(timeout, TimeUnit.SECONDS))
-        if (process.exitValue() != 0) throw HelperExit(process.exitValue())
+        if (process.exitValue() != 0) {
+            if (failure == null) throw HelperExit(process.exitValue())
+            // Only classify a failed command. Never append its output to the exception.
+            throw failure(process.errorStream.use { it.readNBytes(4096).toString(Charsets.UTF_8) })
+        }
         return result.get(2, TimeUnit.SECONDS)
     } finally {
         process.destroyForcibly()

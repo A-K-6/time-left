@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.UsageItem
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
@@ -146,14 +147,16 @@ class CalendarWindowTest {
         fun dialog() = parent.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing }
         try {
             SwingUtilities.invokeLater {
-                showHistory(parent, { listOf("Notes" to 60_000L) }, model.foreground) { emptyList() }
+                showHistory(parent, SystemHistory(macVersion = null, read = {
+                    listOf(UsageItem("id", "Notes", 60_000L))
+                }), model.foreground) { emptyList() }
             }
             await { dialog() != null }
             val review = edt { requireNotNull(dialog()) }
             edt {
                 review.size = review.minimumSize
                 review.descendants().filterIsInstance<JTabbedPane>().single().selectedIndex = 2
-                review.button(if (mac) "Read app usage" else "Read screen time").doClick(0)
+                review.button("Read screen time").doClick(0)
             }
             fun result() = review.descendants().filterIsInstance<JLabel>().firstOrNull { it.text == "Notes" }
             await { result()?.height ?: 0 > 0 }
@@ -843,11 +846,14 @@ class CalendarWindowTest {
         fun dialog() = parent.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing }
         try {
             SwingUtilities.invokeLater {
-                showHistory(parent, { date -> days.add(date); listOf("Activity" to 60_000L) }) { emptyList() }
+                showHistory(parent, SystemHistory(macVersion = null, read = { date ->
+                    days.add(date)
+                    listOf(UsageItem("session", "Activity", 60_000L))
+                })) { emptyList() }
             }
             await { dialog() != null }
             val history = edt { requireNotNull(dialog()) }
-            val read = edt { history.button(if (mac) "Read app usage" else "Read screen time") }
+            val read = edt { history.button("Read screen time") }
             assertTrue(days.isEmpty())
             edt { read.doClick(0) }
             await { read.isEnabled }

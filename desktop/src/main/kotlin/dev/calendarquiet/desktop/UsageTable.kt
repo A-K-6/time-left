@@ -11,13 +11,19 @@ import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.TableCellRenderer
 import kotlin.math.roundToInt
 
-internal class UsageTable(
-    day: ScreenDay, private val site: Boolean,
+internal class UsageTable private constructor(
+    initial: List<UsageItem>, private val site: Boolean,
     private val marked: (String, Boolean) -> Boolean,
-    private val change: (String, Boolean, Boolean) -> Unit,
+    private val change: ((String, Boolean, Boolean) -> Unit)?,
 ) : JTable() {
-    private fun rows(day: ScreenDay) = (if (site) day.sites else day.apps).sortedByDescending { it.ms }
-    private val items = rows(day).toMutableList()
+    constructor(day: ScreenDay, site: Boolean, marked: (String, Boolean) -> Boolean,
+                change: (String, Boolean, Boolean) -> Unit) :
+        this(if (site) day.sites else day.apps, site, marked, change)
+
+    // The local system preview has no connection to saved days or their marks.
+    constructor(preview: List<UsageItem>) : this(preview, false, { _, _ -> false }, null)
+
+    private val items = initial.sortedByDescending { it.ms }.toMutableList()
     private data class Name(val full: String, val compact: String)
     private fun labels(): List<Name> {
         // Keep the differing part of package IDs visible when the full label won't fit.
@@ -36,14 +42,14 @@ internal class UsageTable(
     private val marks = items.map { marked(it.id, site) }.toMutableList()
     private val data = object : AbstractTableModel() {
         override fun getRowCount() = items.size
-        override fun getColumnCount() = 3
+        override fun getColumnCount() = if (change == null) 2 else 3
         override fun getColumnName(column: Int) = when (column) {
             0 -> if (site) "Domain" else "Application"
             1 -> "Time"
             else -> "Distracting"
         }
         override fun getColumnClass(column: Int) = if (column == 2) java.lang.Boolean::class.java else String::class.java
-        override fun isCellEditable(row: Int, column: Int) = column == 2 && isEnabled
+        override fun isCellEditable(row: Int, column: Int) = change != null && column == 2 && isEnabled
         override fun getValueAt(row: Int, column: Int): Any = when (column) {
             0 -> names[row].full
             1 -> formatUsage(items[row].ms)
@@ -53,13 +59,15 @@ internal class UsageTable(
             if (!isCellEditable(row, column) || value !is Boolean) return
             marks[row] = value
             fireTableRowsUpdated(row, row)
-            change(items[row].id, site, value)
+            change?.invoke(items[row].id, site, value)
         }
     }
+    fun refresh(day: ScreenDay) = refresh(if (site) day.sites else day.apps)
+
     // Keep keyboard selection attached to the item ID when rankings change.
-    fun refresh(day: ScreenDay) {
+    fun refresh(rows: List<UsageItem>) {
         if (isEditing) return
-        val next = rows(day)
+        val next = rows.sortedByDescending { it.ms }
         val nextMarks = next.map { marked(it.id, site) }
         if (items == next && marks == nextMarks) return
         val oldRow = selectedRow
@@ -115,8 +123,8 @@ internal class UsageTable(
             maxWidth = durationWidth
             cellRenderer = DefaultTableCellRenderer().apply { horizontalAlignment = SwingConstants.CENTER }
         }
-        val check = getDefaultRenderer(java.lang.Boolean::class.java)
-        columnModel.getColumn(2).apply {
+        if (change != null) columnModel.getColumn(2).apply {
+            val check = getDefaultRenderer(java.lang.Boolean::class.java)
             minWidth = ui(120)
             maxWidth = ui(120)
             cellRenderer = TableCellRenderer { table, value, selected, focused, row, column ->
@@ -126,7 +134,11 @@ internal class UsageTable(
                 }
             }
         }
-        getAccessibleContext().accessibleName = if (site) "Site time by domain" else "Time by app"
+        getAccessibleContext().accessibleName = when {
+            change == null -> "Mac app history, read only"
+            site -> "Site time by domain"
+            else -> "Time by app"
+        }
     }
 }
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the desktop Mac history query against synthetic intervals only."""
 
-import re
 import sqlite3
 import unittest
 from pathlib import Path
 
 
-HISTORY = Path(__file__).resolve().parents[1] / "desktop/src/main/kotlin/dev/calendarquiet/desktop/History.kt"
+HISTORY = Path(__file__).resolve().parents[1] / "desktop/src/main/resources/mac-usage.sql"
 
 
 class SystemHistoryTest(unittest.TestCase):
@@ -23,9 +22,7 @@ class SystemHistoryTest(unittest.TestCase):
 
     def usage(self, rows, start=0, end=60):
         self.db.executemany("INSERT INTO ZOBJECT VALUES (?, ?, ?, ?, ?)", rows)
-        # Kotlin's $from and $until also work as SQLite named parameters.
-        literals = re.findall(r'"""(.*?)"""', HISTORY.read_text(encoding="utf-8"), re.DOTALL)
-        query, = (sql for sql in literals if "/app/usage" in sql)
+        query = HISTORY.read_text(encoding="utf-8")
         return self.db.execute(query, {"from": start, "until": end}).fetchall()
 
     def test_subsecond_visits_near_the_current_time_are_rounded_once(self):
@@ -37,6 +34,54 @@ class SystemHistoryTest(unittest.TestCase):
                 for start, end in [(-5, 20), (-5, 20), (10, 35), (40, 65)]]
         rows.append((2, "/app/usage", "Other", 0, 40))
         self.assertEqual([("Editor", 55_000)], self.usage(rows))
+
+    def test_direct_and_joined_local_events_coexist_without_importing_devices(self):
+        self.db.execute("INSERT INTO ZSOURCE VALUES (3, '')")
+        # A local event may carry no source relationship at all. An unresolved
+        # relationship (99) has different semantics and could be another device.
+        self.assertEqual([("com.apple.finder", 7_000), ("Editor", 5_000), ("Notes", 500)], self.usage([
+            (None, "/app/usage", "Editor", 0, 3),
+            (1, "/app/usage", "Editor", 2, 5),
+            (None, "/app/usage", "com.apple.finder", 5, 12),
+            (3, "/app/usage", "Notes", 12, 12.5),
+            (2, "/app/usage", "Editor", 0, 30),
+            (99, "/app/usage", "Unresolved", 5, 20),
+            (2, "/app/usage", "Other", 0, 60),
+            (1, "/app/webUsage", "private.invalid", 0, 60),
+        ]))
+
+    def test_invalid_times_and_non_app_fields_cannot_inflate_a_day_or_expose_paths(self):
+        self.assertEqual([("Editor", 1_000)], self.usage([
+            (1, "/app/usage", "Editor", 0, 1),
+            (1, "/app/usage", "Editor", 5, "invalid"),
+            (1, "/app/usage", "Calendar", 10, None),
+            (1, "/app/usage", " ", 4, 8),
+            (1, "/app/usage", "https://private.invalid/path", 0, 10),
+            (1, "/app/usage", "<html>Title", 0, 4),
+            (1, "/app/usage", "bad\x00id", 1, 4),
+            (1, "/app/usage", "a" * 256, 1, 12),
+        ]))
+
+    def test_source_metadata_with_overlapping_column_names_does_not_break_the_query(self):
+        self.db.execute("ALTER TABLE ZSOURCE ADD COLUMN ZSTARTDATE REAL")
+        self.db.execute("ALTER TABLE ZSOURCE ADD COLUMN ZENDDATE REAL")
+        self.assertEqual([("Editor", 2_000)], self.usage([(1, "/app/usage", "Editor", 8, 10)]))
+
+    def test_out_of_range_dates_cannot_fill_the_rest_of_a_day(self):
+        self.assertEqual([("Editor", 1_000)], self.usage([
+            (1, "/app/usage", "Editor", 10, 11),
+            (1, "/app/usage", "Editor", float("-inf"), 10),
+            (1, "/app/usage", "UnknownEnd", 10, float("inf")),
+            (1, "/app/usage", "UnknownStart", -1e123, 10),
+            (1, "/app/usage", "UnknownEnd", 10, 1e123),
+        ]))
+
+    def test_millisecond_precision_just_across_a_day_boundary(self):
+        self.assertEqual([("Editor", 750)], self.usage([
+            (None, "/app/usage", "Editor", -20, .500),
+            (None, "/app/usage", "Editor", .250, .750),
+            (None, "/app/usage", "Editor", 1, 30),
+        ], end=1))
 
     def test_nested_intervals_keep_the_longest_end_and_other_apps_stay_separate(self):
         self.assertEqual([("Editor", 45_000), ("Browser", 10_500)], self.usage([

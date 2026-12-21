@@ -17,6 +17,7 @@ import java.awt.Robot
 import java.awt.event.KeyEvent
 import java.awt.event.WindowEvent
 import java.io.DataOutputStream
+import java.nio.file.AccessDeniedException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.TimeZone
@@ -63,7 +64,7 @@ class DayReviewTest {
 
     private fun review(
         seed: ScreenTime.() -> Unit = {},
-        history: ((LocalDate) -> List<Pair<String, Long>>)? = null,
+        history: SystemHistory? = null,
         completions: () -> List<Long> = { emptyList() },
         check: (JDialog, ForegroundRecorder) -> Unit,
     ) {
@@ -75,7 +76,8 @@ class DayReviewTest {
             fun dialog() = owner.ownedWindows.filterIsInstance<JDialog>().singleOrNull { it.isShowing }
             try {
                 SwingUtilities.invokeLater {
-                    showHistory(owner, history ?: { reads.incrementAndGet(); emptyList() }, recorder, completions)
+                    showHistory(owner, history ?: SystemHistory(read = { reads.incrementAndGet(); emptyList() }),
+                        recorder, completions)
                 }
                 await("Day review did not open") { dialog()?.isFocused == true }
                 val review = edt { requireNotNull(dialog()).apply { size = minimumSize; validate() } }
@@ -321,18 +323,18 @@ class DayReviewTest {
 
     @Test fun systemHistoryDistinguishesZeroNoRecordsAndAnUnavailableSource() {
         val reads = AtomicInteger()
-        review(history = { day ->
+        review(history = SystemHistory(macVersion = null, read = { day ->
             reads.incrementAndGet()
             when (day) {
-                today -> listOf("Activity" to 0L)
+                today -> listOf(UsageItem("session", "Activity", 0L))
                 today.minusDays(1) -> emptyList()
                 else -> error("synthetic read failure")
             }
-        }) { review, _ ->
+        })) { review, _ ->
             edt {
                 review.showing<JTabbedPane>().single().selectedIndex = 2
                 assertEquals(0, reads.get())
-                review.showing<JButton>().single { it.text == if (mac) "Read app usage" else "Read screen time" }
+                review.showing<JButton>().single { it.text == "Read screen time" }
                     .doClick(0)
             }
             fun has(text: String) = review.showing<JLabel>().any { text in it.text }
@@ -342,6 +344,230 @@ class DayReviewTest {
             edt { review.date().selectedIndex = 2 }
             await("Read failure was treated as no records") { has("Couldn’t read") && !has("No records") }
             assertEquals(3, reads.get())
+        }
+    }
+
+    @Test fun macSetupIsVisibleBeforeReadingAndOpeningSettingsNeverOptsIn() {
+        val reads = AtomicInteger()
+        val opens = AtomicInteger()
+        val source = SystemHistory(27, {
+            reads.incrementAndGet()
+            throw AccessDeniedException("never-display-this-private-path")
+        }, {
+            check(!SwingUtilities.isEventDispatchThread())
+            opens.incrementAndGet()
+        })
+        review({
+            enableMonitoring(true)
+            addApp(today, "example.editor", "Editor", 5_000)
+            enableMonitoring(false)
+        }, history = source) { review, recorder ->
+            val tabs = edt { review.showing<JTabbedPane>().single().apply { selectedIndex = 2 } }
+            fun instructions() = review.showing<JTextArea>().joinToString(" ") { it.text }
+            val open = edt {
+                review.validate()
+                assertTrue("No steps for macOS 27", "Manage Screen Time" in instructions())
+                assertTrue("Activation is unclear", "Turn On App & Website Activity" in instructions())
+                review.showing<JButton>().single { it.text == "Open Screen Time" }.apply {
+                    assertTrue(width >= preferredSize.width)
+                    assertEquals(width, visibleRect.width)
+                    assertEquals(height, visibleRect.height)
+                    doClick(0)
+                }
+            }
+            await("Settings did not open") { opens.get() == 1 && open.isEnabled }
+            edt {
+                val activated = WindowEvent(review, WindowEvent.WINDOW_ACTIVATED)
+                review.windowListeners.forEach { it.windowActivated(activated) }
+                assertEquals(0, reads.get())
+                review.showing<JButton>().single { it.text == "Read app usage" }.doClick(0)
+            }
+            await("Missing explanation of blocked access") {
+                review.showing<JLabel>().any { "access" in it.text.lowercase() }
+            }
+            edt {
+                assertTrue("Manage Screen Time" in instructions())
+                review.validate()
+                for (line in review.showing<JTextArea>().filter { "Screen Time" in it.text || "App & Website" in it.text }) {
+                    assertTrue("Setup line lost its last words", line.height >= line.preferredSize.height)
+                    assertEquals("Activation steps are clipped", line.height, line.visibleRect.height)
+                }
+                assertFalse("private-path" in instructions())
+                assertTrue(open.isShowing)
+                assertFalse(recorder.log.monitoring)
+                assertEquals("5 s", review.metric("Screen time"))
+                tabs.selectedIndex = 0
+                assertEquals("Editor", review.table()?.getValueAt(0, 0))
+            }
+        }
+    }
+
+    @Test fun blockedSystemHistoryExplainsTheFailureAndOffersRecovery() {
+        val reads = AtomicInteger()
+        review(history = SystemHistory(macVersion = null, read = {
+            if (reads.incrementAndGet() == 1) throw AccessDeniedException("never-display-this-private-path")
+            listOf(UsageItem("session", "Activity", 15_000L))
+        })) { review, _ ->
+            val read = edt {
+                review.showing<JTabbedPane>().single().selectedIndex = 2
+                review.showing<JButton>().single { it.text.startsWith("Read ") }.apply { doClick(0) }
+            }
+            await("Read did not finish") { read.isEnabled }
+            edt {
+                val labels = review.showing<JLabel>().map { it.text }.toList()
+                assertTrue("Access denial lost in $labels", labels.any { "access" in it.lowercase() })
+                assertFalse(labels.any { "private-path" in it })
+                assertEquals("Retry", read.text)
+                read.doClick(0)
+            }
+            await("Recovered read did not display the new data") {
+                read.isEnabled && review.showing<JLabel>().any { it.text == "15 s" }
+            }
+            edt { assertFalse(review.showing<JLabel>().any { "access" in it.text.lowercase() }) }
+        }
+    }
+
+    @Test fun leavingSystemHistoryRejectsAnOldReadEvenWhenReturningToTheSameDay() {
+        val reads = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        review(history = SystemHistory(macVersion = null, read = {
+            if (reads.incrementAndGet() == 1) {
+                started.countDown()
+                try { release.await(8, TimeUnit.SECONDS) } catch (_: InterruptedException) { /* late provider */ }
+                listOf(UsageItem("session", "Stale", 30_000L))
+            } else listOf(UsageItem("session", "Fresh", 7_000L))
+        })) { review, _ ->
+            val tabs = edt {
+                val tabs = review.showing<JTabbedPane>().single()
+                tabs.selectedIndex = 2
+                review.showing<JButton>().single { it.text.startsWith("Read ") }.doClick(0)
+                tabs
+            }
+            try {
+                assertTrue(started.await(2, TimeUnit.SECONDS))
+                edt {
+                    tabs.selectedIndex = 0
+                    tabs.selectedIndex = 2
+                }
+                release.countDown()
+                await("No activity was displayed") {
+                    review.showing<JLabel>().any { it.text == "Fresh" || it.text == "Stale" }
+                }
+                edt {
+                    assertTrue("A read from a hidden tab won", review.showing<JLabel>().any { it.text == "Fresh" })
+                    assertFalse(review.showing<JLabel>().any { it.text == "Stale" })
+                    assertEquals("—", review.metric("Screen time"))
+                }
+            } finally { release.countDown() }
+        }
+    }
+
+    @Test fun macReturningFromSettingsRechecksEvenIfTheFirstRequestIsStillRunning() {
+        val reads = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        review(history = SystemHistory(27, {
+            if (reads.incrementAndGet() == 1) {
+                started.countDown()
+                try { release.await(6, TimeUnit.SECONDS) } catch (_: InterruptedException) { /* late refusal */ }
+                throw AccessDeniedException("private")
+            }
+            listOf(UsageItem("org.example.Editor", "Editor", 2_000))
+        })) { review, _ ->
+            try {
+                edt {
+                    review.showing<JTabbedPane>().single().selectedIndex = 2
+                    review.showing<JButton>().single { it.text == "Read app usage" }.doClick(0)
+                }
+                assertTrue(started.await(2, TimeUnit.SECONDS))
+                edt {
+                    val activated = WindowEvent(review, WindowEvent.WINDOW_ACTIVATED)
+                    review.windowListeners.forEach { it.windowActivated(activated) }
+                }
+                release.countDown()
+                await("Lost the new access check on return") { review.table()?.getValueAt(0, 1) == "2 s" }
+                assertEquals(2, reads.get())
+            } finally { release.countDown() }
+        }
+    }
+
+    @Test fun macEmptyAndBusyExplainAutomaticChecksAndAnAccessErrorStopsThem() {
+        val reads = AtomicInteger()
+        review(history = SystemHistory(27, {
+            when (reads.incrementAndGet()) {
+                1 -> emptyList()
+                2 -> throw HistoryFailure(HistoryIssue.BUSY)
+                else -> throw HistoryFailure(HistoryIssue.ACCESS)
+            }
+        })) { review, _ ->
+            val read = edt {
+                review.showing<JTabbedPane>().single().selectedIndex = 2
+                review.showing<JButton>().single { it.text == "Read app usage" }
+            }
+            for (attempt in 1..3) {
+                edt { read.doClick(0) }
+                await("Request did not return") { read.isEnabled }
+                edt {
+                    assertEquals("Refresh information for request $attempt", attempt < 3,
+                        "every minute" in read.accessibleContext.accessibleDescription)
+                    val text = review.showing<JTextArea>().map { it.text } + review.showing<JLabel>().map { it.text }
+                    assertEquals(attempt < 3, text.any { "every minute" in it })
+                }
+            }
+        }
+    }
+
+    @Test fun macSystemRowsAreReadOnlyAndRefreshKeepsTheSelectedApp() {
+        val first = UsageItem("org.example.one", "Notes", 7_000)
+        val second = UsageItem("org.example.two", "Notes", 500)
+        val reads = AtomicInteger()
+        val source = SystemHistory(27, {
+            if (reads.incrementAndGet() == 1) listOf(first, second)
+            else listOf(second.copy(ms = 9_000), first)
+        })
+        review({
+            enableMonitoring(true)
+            addApp(today, "local", "Test", 4_000)
+            enableMonitoring(false)
+        }, history = source) { review, recorder ->
+            val before = recorder.reports(today).get(3, TimeUnit.SECONDS).single()
+            val read = edt {
+                review.showing<JTabbedPane>().single().selectedIndex = 2
+                review.showing<JButton>().single { it.text == "Read app usage" }.apply { doClick(0) }
+            }
+            await("No preview") { read.isEnabled }
+            val table = edt {
+                val table = requireNotNull(review.table()) { "App comparison is unavailable to keyboard users" }
+                val notice = review.showing<JComponent>().singleOrNull {
+                    when (it) {
+                        is JLabel -> "every minute" in it.text
+                        is JTextArea -> "every minute" in it.text
+                        else -> false
+                    }
+                }
+                assertTrue("Automatic refresh notice is invisible", notice != null &&
+                    notice.visibleRect.height >= notice.getFontMetrics(notice.font).height)
+                assertEquals(2, table.columnCount)
+                assertEquals(2, table.rowCount)
+                assertTrue(table.getValueAt(0, 0).toString().contains(first.id))
+                assertTrue(table.getValueAt(1, 0).toString().contains(second.id))
+                assertEquals("<1 s", table.getValueAt(1, 1))
+                assertFalse(table.isCellEditable(0, 0))
+                assertFalse(table.isCellEditable(0, 1))
+                table.setRowSelectionInterval(0, 0)
+                read.doClick(0)
+                table
+            }
+            await("Durations did not refresh") { read.isEnabled && table.getValueAt(0, 1) == "9 s" }
+            edt {
+                assertSame(table, review.table())
+                assertEquals(1, table.selectedRow)
+                assertEquals("4 s", review.metric("Screen time"))
+                review.showing<JTabbedPane>().single().selectedIndex = 0
+                assertFalse(review.descendants().any { it === table })
+            }
+            assertEquals(before, recorder.reports(today).get(3, TimeUnit.SECONDS).single())
         }
     }
 

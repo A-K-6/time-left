@@ -2,6 +2,7 @@ package dev.calendarquiet.desktop;
 
 import com.formdev.flatlaf.fonts.inter.FlatInterFont;
 import com.google.gson.Gson;
+import dev.calendarquiet.core.UsageItem;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 
@@ -114,6 +116,76 @@ public final class RenderDesktop {
         throw new AssertionError("Cannot reach startup in Devices");
     }
 
+    private static JTabbedPane tabs(Container parent) {
+        for (Component child : parent.getComponents()) {
+            if (child instanceof JTabbedPane pane) return pane;
+            if (child instanceof Container group) {
+                var nested = tabs(group);
+                if (nested != null) return nested;
+            }
+        }
+        return null;
+    }
+
+    // Synthetic views cover the current setup, denial and retry without opening System Settings.
+    // The installed SQLite reader is exercised independently by check-system-history.py.
+    private static void systemHistory(TimerWindow window, ForegroundRecorder recorder, Path out, String theme)
+            throws Exception {
+        recorder.edit(log -> {
+            log.enableMonitoring(true);
+            log.addApp(LocalDate.now(), "sample.editor", "Editor", 75_000);
+            log.addApp(LocalDate.now(), "sample.browser", "Browser", 30_000);
+            log.enableMonitoring(false);
+            return kotlin.Unit.INSTANCE;
+        }).get();
+        var denied = new AtomicBoolean(true);
+        var source = new SystemHistory(27, day -> {
+            if (denied.get()) throw new SecurityException();
+            return List.of(new UsageItem("example.editor", "Editor", 145_000),
+                    new UsageItem("example.finder", "Finder", 27_000),
+                    new UsageItem("example.notes", "Notes", 500));
+        }, () -> { throw new AssertionError("Should not open real settings"); });
+        SwingUtilities.invokeLater(() -> HistoryKt.showHistory(window, source, recorder, List::of));
+        for (String action : List.of("Read app usage", "Retry", "Refresh")) {
+            for (int attempt = 0;; attempt++) {
+                if (attempt == 180) throw new AssertionError("Missing System history action " + action);
+                var ready = new FutureTask<>(() -> {
+                    for (Window child : window.getOwnedWindows()) {
+                        if (!(child instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                        var tabs = tabs(dialog);
+                        if (tabs == null || !tabs.getTitleAt(0).contains("2")) continue;
+                        tabs.setSelectedIndex(2);
+                        dialog.validate();
+                        var read = button(dialog, action);
+                        if (read == null || !read.isEnabled()) continue;
+                        for (var b : List.of(read, button(dialog, "Open Screen Time"))) {
+                            if (b.getHeight() == 0 || !b.getVisibleRect().getSize().equals(b.getSize()))
+                                throw new AssertionError("Clipped history control " + b.getText()
+                                        + " at " + b.getBounds() + ", visible " + b.getVisibleRect());
+                        }
+                        String state = switch (action) {
+                            case "Retry" -> "blocked";
+                            case "Refresh" -> "usage";
+                            default -> "setup";
+                        };
+                        capture(dialog.getContentPane(), out.resolve(theme + "-history-" + state + ".png"));
+                        if (action.equals("Refresh")) {
+                            dialog.dispose();
+                        } else {
+                            if (action.equals("Retry")) denied.set(false);
+                            read.doClick(0);
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+                SwingUtilities.invokeAndWait(ready);
+                if (ready.get()) break;
+                Thread.sleep(25);
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path out = Files.createDirectory(Path.of(args[0]));
         SwingUtilities.invokeAndWait(() -> {
@@ -144,6 +216,7 @@ public final class RenderDesktop {
                     paint(window, out.resolve(theme + "-narrow.png"));
                 });
                 firstRunDevices(window, out.resolve(theme + "-devices.png"));
+                systemHistory(window, model.getForeground(), out, theme);
             } finally {
                 SwingUtilities.invokeAndWait(window::dispose);
             }

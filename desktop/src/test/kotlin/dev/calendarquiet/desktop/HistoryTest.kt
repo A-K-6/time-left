@@ -32,6 +32,21 @@ class HistoryTest {
         assertEquals(800_000_000.9, appleSeconds(1_778_307_200_900), 0.000001)
     }
 
+    @Test fun sqliteFailuresAreClassifiedWithoutRetainingPrivateDetails() {
+        for ((message, expected) in listOf(
+            "database is locked" to HistoryIssue.BUSY,
+            "database disk image is malformed" to HistoryIssue.FORMAT,
+            "no such column: ZSOURCE" to HistoryIssue.FORMAT,
+            "attempt to write a readonly database" to HistoryIssue.ACCESS,
+            "unable to open database file" to HistoryIssue.ACCESS,
+            "unknown failure" to HistoryIssue.FAILED,
+        )) {
+            val error = macReadFailure("Error: /private/test: $message")
+            assertEquals(message, expected, historyIssue(error))
+            assertFalse("private" in error.stackTraceToString())
+        }
+    }
+
     @Test fun gnomeOnlyReportsZeroForAnInactiveIntervalCoveringTheWholeWindow() {
         val off = """{"wallTimeSecs":10,"oldState":1,"newState":0}"""
         val on = """{"wallTimeSecs":70,"oldState":0,"newState":1}"""

@@ -1,88 +1,21 @@
 package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.FlatClientProperties
-import com.google.gson.JsonParser
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.ScreenDay
-import dev.calendarquiet.core.UsageHistory
 import dev.calendarquiet.core.formatUsage
+import java.awt.Dimension
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
-import java.nio.file.Files
-import java.nio.file.Path
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import javax.swing.*
 
-internal fun gnomeUsage(json: String, from: Long, until: Long): Long? {
-    val history = UsageHistory(from, until)
-    var last = 0L
-    var previous: Int? = null
-    var idleThroughout = false
-    for (element in JsonParser.parseString(json).asJsonArray) {
-        val row = element.asJsonObject
-        val time = Math.multiplyExact(row["wallTimeSecs"].asLong, 1000L)
-        val state = row["newState"].asInt
-        require(time >= last && state in 0..1 && row["oldState"].asInt == 1 - state)
-        // A later activation from idle proves the prior session ended, but
-        // its end is missing. Keep only the visits with trustworthy bounds.
-        if (previous == 1 && state == 1 && time > last) history.discardOpen()
-        if (previous == 0 && state == 1 && last <= from && time >= until && from < until) idleThroughout = true
-        previous = state
-        last = time
-        history.transition("session", minOf(time, until), state == 1)
-    }
-    return history.totals()["session"] ?: 0L.takeIf { idleThroughout }
-}
-
-internal fun appleSeconds(epochMs: Long) = epochMs / 1000.0 - 978307200L
-
-private fun screenTime(day: LocalDate): List<Pair<String, Long>> {
-    val start = day.midnight()
-    val end = minOf(day.plusDays(1).midnight(), System.currentTimeMillis())
-    val home = Path.of(System.getProperty("user.home"))
-    if (!mac) {
-        val base = System.getenv("XDG_DATA_HOME")?.let { Path.of(it) }?.takeIf { it.isAbsolute }
-            ?: home.resolve(".local/share")
-        val file = base.resolve("gnome-shell/session-active-history.json")
-        require(Files.isRegularFile(file) && Files.size(file) < 16 * 1024 * 1024)
-        val duration = gnomeUsage(Files.readString(file), start, end) ?: return emptyList()
-        return listOf("GNOME active time" to duration)
-    }
-
-    // Only read already accessible, local app intervals. No TCC changes, copies or raw exports.
-    val db = home.resolve("Library/Application Support/Knowledge/knowledgeC.db")
-    require(Files.isRegularFile(db) && Files.isReadable(db))
-    val from = appleSeconds(start)
-    val until = appleSeconds(end)
-    // Count only the part of each interval beyond all earlier ends for this app.
-    val query = """
-        WITH clipped AS (
-            SELECT ZVALUESTRING AS app, MAX(ZSTARTDATE,$from) AS lo, MIN(ZENDDATE,$until) AS hi
-            FROM ZOBJECT JOIN ZSOURCE ON ZOBJECT.ZSOURCE = ZSOURCE.Z_PK
-            WHERE ZSTREAMNAME='/app/usage' AND ZVALUESTRING IS NOT NULL AND ZSOURCE.ZDEVICEID IS NULL
-              AND ZENDDATE > $from AND ZSTARTDATE < $until AND ZENDDATE > ZSTARTDATE
-        ), covered AS (
-            SELECT *, MAX(hi) OVER (PARTITION BY app ORDER BY lo, hi
-                                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior
-            FROM clipped
-        )
-        SELECT app, CAST(ROUND(SUM(MAX(0, hi - MAX(lo, COALESCE(prior, lo)))) * 1000) AS INTEGER) AS ms
-        FROM covered GROUP BY app ORDER BY ms DESC, app
-    """.trimIndent()
-    val json = localOutput(listOf("/usr/bin/sqlite3", "-init", "/dev/null", "-readonly", "-json",
-        db.toString(), query), "", 5)
-    if (json.isBlank()) return emptyList()
-    return JsonParser.parseString(json).asJsonArray.map { it.asJsonObject.let { row ->
-        row["app"].asString to row["ms"].asLong
-    } }
-}
-
 internal fun showHistory(
     parent: JFrame,
-    usage: (LocalDate) -> List<Pair<String, Long>> = ::screenTime,
+    usage: SystemHistory = SystemHistory(),
     recorder: ForegroundRecorder? = null,
     completions: () -> List<Long>,
 ) = DayReview(parent, usage, recorder, completions).open()
@@ -102,7 +35,7 @@ internal fun JDialog.showReview(width: Int, height: Int, canClose: () -> Boolean
 
 private class DayReview(
     parent: JFrame,
-    private val usage: (LocalDate) -> List<Pair<String, Long>>,
+    usage: SystemHistory,
     private val recorder: ForegroundRecorder?,
     private val completions: () -> List<Long>,
 ) : JDialog(parent, "Day review", true) {
@@ -153,6 +86,7 @@ private class DayReview(
     private val sites = verticalScroll(JPanel())
     private val emptyReports = mutableMapOf<JScrollPane, EmptyReport>()
     private val tabs = JTabbedPane().apply {
+        minimumSize = Dimension(0, ui(188))
         background = surface
         foreground = muted
         font = face(14, true)
@@ -164,10 +98,6 @@ private class DayReview(
             "selectedBackground: \$TimeLeft.TINT; selectedForeground: \$TimeLeft.ACCENT; " +
             "hoverColor: \$TimeLeft.HOVER; focusColor: \$TimeLeft.ACCENT; focusForeground: \$TimeLeft.SURFACE")
     }
-    private val rows = column("insets 0, wrap 2, gap 8, fillx", "[grow,fill][]")
-    private val read = button(if (mac) "Read app usage" else "Read screen time") { optedIn = true; readSystem() }
-    private var optedIn = false
-    private var worker: SwingWorker<List<Pair<String, Long>>, Unit>? = null
     private var reports = emptyList<ScreenDay>()
     private var current: ScreenDay? = null
     private var changing = false
@@ -175,6 +105,10 @@ private class DayReview(
     private var loading = false
     // Null means the user chose this computer. An absent peer stays selected until they switch.
     private var deviceId: String? = null
+    private val system = SystemHistoryView(usage,
+        { selected.takeIf { deviceId == null && (recorder == null || tabs.selectedIndex == 2) } },
+        if (recorder == null) null else ({ tabs.selectedIndex = 0 }),
+    )
 
     private fun settings() {
         recordingSettings(this, recorder ?: return)
@@ -185,13 +119,6 @@ private class DayReview(
 
     fun open() {
         updateDates()
-        val system = panel("insets 12 0 0 0, fill, wrap, gapy 8", "[grow,fill]", "[][][][grow,fill]").apply {
-            add(label(if (mac) "Local app records may differ from Mac Screen Time."
-                else "GNOME records active time without per-app totals.", 14, ink, true))
-            add(paragraph("Read here only. Time Left never saves or shares these records."), "wmin 0, hmin 34")
-            add(read, "align left")
-            add(verticalScroll(rows))
-        }
         val header = panel("insets 0, fillx, gap 8, wrap 2, hidemode 3", "[grow,fill][]").apply {
             add(label("Day review", 22, strong = true))
             add(date, "h 38!, wmin 0")
@@ -227,9 +154,12 @@ private class DayReview(
                 add(guidance, "wmin 0")
                 tabs.addTab("Apps", apps)
                 tabs.addTab("Sites", sites)
-                tabs.addTab("System history", system)
-                add(tabs, "h 188:188:, wmin 0")
-            } else add(system, "cell 0 3, grow, hmin 80")
+                tabs.addTab("System history", system.view)
+                add(tabs, "h min:min:, wmin 0")
+            } else {
+                add(paragraph("Time Left never saves or shares system history."), "wmin 0")
+                add(system.view, "cell 0 3, grow, hmin 120")
+            }
             add(focusHistory)
         }
         // On a short display keep Done and recording status reachable while the report scrolls.
@@ -246,27 +176,27 @@ private class DayReview(
         date.addActionListener {
             if (!changing) {
                 selected = dates.getOrNull(date.selectedIndex) ?: return@addActionListener
-                rows.removeAll()
-                rows.revalidate()
-                rows.repaint()
+                system.clear()
                 refresh()
             }
         }
         tabs.addChangeListener {
+            // On short displays scroll the review, keeping the setup instructions together.
+            tabs.minimumSize = Dimension(0, ui(if (tabs.selectedIndex == 2) 268 else 188))
             updateGuidance()
-            if (tabs.selectedIndex == 2 && optedIn) readSystem()
+            if (tabs.selectedIndex == 2) system.refresh() else system.clear()
         }
         device.addActionListener {
             if (!changing) {
                 val choice = device.selectedItem as? DeviceChoice ?: return@addActionListener
                 deviceId = choice.id
                 updateDates()
-                rows.removeAll()
+                system.clear()
                 showReport(selectedReport())
                 refresh()
             }
         }
-        val timer = Timer(MINUTE.toInt()) { if (isShowing) refresh() }
+        val timer = Timer(MINUTE.toInt()) { if (isShowing) refresh(periodic = true) }
         val activity = Timer(2_000) {
             if (isShowing && !loading) {
                 if (today != LocalDate.now() && !date.isPopupVisible) refresh()
@@ -282,7 +212,7 @@ private class DayReview(
         try { showReview(720, 720) } finally {
             activity.stop()
             timer.stop()
-            worker?.cancel(true)
+            system.clear()
             dispose()
         }
     }
@@ -322,13 +252,13 @@ private class DayReview(
         date.options(labels, dates.indexOf(selected))
     }
 
-    private fun refresh() {
+    private fun refresh(periodic: Boolean = false) {
         val now = LocalDate.now()
         if (today != now && !date.isPopupVisible) {
             if (deviceId == null && selected == today) selected = now
             today = now
             updateDates()
-            rows.removeAll()
+            system.clear()
         }
         if (deviceId == null) {
             val sessions = completions().filter { local(it).toLocalDate() == selected }
@@ -339,7 +269,7 @@ private class DayReview(
                 times.text = text
                 times.caretPosition = 0
             }
-            if (optedIn && (recorder == null || tabs.selectedIndex == 2)) readSystem()
+            system.refresh(periodic)
         }
         loadReports()
     }
@@ -370,7 +300,7 @@ private class DayReview(
 
     private fun updateGuidance() {
         guidance.text = when (tabs.selectedIndex) {
-            2 -> "System history is separate from the totals above."
+            2 -> "System history stays separate. Time Left never saves or shares it."
             1 -> "Site time can overlap browser time. Marked sites have a separate total."
             else -> "When apps share the screen, their total can exceed screen time."
         }
@@ -463,33 +393,5 @@ private class DayReview(
         }
         scroll.setColumnHeaderView(null)
         scroll.setViewportView(view)
-    }
-
-    private fun readSystem() {
-        if (worker != null || deviceId != null || recorder != null && tabs.selectedIndex != 2) return
-        val day = selected
-        read.isEnabled = false
-        read.text = "Refresh · updates every minute while open"
-        worker = object : SwingWorker<List<Pair<String, Long>>, Unit>() {
-            override fun doInBackground() = usage(day)
-            override fun done() {
-                if (isCancelled || worker !== this) return
-                worker = null
-                read.isEnabled = true
-                if (deviceId != null) return
-                if (day != selected) return readSystem()
-                rows.removeAll()
-                val values = runCatching { get() }.getOrNull()
-                if (values == null) rows.add(label(if (mac) "Couldn’t read Mac history. Check Screen Time."
-                    else "Couldn’t read GNOME history.", 13, warning), "span 2")
-                else if (values.isEmpty()) rows.add(label("No records for this day.", 13, muted), "span 2")
-                else for ((name, ms) in values) {
-                    rows.add(label(name).apply { toolTipText = name }, "wmin 0")
-                    rows.add(label(formatUsage(ms), strong = true))
-                }
-                rows.revalidate()
-                rows.repaint()
-            }
-        }.also { it.execute() }
     }
 }

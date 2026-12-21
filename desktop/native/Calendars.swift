@@ -4,6 +4,21 @@ import EventKit
 import Foundation
 import ServiceManagement
 
+// Resolve only bundle IDs already found for the selected day. No launch, calendar
+// access, disk cache, or history in process arguments.
+if CommandLine.arguments.dropFirst().first == "--app-names" {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    guard let ids = try? JSONDecoder().decode([String].self, from: data), ids.count <= 1024 else { exit(2) }
+    var labels: [String: String] = [:]
+    for id in ids {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
+        let name = FileManager.default.displayName(atPath: url.path)
+        labels[id] = name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+    FileHandle.standardOutput.write(try JSONEncoder().encode(labels))
+    exit(0)
+}
+
 // A per-user LaunchAgent also works on Monterey. It may not be registered
 // until the next login. Never override a user or administrator's veto.
 if CommandLine.arguments.dropFirst().first == "--login-status" {
