@@ -35,6 +35,12 @@ Downloaded all five APKs, four Linux packages, three Mac installers, three exten
 
 Checked the live release feed using packaged 0.9.10 and 0.9.11 code. The Android, Linux and Mac update checks offered 0.9.11 to 0.9.10 and suppressed an offer at 0.9.11.
 
+### Website
+
+The [Pages deployment](https://github.com/A-K-6/time-left/actions/runs/50891663330) succeeded on 2026-12-21 at 20:28:02 UTC. [The deployed commit](https://github.com/A-K-6/time-left/commit/b645e400b72ba0e881019bda88c53b24fe29e97d) has the same tree as the [published site directory](https://github.com/A-K-6/time-left/tree/9c209c505a5cd72e1687202e8d0d97c6134b32c7/site). All 44 served files matched byte for byte, including the three Android examples. The [live homepage](https://a-k-6.github.io/time-left/) also matched without a cache-busting query. All 28 external URLs responded, including the 16 release downloads.
+
+Exercised the timer, presets, [Android setup link](https://a-k-6.github.io/time-left/#chrome-time), screen time FAQ and all 17 gallery views locally in Chromium at 320, 392, 768 and 1350 pixels wide. Checked the gallery and help without JavaScript at 320 and 1350 pixels. Neither mode required horizontal scrolling.
+
 ## Local checks
 
 | Environment | Result |
