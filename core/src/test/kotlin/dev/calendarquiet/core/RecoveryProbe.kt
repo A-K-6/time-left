@@ -1,10 +1,25 @@
 package dev.calendarquiet.core
 
 import java.io.File
+import java.net.BindException
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
+
+// A close can wake a blocked receive before the JDK has released the port.
+// Check exclusive ownership once that thread has had a chance to unwind.
+internal fun <T> afterListenerClose(bind: () -> T): T {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1)
+    while (true) {
+        try {
+            return bind()
+        } catch (busy: BindException) {
+            if (System.nanoTime() >= deadline) throw busy
+            Thread.sleep(5)
+        }
+    }
+}
 
 /** Separate Docker processes on one internal bridge. Signals contain only
  * invitations, barriers and test clocks. Each timing ends at a real state change. */
@@ -120,8 +135,8 @@ object RecoveryProbe {
             val port = Invitation.parse(app.status().code!!).endpoints.first().port
             app.enable(false)
             check(app.status().let { !it.enabled && it.id == null && it.code == null })
-            DatagramSocket(42878).close()
-            ServerSocket(port).close()
+            afterListenerClose { DatagramSocket(42878) }.close()
+            afterListenerClose { ServerSocket(port) }.close()
             println("$mode $role offline revocation held and both listeners released")
         } finally { app.close() }
     }

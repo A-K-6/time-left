@@ -134,7 +134,7 @@ object LinkedDevicesProbe {
             // Restart with multicast unavailable. Neither device can ask the phone for hints.
             app.close()
             app.screenTime.close()
-            blocker = DatagramSocket(42878)
+            blocker = afterListenerClose { DatagramSocket(42878) }
             barrier("return")
             waitFor("same-network")
             app = open()
