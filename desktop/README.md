@@ -71,9 +71,13 @@ All timers use a saved wall-clock deadline, including during sleep. Changing the
 
 ## History
 
+The [0.9.7 candidate](../RELEASE_0.9.7_NOTES.md) refreshes open reports about every two seconds. A missing linked date offers **View latest**. Use **This device** for focus completions and system history. Use the arrow keys to reach a row and Space in the **Distracting** column to change its mark. Focus follows the same app or site when the order changes.
+
 **History** opens a day review. Change the date to see saved focus completions for the last 30 days. Choose a device when there are shared reports. On **Apps** or **Sites**, check a row to mark it distracting. Choose **Recording & privacy** to record foreground app time, connect a browser extension or share summaries. [Screen time and privacy](../docs/screen-time.md) explains the separate controls, Linux dependencies and limits.
 
 The **System history** tab is independent of recording. **Read screen time** on GNOME reads existing active-session intervals from the local GNOME Shell history. It cannot attribute that time to individual apps. On Mac, **Read app usage** reads existing local app-duration records when the OS permits. The underlying macOS database is undocumented and may be unavailable or incomplete. These estimates can differ from Screen Time. Check System Settings → Screen Time for Apple’s own report. The history reader does not request Full Disk Access or save copies of OS usage data.
+
+For ongoing recording keep the app running. Choose **Minimize** when asked, or leave it in the panel. The first valid sample establishes the active app. A second sample about five seconds later lets Time Left save an interval. Check **Recording & privacy** if it stays unavailable. A failed helper or write retries in about a minute. After changing time zones, reopen the app if the desktop runtime still uses the old zone.
 
 ## Use the calendar
 
@@ -129,6 +133,8 @@ This optional setup uses your own Google Cloud project. Use the same project thr
 Use **Calendar accounts → Google settings → Reconnect** if sign-in expires. You can reuse the saved client. [Google limits refresh tokens for external apps in Testing to seven days](https://developers.google.com/identity/protocols/oauth2#expiration) for these permissions. **Disconnect** removes the saved Google login from this computer and leaves your Google events intact. To revoke access at Google, visit [your account connections](https://myaccount.google.com/connections).
 
 ## Local data and privacy
+
+The 0.9.7 companion sends a visit end time to split late deliveries at midnight. The app keeps bounded delivery IDs with the local totals to recognize retries across restarts. These IDs stay out of shared summaries. Upgrade the app before the companion. Older desktop builds cannot read local days that contain these new receipts. See [site timing and permissions](../browser-extension/README.md).
 
 If Time Left cannot read a saved file, quit the app and back up the entire folder privately before restoring a known good copy from the same installation. Check free space and permissions before retrying. Keep device keys and Google credentials private. Avoid copying this folder to another device. For a lost pairing key, see [pairing recovery](../docs/nearby-devices.md#connection-problems).
 

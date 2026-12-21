@@ -1,43 +1,72 @@
-# Review a day in Time Left
+# Review screen time in Time Left
 
-Pick the day and the device you want to review. **Apps** and **Sites** rank time by duration. Check any row that you consider distracting. You can uncheck it later. The two distraction totals change immediately for every day you view on this device. Nothing is marked by default.
+These instructions cover the 0.9.7 candidate. For the published version, see the [0.9.6 guide](https://github.com/A-K-6/time-left/blob/v0.9.6/docs/screen-time.md).
 
-![Day review with app durations and separate distraction totals for apps and sites](../site/screenshots/0.9.5/review.png)
+On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 
-*Example desktop report with synthetic data.*
+![Desktop day review with separate screen, distracting app and distracting site times](images/0.9.7/day-review.png)
 
-## Set up each device
+*Example with synthetic data. The browser was active for 1 minute 4 seconds. The 4 seconds on a marked site can fall inside that minute.*
 
-Recording and sharing start off on a new installation or when upgrading from a version before 0.9.2. If you already use them, your choices and saved days carry over.
+## Set up this device
 
-- **Android phone or tablet** — Tap the progress bar on Today, then **Screen time → Review → Manage**. Open **Usage Access** and allow Time Left. Back in the app, enable **Save app and screen time**. You can also preview Android history without saving daily totals. Android can limit the events and app names available to Time Left.
-- **Mac** — Choose **History → Recording & privacy → Record time by app**. Leave Time Left running. Use the packaged app, which includes the foreground helper.
-- **Linux** — Use the same History controls. X11 needs a window manager that reports the active window, Python 3 with PyGObject, `xprop`, `libXss` and a session lock service. On GNOME Wayland install the optional [Shell extension](../desktop/gnome/README.md). While enabled it lets clients on your session bus request the foreground app, even after Time Left quits. Disable it separately when finished. Other Wayland compositors do not provide app attribution in this version.
+App recording, site recording and sharing are independent. They start off on a new installation. An upgrade keeps your choices. Recording locally works without a connection to another device.
 
-## See sites within a browser
+### Android phone or tablet
 
-1. On the same device, choose **Record sites from the browser extension** on desktop or **Save sites** on Android. Copy the private code. Only share it with the companion on that device.
-2. Extract the [browser companion](../browser-extension/README.md). In desktop Chromium, open `chrome://extensions`, enable Developer mode, select **Load unpacked** and choose the folder containing `manifest.json`. Desktop Firefox supports temporary installation. The separate Firefox Android development build is experimental. Chrome on Android and Safari are outside this release.
-3. Open **Time Left · Site time**, enter the token and choose **Enable site time**. Keep a regular web tab active for at least ten seconds. Check **Sites** in the day review. If the extension pauses after the listener stops, open Time Left and choose **Resume site time** in the extension.
+1. Choose **Manage → Open Usage Access**. Allow Time Left to read usage history, then return to the app. You can also find **Usage access** under **Special app access** in Android Settings.
+2. Choose **Preview Android history** to see events Android still has for the selected day. **Close preview** returns to the saved report. The preview itself never writes a daily total. If saving is already on, it continues independently. Sites always come from the browser companion.
+3. For daily reports, enable **Save app and screen time**. Time Left imports today and yesterday on return, when you enable saving and when you choose **Refresh**. It requests a background update every six hours. An open review checks for changes about every ten seconds and can reuse a recent import for one minute.
+4. To pause, turn off saving. To block new reads as well, revoke Usage Access in Android Settings. Restoring access while saving is on, or turning saving back on, can import available time from the pause.
 
-The companion skips private tabs. The app receives the domain including subdomains and elapsed time over a local encrypted connection. It never receives a page title, path, search query or page contents. Domain names alone can reveal sensitive activity. Android Usage Access cannot supply website names.
+**Screen on** counts interactive screen intervals, including time on an interactive lock screen. Apps use foreground activity events. Overlapping activities in one package count once. Different apps can both be active in [split screen](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-multi-window-mode#multi-resume). Lock and screen-off events pause app credit. A visit open at midnight counts only for the part inside each day.
+
+Android keeps [usage events for a limited time](https://developer.android.com/reference/android/app/usage/UsageStatsManager#queryEvents(long,long)). A missing start, an unmatched end, a restart, battery restrictions or a force-stop can leave gaps. An open visit may run to the query cutoff if its end is missing. Multiple instances of the same activity class can be indistinguishable. Some devices report package IDs without friendly names. An empty or detectably incomplete read preserves the previous saved report. Check **Last saved** and try **Refresh** after restoring access.
+
+After a time zone change the next import can revisit older saved dates that overlap yesterday, if Android still has the events. Time Left keeps one day boundary with its UTC offset locally for this check. It cannot reconstruct missing events or reassign a month of older totals.
+
+### Mac and Linux
+
+Choose **History → Recording & privacy → Record time by app**. Leave Time Left running. Minimize it or use the panel. **Quit** stops recording. Quiet startup follows your separate [startup choice](nearby-devices.md) and keeps existing recording preferences.
+
+- **Mac** uses the foreground helper in the packaged app. Running the desktop JAR alone does not include that helper.
+- **X11** needs an active-window manager, Python 3 with PyGObject, `xprop`, `libXss` and a session lock service. The report uses the window’s application class. A missing class can leave a gap.
+- **GNOME Wayland** needs the optional [Shell extension](../desktop/gnome/README.md). While enabled, it lets other session D-Bus clients request the foreground app even after Time Left quits. Disable it separately when finished. Other Wayland compositors lack app attribution here.
+
+Time Left samples about every five seconds and credits the preceding app between usable samples. A switch between samples may be attributed to the previous app. A short visit may be missed. Recording pauses on a detected lock, after a minute idle, on missing samples and across long gaps such as sleep. If access or saving fails, check the helper, session and storage permissions. Time Left retries in about a minute. Restart the desktop app after changing the system time zone if it still shows the old date.
+
+**System history** reads existing local OS records only when requested. GNOME can supply session activity. On Mac, the reader combines overlapping intervals for each app when the local database is accessible. OS history can be incomplete or unavailable. It never fills or shares a saved day.
+
+## Connect a browser
+
+1. Open **Record sites from the browser extension** on desktop or **Save sites** on Android. If the listener is busy, close the other instance and choose **Retry** to keep your code.
+2. Install the [browser companion](../browser-extension/README.md) on the same device. Update the app before the companion. Use a regular, focused tab in Chromium or desktop Firefox. Firefox for Android is experimental and needs additional page access. Chrome on Android and Safari are unsupported.
+3. Paste your private code into **Time Left · Site time**, choose **Enable site time**, stay active on a site for ten seconds and check **Sites**. If an older installation says **Paused**, choose **Resume site time** when ready.
+
+A tab switch, navigation or loss of focus can finish a short visit. **Retrying** means the companion is still enabled. Reopen Time Left with sites enabled. It retries up to 12 pending intervals for less than a minute. Long outages, suspension, blocked pages, missing events and a full queue can leave gaps. Pausing or forgetting the token discards pending deliveries.
+
+The companion skips private tabs. It uses the active URL to extract a domain, including subdomains. It sends only that domain, elapsed time and the visit end time to the encrypted listener on this device. It never saves or sends page titles, full URLs, paths, search queries or page contents. Domain names alone can reveal sensitive activity. Android Usage Access cannot supply website names.
 
 ## Read the numbers
 
-Android uses screen-interactive events and foreground activities. It imports today and yesterday when enabled or resumed, including available time while saving was paused. It refreshes on app return and requests a background update every six hours. Revoke Usage Access to block new reads. Force-stop, missing events and battery restrictions can leave gaps.
+| Display | Meaning |
+| --- | --- |
+| **—** | No measurement or no usable source for this total. Check the message on the report. |
+| **0 s** | A known zero, for example when no recorded apps are marked. |
+| **<1 s** | A positive total below one second. Longer totals show whole seconds. |
+| **No saved report** or **No shared report** | No snapshot for this date on the chosen device. Another device’s figures stay hidden. |
+| **Couldn’t read** | A source or saved report was unreadable. Check permissions and storage or reconnect the sender. |
 
-Desktop estimates active time from five-second samples, skips locked sessions and pauses after a minute of inactivity. It misses time when the app is closed, samples are unavailable or the computer sleeps. The separate **System history** reader can show existing OS records where available. It does not import them into your saved reports.
+Time Left adds milliseconds before formatting. The bars compare rows with the longest entry. If you mark two overlapping apps, both durations contribute to **Distracting apps**, which can exceed screen time. **Distracting sites** stays separate because a site can overlap its browser. Multiple profiles can each submit site time. Each device has its own report. Screen time never earns focus sessions or changes timer history.
 
-Site visits overlap time in the browser app. Split-screen apps can overlap each other. Two devices can be active at once. Compare the separate totals instead of adding them. Short visits, blocked pages, idle thresholds and sleep can affect estimates. Each device uses its own calendar day. A missing report means there is no saved data for that day.
+## Review a linked device
 
-## Review another device
+[Connect the devices](nearby-devices.md), then enable **Share screen time** on Android or **Share daily reports with linked devices** on desktop at both ends. This includes automatic links. Each device sends only its own seven most recent calendar days to participating peers. The summary contains dates, update times, app identifiers and names, site domains and durations. Marks, individual visits, raw events, browser codes and delivery receipts stay local.
 
-[Connect the devices](nearby-devices.md) and enable **Share screen time** on Android or **Share daily reports with linked devices** on desktop, on both ends. Select the device beside the date when a report arrives. Each participating device sends only its own last seven days of totals to every connected device that also opts in, including automatic links. Changes can take about half a minute to appear after collection. A disconnected device can show its last received snapshot.
-
-Shared summaries contain dates, update times, app identifiers and names, site domains and durations. Marks, raw events and browser tokens stay local. Reports replace earlier snapshots without adding them again. Pairing alone never enables reporting.
+Select the device beside the date. If the chosen day is absent, use **Latest report** or **View latest** to jump to a date supplied by that device, even across midnight or the date line. Changes can take about half a minute to reach a connected peer. A disconnected device can show its last received snapshot. Reconnection replaces the snapshot, including corrections and missing days. Reports never pass through a third device.
 
 ## Pause or delete
 
 - Turning off recording preserves saved days. Turning off sites revokes the browser code. Use **Turn off and forget token** in each browser profile too.
-- Time Left keeps up to 30 local days and up to 512 entries per list per day. Older days are pruned on use. Marks stay until removed. Turning off sharing clears received summaries here. Removing a peer removes its cached reports here.
-- Use **Delete screen time** in recording settings to stop collection and sharing and delete the saved reports, marks and browser code on this device. This leaves focus history, system records and copies already received by other devices intact. Repeat on each device to clear all copies.
+- Time Left keeps up to 30 local days and up to 512 entries per list per day. Older days are pruned on use. Marks stay until removed. Turning off sharing clears received summaries here. Removing a peer removes its cached reports here. An offline peer may retain a copy until it reconnects or its cache expires.
+- Use **Delete screen time** in recording settings to stop collection and sharing and delete the saved reports, marks and browser code on this device. If a change fails, check file permissions and retry. Focus history, system records and copies already received by other devices are separate. Repeat on each device to clear all copies.

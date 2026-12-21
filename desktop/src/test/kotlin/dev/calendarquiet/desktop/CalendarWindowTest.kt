@@ -870,7 +870,7 @@ class CalendarWindowTest {
         fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
         val updates = open()
         assertFalse(updates.checks.enabled)
-        assertEquals("0.9.6", updates.version)
+        assertEquals("0.9.7", updates.version)
         edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
         assertTrue(open().checks.enabled)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.0","releaseVersion":"0.9.0"}""")
@@ -886,6 +886,8 @@ class CalendarWindowTest {
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.5","releaseVersion":"0.9.5"}""")
         assertNull(open().offer)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.6","releaseVersion":"0.9.6"}""")
+        assertNull(open().offer)
+        Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v0.9.7","releaseVersion":"0.9.7"}""")
         assertNull(open().offer)
         Files.writeString(path.resolve("updates.json"), """{"updates":"true","releaseTag":"v99.0.0","releaseVersion":"99.0.0"}""")
         val restored = open()

@@ -18,6 +18,8 @@
 
 ## Download
 
+This checkout contains the [0.9.7 screen time candidate](RELEASE_0.9.7_NOTES.md). See the [local verification report](VERIFICATION_0.9.7.md) for coverage and remaining device checks. The downloads below are for the published version.
+
 The current stable [v0.9.6 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.6) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.6/SHA256SUMS.txt) before installing.
 
 | Platform | Downloads |
@@ -26,9 +28,9 @@ The current stable [v0.9.6 release](https://github.com/A-K-6/time-left/releases/
 | macOS 12+ | [Apple silicon · 51.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos-arm64.pkg) · [Intel · 46.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos-x86_64.pkg) · [Universal · 89.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos.pkg) |
 | Linux x86-64 | [Debian / Ubuntu · 33.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left_0.9.6-1_amd64.deb) · [Portable archive · 45.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-linux-x86_64.tar.gz) |
 | Linux ARM64 | [Debian / Ubuntu · 33.3 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left_0.9.6-1_arm64.deb) · [Portable archive · 45.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-linux-aarch64.tar.gz) |
-| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-0.9.6.zip) · [Setup and Firefox development build](browser-extension/README.md) |
-| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-firefox-android-0.9.6.zip) · [Instructions](browser-extension/README.md#firefox-for-android--experimental) |
-| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-gnome-0.9.6.zip) · [Setup and permissions](desktop/gnome/README.md) |
+| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-0.9.6.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.6/browser-extension/README.md) |
+| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-firefox-android-0.9.6.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.6/browser-extension/README.md#firefox-for-android--experimental) |
+| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-gnome-0.9.6.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.6/desktop/gnome/README.md) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
@@ -96,7 +98,7 @@ scripts/check.py --offline       # repeat after an edit with cached dependencies
 ./gradlew -PtimeLeftUiTests=true :app:testDebugUnitTest  # optional Compose tests with Robolectric
 ```
 
-The Compose tests run the Android activity with simulated phone and tablet displays. Their first run downloads the Android framework and native graphics runtime. The regular checks compile Android instrumentation without launching it.
+The Compose tests run the Android activity with simulated phone and tablet displays. They include synthetic screen time collection, permission, recovery and linked-report checks. Their first run downloads the Android framework and native graphics runtime. The regular checks compile Android instrumentation without launching it.
 
 See the [module map](AGENTS.md) for fast checks and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
 

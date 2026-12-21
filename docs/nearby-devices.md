@@ -66,6 +66,7 @@ Bluetooth sync never accepts a pairing code. Nearby scanners can detect the Time
 - Up to 1,000 recent focus completions in 30 days, beginning with local sync. Earlier history and long-term totals remain local. Recent changes can propagate through other paired devices. Day boundaries use the receiving device’s time zone.
 - Personal titles, raw calendars, OAuth data, notification access, quiet rules, raw usage events, distraction marks, sounds, permissions and update settings stay local.
 - [Screen time](screen-time.md) is a separate choice. Only devices with sharing on at both ends exchange their own seven days of app and site summaries. Received reports do not pass through a third device.
+- In 0.9.7, select a linked device and use **Latest report** or **View latest** when its date differs from yours. A missing day stays empty. Each delivery replaces the prior report from that device. Distraction marks are local to the device where you review the report.
 - A rest planned for one focus stays on the device where you chose it. Pausing or extending that focus on a paired device keeps the original plan intact. Once a break starts, the running timer syncs as usual. Each device controls its own widget, notification and panel visibility. Checking GitHub for updates is independent and optional.
 
 The newest session start wins. Within a session, stop or completion beats an offline pause. Other competing edits use the latest device timestamp with a stable tie break. Each completed focus ID counts once. If two devices finish the same focus at different times while offline, the earliest completion sets the day credited for that focus. Different sessions completed independently can both count. Only the starting device normally gives a finish alert. If it is asleep or unavailable, another device does not take over that alert.
@@ -84,4 +85,4 @@ Local sync works offline. Discovery can announce a stable certificate fingerprin
 
 Android runs a connected-device foreground service with a Wi-Fi multicast lock. Allow Time Left to post notifications to see the service in the notification shade. Battery restrictions, sleep and force-stop can delay sync. Open the app after a force-stop or if automatic startup is off. On Mac, allow local network access and incoming connections if prompted. Desktop sync stops when the app quits. Turning local sync off stops discovery and connections and retains trust.
 
-See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [Verification](../VERIFICATION_0.9.6.md) for test commands and hardware checks.
+See [Sync architecture](../SYNC_ARCHITECTURE.md) for merge rules and retention limits, and [0.9.7 verification](../VERIFICATION_0.9.7.md) for test commands and hardware checks.

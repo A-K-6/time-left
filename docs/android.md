@@ -1,6 +1,6 @@
 # Android guide
 
-This guide covers the Android app. [Release notes](../RELEASE_0.9.6_NOTES.md) · [Stable downloads](../README.md#download)
+This guide covers the Android app. [0.9.7 candidate](../RELEASE_0.9.7_NOTES.md) · [0.9.6 release notes](../RELEASE_0.9.6_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
@@ -23,6 +23,10 @@ The timer opens on **Today**. Pick a duration under **Start focus**. Pause and r
 If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over.
 
 Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. [Screen time and browser setup](screen-time.md)
+
+In 0.9.7, **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
+
+![Phone review showing screen time and separate marked app and site totals with synthetic data](images/0.9.7/phone-review.png)
 
 **Devices** opens [nearby pairing and sync](nearby-devices.md). Existing devices stay paired. To catch up with a nearby computer on Wi-Fi while your phone uses mobile data, enable [Bluetooth sync](nearby-devices.md#catch-up-over-bluetooth) on both. Sharing screen time is a separate choice.
 
