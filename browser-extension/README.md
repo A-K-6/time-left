@@ -13,7 +13,9 @@ This companion counts active time by domain. Both the app and extension start wi
 2. Open **Time Left · Site time** in the browser’s extensions menu. Paste the token and choose **Enable site time**. The options page offers the same controls.
 3. Keep a regular web tab focused and active for at least ten seconds. Check **Sites** in Time Left. **On** means collection is enabled. Delivery is first tested when the extension has time to send.
 
-**Pause** stops observation and retains the token in browser-local extension storage. **Turn off and forget token** removes it. Both discard pending deliveries. Replacing the token also discards pending deliveries. To revoke access for all profiles, disable Sites in the app. Re-enabling creates a new token. These controls do not erase totals already saved in the app.
+**Pause** stops observation and retains the token in browser-local extension storage. **Turn off and forget token** removes it. Both discard pending deliveries. Replacing the token also discards pending deliveries.
+
+Disabling Sites or deleting screen time in the app revokes delivery access for all profiles. The companion can keep timing and retrying because a closed listener looks the same as a temporary outage. To stop observation, pause or turn off the companion in each browser profile. Re-enabling Sites in the app creates a new token.
 
 - **Retrying** means the companion is still enabled. Open Time Left and check that Sites is on, that another instance hasn't taken port 46271 and that the browser permits access to `127.0.0.1`. Delivery resumes automatically. The companion keeps at most 12 pending intervals and retries each for less than a minute. A full queue or a longer outage can leave gaps.
 - **Paused** means timing has stopped. If the token was rejected, paste the current token from the app. If the companion asks you to update Time Left, update the app on this device. Choose **Resume site time** when ready.

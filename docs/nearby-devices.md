@@ -13,7 +13,7 @@ Try a short focus on a computer. Pause on the tablet, resume on the phone and ch
 
 ## Start automatically
 
-From 0.9.6, choose startup separately on each device in **Devices**. It starts off, including on an upgrade. Pair once and leave local sync on. This choice never grants a permission, turns on Bluetooth, adds a peer or changes screen time sharing.
+From 0.9.6, choose startup separately on each device in **Devices**. Startup is off on new installs and upgrades from before 0.9.6. An upgrade from 0.9.6 keeps each device’s choice. Pair once and leave local sync on. This choice never grants a permission, turns on Bluetooth, adds a peer or changes screen time sharing.
 
 - **Android phone or tablet** — Turn on **Start sync after restart**. Unlock the device after a reboot. Android can also resume sync when it installs an update. Time Left requires notifications for automatic startup, including the **Nearby devices** channel. Look for **Time Left · Device sync**. If the device is restricted or you force-stop the app, open Time Left to reconnect.
 - **Mac** — Choose **Start at login** in the installed app. When you sign in, use the menu bar icon to show the timer. If you have turned the menu bar timer off, open Time Left from Applications. If needed, allow it under [Login Items](https://support.apple.com/guide/mac-help/open-items-automatically-when-you-log-in-mh15189/mac). macOS may ask again for local network access after an update.

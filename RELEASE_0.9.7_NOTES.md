@@ -13,7 +13,9 @@ App recording, site recording and sharing remain separate choices. An upgrade ke
 
 ## Upgrade guidance
 
-Update Time Left before updating the companion on that device. If the companion says **Paused**, choose **Resume site time** when ready. Each encrypted delivery now includes the visit end time so a delayed visit stays on the correct side of midnight. Daily site files can contain local delivery receipts that older app versions cannot read. Keep using 0.9.7 or later with those files.
+Update Time Left before updating the companion on that device. If the companion says **Paused**, choose **Resume site time** when ready. Each encrypted delivery now includes the visit end time so a delayed visit stays on the correct side of midnight. Turn off timing in each browser profile when you stop saving sites.
+
+Keep using 0.9.7 or later on an upgraded profile. Older builds cannot read days with local delivery receipts and may hide cached reports from a device behind your calendar date. Linked devices still exchange the same report format.
 
 Time Left can only measure activity the device or browser exposes. Short switches, missing events, sleep, background limits or a long outage can leave gaps. Android Usage Access does not provide website names. Firefox for Android remains experimental.
 

@@ -65,11 +65,11 @@ internal fun UsageSettings(context: Context, options: UsageOptions, busy: Boolea
                     if (enable) AndroidUsage.refresh(app, this) else AndroidUsage.reset(app)
                 }
             }
-            UsageHint("Imports today and yesterday, including time while paused. A time zone change can update earlier saved days. Turn off to pause background updates and keep saved days.")
+            UsageHint("Imports today and yesterday, including time while paused. Changing time zones can move saved visits to an earlier date. Turn off to pause updates and keep saved days.")
             if (!options.status.allowed && options.settingsAvailable) UsageAccess(context, options.monitoring)
             HorizontalDivider()
             Setting("Save sites", options.sites, editable) { onChange { enableSites(it) } }
-            UsageHint("Connect the Time Left companion in a supported browser on this device. It sends the domain, active duration and end time. Keep Time Left running to receive visits.")
+            UsageHint("The browser companion sends the domain, active duration and end time. Keep Time Left running to receive visits. To stop timing, pause the companion in each browser profile.")
             if (options.sites) {
                 if (options.listening) UsageHint("Listening on this device. Paste the private token into the companion.")
                 else {
@@ -89,7 +89,7 @@ internal fun UsageSettings(context: Context, options: UsageOptions, busy: Boolea
         }
     }
     if (delete) AlertDialog(onDismissRequest = { delete = false }, title = { Text("Delete screen time data?") },
-        text = { Text("Stops collection and sharing. Removes saved days, received reports and distracting marks here. Android history and copies on other devices remain.",
+        text = { Text("Stops saving and sharing here. Deletes reports, marks and the browser code. To stop browser timing, choose Turn off and forget token in each profile. Android history and copies on other devices remain.",
             Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { delete = false; onDelete() }) {
             Text("Delete", color = MaterialTheme.colorScheme.error)

@@ -88,9 +88,11 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
     retry.addActionListener { save(startingSites = true) { enableSites(true) } }
     clear.addActionListener {
         val confirmed = JOptionPane.showOptionDialog(dialog,
-            "Stop app and site recording and turn off report sharing?\n" +
-            "This deletes local and received reports, marks and the browser code.\n" +
-            "Focus sessions, system records and copies on other devices stay intact.",
+            "Stop saving and sharing on this device?\n" +
+            "Deletes reports, marks and the browser code.\n" +
+            "To stop browser timing, choose Turn off and forget token\n" +
+            "in each browser profile. Focus sessions, system records\n" +
+            "and copies on other devices stay intact.",
             "Delete screen time?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
             null, arrayOf("Delete", "Cancel"), "Cancel")
         if (confirmed == 0) save { clear() }
@@ -124,6 +126,7 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
         section(sites)
         note("Use the private code in the Time Left browser extension on this computer.")
         note("It sends the domain, active duration and end time. Turning this off revokes the code.")
+        note("To stop timing, pause the extension in each browser profile.")
         add(panel("insets 0, fillx, gapx 8, hidemode 3", "[grow,fill][]").apply {
             add(browserState)
             add(retry)

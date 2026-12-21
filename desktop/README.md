@@ -134,7 +134,7 @@ Use **Calendar accounts → Google settings → Reconnect** if sign-in expires. 
 
 ## Local data and privacy
 
-The 0.9.7 companion sends a visit end time to split late deliveries at midnight. The app keeps bounded delivery IDs with the local totals to recognize retries across restarts. These IDs stay out of shared summaries. Upgrade the app before the companion. Older desktop builds cannot read local days that contain these new receipts. See [site timing and permissions](../browser-extension/README.md).
+The 0.9.7 companion sends a visit end time to split late deliveries at midnight. The app keeps bounded delivery IDs with the local totals to recognize retries across restarts. These IDs stay out of shared summaries. Upgrade the app before the companion. Older builds cannot read local days with receipts and may hide cached reports from a device behind your calendar date. Keep using 0.9.7 or later on this profile. Linked devices still exchange the same report format. See [site timing and permissions](../browser-extension/README.md).
 
 If Time Left cannot read a saved file, quit the app and back up the entire folder privately before restoring a known good copy from the same installation. Check free space and permissions before retrying. Keep device keys and Google credentials private. Avoid copying this folder to another device. For a lost pairing key, see [pairing recovery](../docs/nearby-devices.md#connection-problems).
 

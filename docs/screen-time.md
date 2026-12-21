@@ -23,7 +23,7 @@ App recording, site recording and sharing are independent. They start off on a n
 
 Android keeps [usage events for a limited time](https://developer.android.com/reference/android/app/usage/UsageStatsManager#queryEvents(long,long)). A missing start, an unmatched end, a restart, battery restrictions or a force-stop can leave gaps. An open visit may run to the query cutoff if its end is missing. Multiple instances of the same activity class can be indistinguishable. Some devices report package IDs without friendly names. An empty or detectably incomplete read preserves the previous saved report. Check **Last saved** and try **Refresh** after restoring access.
 
-After a time zone change the next import can revisit older saved dates that overlap yesterday, if Android still has the events. Time Left keeps one day boundary with its UTC offset locally for this check. It cannot reconstruct missing events or reassign a month of older totals.
+After a time zone change, the next import checks where recent visits belong. This can move part of yesterday to an earlier date. When that date has no saved report, only the previously covered hours move there. Time Left keeps the start of the recent import window and the last local midnight with its UTC offset on this device. If a correction cannot be verified, try **Refresh** while the system events are still available. Older days outside the overlap keep their saved totals. Missing events and trips after a long pause can leave gaps.
 
 ### Mac and Linux
 
@@ -67,6 +67,6 @@ Select the device beside the date. If the chosen day is absent, use **Latest rep
 
 ## Pause or delete
 
-- Turning off recording preserves saved days. Turning off sites revokes the browser code. Use **Turn off and forget token** in each browser profile too.
+- Turning off recording preserves saved days. Turning off sites or deleting screen time revokes the browser code here. The companion can keep timing and retrying while the listener is closed. To stop browser timing, choose **Pause** or **Turn off and forget token** in every browser profile.
 - Time Left keeps up to 30 local days and up to 512 entries per list per day. Older days are pruned on use. Marks stay until removed. Turning off sharing clears received summaries here. Removing a peer removes its cached reports here. An offline peer may retain a copy until it reconnects or its cache expires.
 - Use **Delete screen time** in recording settings to stop collection and sharing and delete the saved reports, marks and browser code on this device. If a change fails, check file permissions and retry. Focus history, system records and copies already received by other devices are separate. Repeat on each device to clear all copies.
