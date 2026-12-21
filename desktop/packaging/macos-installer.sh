@@ -35,6 +35,12 @@ if [[ $app = "Time Left.app" ]]; then
     version="$version.$(plutil -extract CFBundleVersion raw "$info")"
     test -x "$contents/MacOS/Calendars"
     lipo "$contents/MacOS/Calendars" -verify_arch arm64 x86_64
+    # Up through 0.9.7 the main executable was a shell script.
+    helpers=(Calendars Panel Bluetooth)
+    if lipo -archs "$contents/MacOS/TimeLeft" >/dev/null 2>&1; then
+        lipo "$contents/MacOS/TimeLeft" -verify_arch arm64 x86_64
+        helpers+=(TimeLeft)
+    fi
     if plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1 ||
             grep -q 'timeleft.bluetooth=' "$contents/MacOS/TimeLeft"; then
         test -x "$contents/MacOS/Bluetooth"
@@ -53,7 +59,7 @@ fi
 SCRIPT
     if [[ $cpu != universal ]]; then
         output="time-left-macos-$cpu.pkg"
-        for helper in Calendars Panel Bluetooth; do
+        for helper in "${helpers[@]}"; do
             binary="$contents/MacOS/$helper"
             # Archives up to 0.9.3 predate the optional nearby transport.
             if [[ "$helper" == Bluetooth && ! -e "$binary" ]]; then continue; fi

@@ -74,8 +74,9 @@ class ReleaseTest(unittest.TestCase):
         info = plistlib.loads((check.ROOT / "desktop/packaging/Info.plist").read_bytes())
         self.assertTrue(info.get("NSBluetoothAlwaysUsageDescription", "").strip())
         self.assertIn("-framework CoreBluetooth", (check.ROOT / "desktop/package.sh").read_text())
-        self.assertIn("-Dtimeleft.bluetooth=$contents/MacOS/Bluetooth",
-                      (check.ROOT / "desktop/packaging/TimeLeft").read_text())
+        launcher = (check.ROOT / "desktop/native/TimeLeft.c").read_text()
+        self.assertIn("-Dtimeleft.bluetooth=", launcher)
+        self.assertIn("/MacOS/Bluetooth", launcher)
         self.assertIn("Bluetooth", (check.ROOT / "desktop/packaging/macos-installer.sh").read_text())
 
     def test_plan_and_missing_authorizations_never_run_external_steps(self):
