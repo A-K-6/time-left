@@ -37,6 +37,8 @@ Peers that negotiate `tl2-links` can exchange introduction and report consent fl
 
 [Report exchange](core/src/main/kotlin/dev/calendarquiet/core/ReportExchange.kt) sends a full local summary after mutual opt-in or reconnection. During normal operation it checks for changes every 30 seconds. Cached reports are keyed by authenticated peer and replaced on receipt. There is no forwarding of received reports. The sender retains its own date boundaries. Each day is capped at 512 apps and 512 domains. See [retention and controls](docs/screen-time.md).
 
+In 0.9.7 the sharing revision advertised at the start of a round must still match when a report is sent or applied. A clear or opt-out invalidates pending transfers even if sharing is immediately re-enabled. LAN rechecks between 8 KiB writes without changing the frame format. The wire format stays at version 1. Browser delivery receipts, the Android day boundary and a receiver’s date allowance for a peer behind local midnight remain local. The allowance preserves seven sender dates on arrival and ages with the receiver’s calendar. A new snapshot replaces all the old dates for that peer. A disconnected peer may retain an earlier snapshot until reconnection or expiry.
+
 ## Transport and recovery
 
 TL1 remains independent of the app version. A new scanner accepts the original invitation. Use **Code for older versions** with old scanners or let the older app invite. The original form needs multicast. The optional TLS ALPN value `tl1-wake` enables exchanging listening ports and starting a round from either end. Older clients keep the one-second polling exchange. There is no plaintext fallback.

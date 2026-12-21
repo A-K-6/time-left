@@ -84,7 +84,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             pending = if (confirmed != null && initial != null) confirmed != initial.hash
                 else prefs.getProperty("pending.$id").toBoolean())
     }.toMutableMap()
-    init { screenTime.trustOnly(peers.keys) }
+    init { screenTime.trustOnly(peers, removeUnknown = loadProblem == null) }
     // A trip to a second network must not erase the last authenticated address at home.
     // Keep the newest in the original slot so older clients can still reconnect.
     private val endpoints = peers.keys.associateWith { peer ->
@@ -298,7 +298,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         save(savedLinks = next, savedPeers = peers.values + added)
         links = next
         peers[device.id] = added
-        screenTime.trustOnly(peers.keys)
+        screenTime.trustOnly(peers)
         network?.refreshBluetooth()
         updateHeading()
     }
@@ -322,7 +322,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             network?.drop(id)
         }
         for (device in incoming) peers[device.id] = device
-        screenTime.trustOnly(peers.keys)
+        screenTime.trustOnly(peers)
         network?.refreshBluetooth()
         updateHeading()
         network?.wake()
@@ -348,7 +348,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
         bluetoothEnabled = false
         loadProblem = null
         peers.clear()
-        screenTime.trustOnly(emptySet())
+        screenTime.trustOnly(peers)
         agreements.clear()
         endpoints.clear()
         port = 0
@@ -741,7 +741,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
             val reports = ReportExchange(screenTime, input, output, outgoing, bluetooth)
             fun features(): Int = (if (links.mayIntroduce(peer)) 1 else 0) or
                 (if (!screenTime.sharing) 0 else if (reports.needsReport) 6 else 2)
-            fun exchange(local: Int, remote: Int, remoteName: String) {
+            fun exchange(local: Int, remote: Int, remoteName: String, offeredConsent: Long) {
                 val flags = local and remote
                 val mutual = flags and 1 != 0
                 val offers = if (mutual) {
@@ -773,7 +773,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                         }
                     }
                 }
-                reports.exchange(flags and 2 != 0, remote and 4 != 0) { payload, consent ->
+                reports.exchange(flags and 2 != 0, remote and 4 != 0, offeredConsent) { payload, consent ->
                     connectedPeer {
                         if (payload == null) screenTime.forget(peer)
                         else screenTime.receive(peer, remoteName, payload, consent)
@@ -787,6 +787,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                 // Both peers can start a TL1 round. The reader and the wake
                 // task share one send, even on simultaneous edits.
                 var offered = 0
+                var offeredConsent = 0L
                 val sendHash = FutureTask {
                     val state = transact { local -> connectedPeer { Replica.snapshot(local) } }
                     val replica = requireNotNull(state.replica)
@@ -794,7 +795,10 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     output.writeUTF(replica.hash)
                     output.writeUTF(currentName)
                     if (extended) {
-                        offered = connectedPeer { features() }
+                        offered = connectedPeer {
+                            offeredConsent = screenTime.consentRevision
+                            features()
+                        }
                         output.writeByte(offered)
                     }
                     output.flush()
@@ -856,6 +860,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     val synced = matches && version == revision
                     val last = if (synced) System.currentTimeMillis() else previous.lastSync
                     peers[peer] = Device(peer, remoteName, last, pending = !synced)
+                    if (previous.name != remoteName) screenTime.trustOnly(peers)
                     if (previous.pending == synced) updateHeading()
                     val newlyConfirmed = synced && agreements.put(peer, remoteHash) != remoteHash
                     if (newlyConfirmed || previous.name != remoteName || last / MINUTE != previous.lastSync / MINUTE) save()
@@ -865,7 +870,7 @@ class Nearby(private val directory: File, defaultName: String, initial: Replica?
                     retrying = !matches
                 }
                 if (extended) {
-                    exchange(offered, remoteFlags, remoteName)
+                    exchange(offered, remoteFlags, remoteName, offeredConsent)
                     // Give timer edits priority between Bluetooth report parts without
                     // waiting for an idle heartbeat to request the next part.
                     if (reports.inProgress) agreed = -1

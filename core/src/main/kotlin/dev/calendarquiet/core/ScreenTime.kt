@@ -3,18 +3,32 @@ package dev.calendarquiet.core
 import java.io.*
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.Properties
 import java.util.UUID
+
+/** Format the final total, never round individual visits before adding them. */
+fun formatUsage(ms: Long?): String {
+    if (ms == null) return "—"
+    if (ms == 0L) return "0 s"
+    if (ms < 1000) return "<1 s"
+    return listOfNotNull(
+        (ms / HOUR).takeIf { it > 0 }?.let { "$it h" },
+        (ms / MINUTE % 60).takeIf { it > 0 }?.let { "$it min" },
+        (ms / 1000 % 60).takeIf { it > 0 }?.let { "$it s" },
+    ).joinToString(" ")
+}
 
 /** An identifier is a package, an application ID or a host. Never a URL or a window title. */
 data class UsageItem(val id: String, val name: String, val ms: Long) {
     override fun toString() = "UsageItem(ms=$ms)"
 }
 
-data class ScreenDay(
+data class ScreenDay @JvmOverloads constructor(
     val deviceId: String, val deviceName: String, val date: LocalDate,
     val screenMs: Long?, val apps: List<UsageItem>, val sites: List<UsageItem>,
     val distractingMs: Long, val distractingSiteMs: Long, val updatedAt: Long, val local: Boolean,
+    val unreadable: Boolean = false, val availableDates: List<LocalDate> = emptyList(),
 ) {
     override fun toString() = "ScreenDay(date=$date, local=$local, apps=${apps.size}, sites=${sites.size})"
 }
@@ -23,15 +37,25 @@ private const val MAX_ITEMS = 512
 private const val MAX_TIME = 26 * HOUR // Includes an autumn clock change.
 private const val MAX_DAY = 1024 * 1024
 internal const val MAX_REPORT = 7 * MAX_DAY + 64
+// A wire report starts with a count from 0 to 7. Only the local peer file can
+// prefix that count with a date allowance for a sender behind local midnight.
+private const val PEER_DATE_OFFSET = 255
+private val interruptedWrite = Regex("nearby[0-9]+\\.tmp")
+private val siteCode = Regex("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
 
 private data class Totals(
     val day: LocalDate, val updated: Long = 0, val screen: Long? = null,
     val apps: List<UsageItem> = emptyList(), val sites: List<UsageItem> = emptyList(),
+    val receipts: List<String> = emptyList(),
 ) {
-    fun encode(): ByteArray {
+    // Receipts hold a random ID and, only at midnight, the amount already saved.
+    // They contain no host or event time. Save them atomically
+    // with local totals and keep the original version 1 format for all linked devices.
+    fun encode(local: Boolean = false): ByteArray {
+        val includeReceipts = local && receipts.isNotEmpty()
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
-            out.writeByte(1)
+            out.writeByte(if (includeReceipts) 2 else 1)
             out.writeLong(day.toEpochDay())
             out.writeLong(updated)
             out.writeLong(screen ?: -1)
@@ -46,6 +70,10 @@ private data class Totals(
                 out.writeUTF(row.id)
                 out.writeLong(row.ms)
             }
+            if (includeReceipts) {
+                out.writeShort(receipts.size)
+                receipts.forEach(out::writeUTF)
+            }
         }
         return bytes.toByteArray().also { require(it.size <= MAX_DAY) }
     }
@@ -54,8 +82,9 @@ private data class Totals(
 private fun validLabel(value: String) = value.isNotBlank() && value.length <= 255 &&
     value.none { it.isISOControl() || it == '<' || it == '>' || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
 
-private fun decodeDay(bytes: ByteArray): Totals = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-    require(bytes.size <= MAX_DAY && input.readUnsignedByte() == 1)
+private fun decodeDay(bytes: ByteArray, local: Boolean = false): Totals = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+    val version = input.readUnsignedByte()
+    require(bytes.size <= MAX_DAY && (version == 1 || local && version == 2))
     val day = LocalDate.ofEpochDay(input.readLong())
     val updated = input.readLong().also { require(it >= 0) }
     val screen = input.readLong().also { require(it in -1L..MAX_TIME) }.takeUnless { it == -1L }
@@ -68,7 +97,13 @@ private fun decodeDay(bytes: ByteArray): Totals = DataInputStream(ByteArrayInput
             UsageItem(id, name, input.readLong().also { require(it in 1..MAX_TIME) })
         }
     }
-    Totals(day, updated, screen, rows(false), rows(true)).also { require(input.available() == 0) }
+    val apps = rows(false)
+    val sites = rows(true)
+    val receipts = if (version == 1) emptyList() else List(input.readUnsignedShort().also {
+        require(it <= SiteBridge.RECEIPTS)
+    }) { input.readUTF().also { require(SiteBridge.validReceipt(it)) } }
+    require(input.available() == 0)
+    Totals(day, updated, screen, apps, sites, receipts)
 }
 
 private fun decodeReport(bytes: ByteArray, today: LocalDate? = null): List<Totals> {
@@ -86,6 +121,9 @@ private fun decodeReport(bytes: ByteArray, today: LocalDate? = null): List<Total
 
 private fun List<UsageItem>.ranked() =
     sortedWith(compareByDescending<UsageItem> { it.ms }.thenBy { it.id }).take(MAX_ITEMS)
+
+private fun List<UsageItem>.normalized() = filter { it.ms in 1..MAX_TIME && validLabel(it.id) }
+    .map { if (validLabel(it.name)) it else it.copy(name = it.id) }.distinctBy { it.id }.ranked()
 
 private fun List<UsageItem>.add(id: String, name: String, ms: Long): List<UsageItem> {
     val total = (firstOrNull { it.id == id }?.ms ?: 0L) + ms
@@ -109,23 +147,29 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     private var pruned: LocalDate? = null
     private var cached: Pair<LocalDate, ByteArray>? = null
     private var bridge: SiteBridge? = null
-    private var approvals: Set<String>? = null
+    private var approvals: Map<String, String>? = null
+    private val withdrawn = mutableSetOf<String>()
     @Volatile internal var consentRevision = 0L
         private set
 
     // A revoked cache is never displayed, even after a crash between committing
     // the trust file and deleting the report. Avoid acquiring the Nearby lock here.
-    @Synchronized internal fun trustOnly(ids: Set<String>) {
-        approvals = ids.toSet()
-        files().filter { it.name.startsWith("peer.") && it.name.removePrefix("peer.") !in ids }
-            .forEach { it.delete() }
+    @Synchronized internal fun trustOnly(peers: Map<String, Device>, removeUnknown: Boolean = true) {
+        approvals = peers.mapValues { it.value.name }
+        if (!removeUnknown) return
+        files().filter { it.name.startsWith("peer.") && it.name.removePrefix("peer.") !in peers }
+            .forEach { file -> runCatching { forget(file.name.removePrefix("peer.")) } }
     }
 
     @get:Synchronized val monitoring get() = controls.getProperty("monitoring").toBoolean()
+    // One local Android day boundary, never a zone name or a shared report field.
+    @get:Synchronized val appDayBoundary: OffsetDateTime? get() =
+        controls.getProperty("appDayBoundary")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
+    @get:Synchronized val settingsAvailable get() = !loadFailed
     @get:Synchronized val sharing get() = controls.getProperty("sharing").toBoolean()
-    @get:Synchronized val siteToken get() = controls.getProperty("siteToken").orEmpty()
+    @get:Synchronized val siteToken get() = controls.getProperty("siteToken")?.takeIf(siteCode::matches).orEmpty()
     @get:Synchronized val sitesEnabled get() = siteToken.isNotEmpty()
-    @get:Synchronized val sitesListening get() = bridge != null
+    @get:Synchronized val sitesListening get() = bridge?.listening == true
 
     init {
         if (folder.exists()) prune()
@@ -134,9 +178,20 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
 
     private fun listen() {
         val token = siteToken
-        bridge = SiteBridge(token) { day, host, ms ->
+        // The largest civil-date shift across the date line is two days.
+        val now = today()
+        val saved = (-2L..2L).flatMap { offset ->
+            runCatching { local(now.plusDays(offset)).receipts }.getOrDefault(emptyList())
+        }
+        bridge = SiteBridge(token, saved = saved) { day, host, ms, receipt ->
             synchronized(this) {
-                if (siteToken == token && bridge != null) addSite(day, host, ms)
+                if (siteToken != token || !sitesListening) throw IOException("Site recording stopped")
+                update(day) {
+                    if (receipt in it.receipts) it else it.copy(
+                        sites = it.sites.add(host, host, ms),
+                        receipts = (it.receipts + receipt).takeLast(SiteBridge.RECEIPTS)
+                    )
+                }
             }
         }
     }
@@ -151,6 +206,10 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     }
 
     @Synchronized fun enableMonitoring(enabled: Boolean) = change("monitoring", enabled.toString())
+
+    @Synchronized fun rememberAppBoundary(start: OffsetDateTime) {
+        if (monitoring && start != appDayBoundary) change("appDayBoundary", start.toString())
+    }
 
     @Synchronized fun enableSharing(enabled: Boolean) {
         if (enabled == sharing) return
@@ -167,7 +226,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
             close()
         } else {
             if (!sitesEnabled) change("siteToken", UUID.randomUUID().toString())
-            if (bridge == null) listen()
+            if (!sitesListening) listen()
         }
     }
 
@@ -179,13 +238,28 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
 
     @Synchronized fun clear() {
         // Disable all collectors before deleting data, including queued samples.
-        if (settings.exists()) Files.delete(settings.toPath())
+        Files.deleteIfExists(settings.toPath())
         controls = Properties()
         consentRevision++
         loadFailed = false
         close()
         cached = null
-        files().forEach { Files.deleteIfExists(it.toPath()) }
+        deleteReports(includeLocal = true)
+    }
+
+    private fun deleteReports(includeLocal: Boolean) {
+        var failure: IOException? = null
+        for (file in files(required = true)) {
+            if (!includeLocal && file.name.startsWith("day.")) continue
+            try {
+                Files.deleteIfExists(file.toPath())
+            } catch (e: IOException) {
+                // Still remove every other report. Leave the failure visible so the user can retry.
+                if (failure == null) failure = e
+            }
+        }
+        failure?.let { throw it }
+        withdrawn.clear()
     }
 
     @Synchronized fun mark(id: String, site: Boolean, distracting: Boolean) {
@@ -196,9 +270,14 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     @Synchronized fun isMarked(id: String, site: Boolean): Boolean =
         controls.containsKey((if (site) "site." else "app.") + id)
 
-    private fun files() = folder.listFiles { file ->
-        file.name.startsWith("day.") || file.name.startsWith("peer.")
-    }.orEmpty()
+    private fun files(required: Boolean = false): Array<File> {
+        val owned = folder.listFiles { file ->
+            file.name.startsWith("day.") || file.name.startsWith("peer.") || interruptedWrite.matches(file.name)
+        }
+        if (required && owned == null && !Files.notExists(folder.toPath()))
+            throw IOException("Screen time directory unavailable")
+        return owned ?: emptyArray()
+    }
 
     private fun prune() {
         val now = today()
@@ -208,7 +287,8 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
             if (file.name.startsWith("day.")) {
                 val date = runCatching { LocalDate.parse(file.name.removePrefix("day.")) }.getOrNull()
                 if (date != null && date < oldest) file.delete()
-            } else if (!sharing || file.lastModified() < System.currentTimeMillis() - 7 * 24 * HOUR) file.delete()
+            } else if (interruptedWrite.matches(file.name) || (!loadFailed && !sharing) ||
+                file.lastModified() < System.currentTimeMillis() - 7 * 24 * HOUR) file.delete()
         }
         pruned = now
     }
@@ -217,7 +297,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         val file = folder.resolve("day.$day")
         if (Files.notExists(file.toPath())) return Totals(day)
         require(file.length() in 1..MAX_DAY.toLong())
-        return decodeDay(file.readBytes()).also { require(it.day == day) }
+        return decodeDay(file.readBytes(), local = true).also { require(it.day == day) }
     }
 
     private fun update(day: LocalDate, edit: (Totals) -> Totals) {
@@ -226,7 +306,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         val before = local(day)
         val next = edit(before)
         if (before == next) return
-        val bytes = next.copy(updated = System.currentTimeMillis()).encode()
+        val bytes = next.copy(updated = System.currentTimeMillis()).encode(local = true)
         folder.mkdirs()
         folder.resolve("day.$day").atomicPrivateWrite { it.write(bytes) }
         cached = null
@@ -235,8 +315,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     /** Android provides a snapshot for the day, never a delta. */
     @Synchronized fun replaceApps(day: LocalDate, screenMs: Long?, apps: List<UsageItem>) {
         if (!monitoring) return
-        val valid = apps.filter { it.ms in 1..MAX_TIME && validLabel(it.id) }
-            .map { if (validLabel(it.name)) it else it.copy(name = it.id) }.distinctBy { it.id }.ranked()
+        val valid = apps.normalized()
         require(screenMs == null || screenMs in 0..MAX_TIME)
         if (valid.isEmpty() && screenMs == null) return
         update(day) { it.copy(screen = screenMs, apps = valid) }
@@ -255,25 +334,59 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         update(day) { it.copy(sites = it.sites.add(host, host, ms)) }
     }
 
-    @Synchronized fun reports(date: LocalDate): List<ScreenDay> {
+    /** Android preview uses the same labels, ranking, limits and local marks as a saved day. */
+    @Synchronized fun preview(day: ScreenDay, screenMs: Long?, apps: List<UsageItem>): ScreenDay {
+        require(day.local)
+        val rows = apps.normalized()
+        return day.copy(screenMs = screenMs, apps = rows,
+            distractingMs = rows.filter { isMarked(it.id, false) }.sumOf { it.ms })
+    }
+
+    fun reports(date: LocalDate) = review(date).filter { it.local || date in it.availableDates }
+
+    private fun Totals.report(id: String, name: String, local: Boolean) = ScreenDay(
+        id, name, day, screen, apps, sites,
+        apps.filter { isMarked(it.id, false) }.sumOf { it.ms },
+        sites.filter { isMarked(it.id, true) }.sumOf { it.ms }, updated, local)
+
+    /** A local import does not need to open and decode linked devices' histories. */
+    @Synchronized fun localDay(date: LocalDate): ScreenDay {
         prune()
-        fun Totals.report(id: String, name: String, local: Boolean) = ScreenDay(
-            id, name, day, screen, apps, sites,
-            apps.filter { isMarked(it.id, false) }.sumOf { it.ms },
-            sites.filter { isMarked(it.id, true) }.sumOf { it.ms }, updated, local)
-        val self = local(date).report("local", "This device", true)
-        if (!sharing || date !in today().minusDays(6)..today().plusDays(2)) return listOf(self)
+        val saved = runCatching { if (date < today().minusDays(29)) Totals(date) else local(date) }
+        return saved.getOrDefault(Totals(date)).report("local", "This device", true)
+            .copy(unreadable = saved.isFailure)
+    }
+
+    /** Include a device even when the chosen date is missing. Keep its own civil dates for navigation. */
+    @Synchronized fun review(date: LocalDate): List<ScreenDay> {
+        val self = localDay(date)
+        if (!sharing) return listOf(self)
+        val now = today()
         val others = files().filter { it.name.startsWith("peer.") }.mapNotNull { file ->
+            val id = file.name.removePrefix("peer.")
+            if (!validPin(id) || id in withdrawn || approvals?.containsKey(id) == false) return@mapNotNull null
+            val approvedName = approvals?.get(id)?.takeIf(::validLabel)
             runCatching {
-                val id = file.name.removePrefix("peer.")
-                if (!validPin(id) || approvals?.contains(id) == false) return@mapNotNull null
                 require(file.length() in 1L..(MAX_REPORT + 256).toLong())
                 DataInputStream(file.inputStream().buffered()).use { input ->
-                    val name = input.readUTF().also { require(validLabel(it)) }
-                    decodeReport(input.readBytes()).firstOrNull { it.day == date }
-                        ?.report(id, "$name · ${id.take(6)}", false)
+                    val storedName = input.readUTF().also { require(validLabel(it)) }
+                    val name = approvedName ?: storedName
+                    input.mark(1)
+                    val lag = if (input.readUnsignedByte() == PEER_DATE_OFFSET)
+                        input.readUnsignedByte().also { require(it in 1..2) }
+                    else { input.reset(); 0 }
+                    val range = now.minusDays(6L + lag)..now.plusDays(2)
+                    val days = decodeReport(input.readBytes()).filter { it.day in range }
+                    val totals = days.firstOrNull { it.day == date } ?: Totals(date)
+                    totals.report(id, "$name · ${id.take(6)}", false)
+                        .copy(availableDates = days.map { it.day }.sortedDescending())
                 }
-            }.getOrNull()
+            }.getOrElse {
+                // Never use a damaged file to identify a device or supply partial totals.
+                approvedName?.let { name ->
+                    Totals(date).report(id, "$name · ${id.take(6)}", false).copy(unreadable = true)
+                }
+            }
         }
         return listOf(self) + others.sortedBy { it.deviceName }
     }
@@ -285,8 +398,10 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         val now = today()
         cached?.let { if (it.first == now) return it.second }
         // An unavailable activity file must not interrupt shared timer traffic.
+        var complete = true
         val days = (0L..6L).mapNotNull { offset ->
-            runCatching { local(now.minusDays(offset)) }.getOrNull()?.takeIf { it.updated > 0 }
+            runCatching { local(now.minusDays(offset)) }.onFailure { complete = false }
+                .getOrNull()?.takeIf { it.updated > 0 }
         }
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { output ->
@@ -297,24 +412,39 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
                 output.write(bytes)
             }
         }
-        return buffer.toByteArray().also { cached = now to it }
+        return buffer.toByteArray().also { if (complete) cached = now to it }
     }
 
     @Synchronized internal fun receive(id: String, name: String, bytes: ByteArray, consent: Long = consentRevision) {
-        if (!sharing || consent != consentRevision || approvals?.contains(id) == false) return
+        if (!sharing || consent != consentRevision || approvals?.containsKey(id) == false) return
         require(validPin(id) && name.length <= 32 && validLabel(name))
-        decodeReport(bytes, today())
+        val now = today()
+        val days = decodeReport(bytes, now)
+        // Keep all seven dates at receipt even across the date line. Freeze the
+        // allowance at receipt so a disconnected snapshot ages out normally.
+        val oldest = days.minOfOrNull { it.day } ?: now
+        val lag = (now.minusDays(6).toEpochDay() - oldest.toEpochDay()).coerceAtLeast(0).toInt()
         folder.mkdirs()
         folder.resolve("peer.$id").atomicPrivateWrite {
-            DataOutputStream(it).apply { writeUTF(name); write(bytes) }
+            DataOutputStream(it).apply {
+                writeUTF(name)
+                if (lag > 0) {
+                    writeByte(PEER_DATE_OFFSET)
+                    writeByte(lag)
+                }
+                write(bytes)
+            }
         }
+        withdrawn.remove(id)
     }
 
     @Synchronized internal fun forget(id: String) {
-        if (validPin(id)) Files.deleteIfExists(folder.resolve("peer.$id").toPath())
+        if (!validPin(id)) return
+        // A transient filesystem error must not keep the withdrawn copy on screen.
+        withdrawn.add(id)
+        Files.deleteIfExists(folder.resolve("peer.$id").toPath())
+        withdrawn.remove(id)
     }
 
-    @Synchronized internal fun forgetAllPeers() {
-        files().filter { it.name.startsWith("peer.") }.forEach { Files.deleteIfExists(it.toPath()) }
-    }
+    @Synchronized internal fun forgetAllPeers() = deleteReports(includeLocal = false)
 }

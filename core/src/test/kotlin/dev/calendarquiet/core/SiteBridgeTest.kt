@@ -57,8 +57,8 @@ class SiteBridgeTest {
 
     @Test fun authenticatesAndBoundsEachDeliveryWithoutLoggingOrReplaying() {
         val calls = CopyOnWriteArrayList<Pair<String, Long>>()
-        SiteBridge(token) { _, host, ms -> calls.add(host to ms) }.use {
-            assertThrows(BindException::class.java) { SiteBridge(token) { _, _, _ -> }.close() }
+        SiteBridge(token) { _, host, ms, _ -> calls.add(host to ms) }.use {
+            assertThrows(BindException::class.java) { SiteBridge(token) { _, _, _, _ -> }.close() }
             val valid = seal("a.example\n5000")
             assertEquals(401, post(seal("a.example\n5000", UUID.randomUUID().toString())))
             assertEquals(401, post(valid.clone().apply { this[lastIndex]++ }))
@@ -79,7 +79,7 @@ class SiteBridgeTest {
     }
 
     @Test fun timesOutAnIncompleteRequestAndAcceptsTheNextClient() {
-        SiteBridge(token) { _, _, _ -> }.use {
+        SiteBridge(token) { _, _, _, _ -> }.use {
             Socket("127.0.0.1", 46271).use { client ->
                 client.soTimeout = 3000
                 client.getOutputStream().write("POST /sites HTTP/1.1\r\nHost: ".toByteArray())
@@ -115,10 +115,171 @@ class SiteBridgeTest {
         }
     }
 
+    @Test fun aTruncatedPrivateCodeCannotStartAListenerOrDiscardOtherPreferences() {
+        val directory = java.nio.file.Files.createTempDirectory("browser-controls").toFile()
+        try {
+            val settings = directory.resolve("screen-time").apply { mkdirs() }.resolve("controls.properties")
+            settings.writeText("app.notes=true\nmonitoring=true\nsiteToken=abc\n")
+            ScreenTime(directory).use { log ->
+                assertTrue(log.monitoring)
+                assertTrue(log.isMarked("notes", false))
+                assertFalse(log.sitesListening)
+                assertFalse(log.sitesEnabled)
+                log.enableSites(true)
+                assertTrue(log.sitesListening)
+                assertEquals(4, UUID.fromString(log.siteToken).version())
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun duplicateAfterReceiverRestartDoesNotAddTime() {
+        val directory = java.nio.file.Files.createTempDirectory("browser-retry").toFile()
+        try {
+            val packet = ScreenTime(directory).use { log ->
+                log.enableSites(true)
+                seal("study.example\n2300", log.siteToken).also { assertEquals(204, post(it)) }
+            }
+            ScreenTime(directory).use { log ->
+                post(packet)
+                val today = LocalDate.now()
+                val sites = listOf(today, today.minusDays(1)).flatMap { log.reports(it).single().sites }
+                assertEquals(2300L, sites.sumOf { it.ms })
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun aTimeZoneChangeAcrossRestartCannotChargeTheSameRetryToAnotherDay() {
+        val directory = java.nio.file.Files.createTempDirectory("browser-travel").toFile()
+        val original = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Honolulu"))
+            val packet = ScreenTime(directory).use { log ->
+                log.enableSites(true)
+                seal("study.example\n2300\n${System.currentTimeMillis()}", log.siteToken)
+                    .also { assertEquals(204, post(it)) }
+            }
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Pacific/Kiritimati"))
+            ScreenTime(directory).use { log ->
+                assertEquals(204, post(packet))
+                val sites = (0L..2L).flatMap { log.reports(LocalDate.now().minusDays(it)).single().sites }
+                assertEquals(2300L, sites.sumOf { it.ms })
+            }
+        } finally {
+            java.util.TimeZone.setDefault(original)
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun shortRetriesUseTheOriginalEndTimeAndAcknowledgeASecondDeliveryOnce() {
+        val receipt = ZonedDateTime.parse("2026-03-09T00:00:09.250-04:00[America/New_York]")
+        val now = receipt.toInstant().toEpochMilli()
+        val packet = seal("study.example\n2300\n${now - 8000}")
+        val visits = CopyOnWriteArrayList<Pair<LocalDate, Long>>()
+        SiteBridge(token, { receipt }) { day, _, ms, _ -> visits.add(day to ms) }.use {
+            assertEquals(204, post(packet))
+            assertEquals(204, post(packet))
+            assertEquals(400, post(seal("study.example\n2300\n${now - 100_000}")))
+            assertEquals(400, post(seal("study.example\n2300\n${now + 100_000}")))
+            assertEquals(listOf(receipt.toLocalDate().minusDays(1) to 1050L,
+                receipt.toLocalDate() to 1250L), visits.toList())
+        }
+    }
+
+    @Test fun finishingAMidnightDeliveryAfterRestartRequiresSavingBothPartsExactlyOnce() {
+        val now = ZonedDateTime.parse("2026-03-09T00:00:01.250-04:00[America/New_York]")
+        val packet = seal("study.example\n5000\n${now.toInstant().toEpochMilli()}")
+        val visits = mutableMapOf<String, Pair<LocalDate, Long>>()
+        val today = now.toLocalDate()
+        fun send(fail: Boolean) = SiteBridge(token, { now }, visits.keys) { day, _, ms, receipt ->
+            if (fail && day == today) throw java.io.IOException("storage full")
+            visits.putIfAbsent(receipt, day to ms)
+        }.use { post(packet) }
+        assertEquals(503, send(true))
+        assertEquals(3750L, visits.values.single().second)
+        assertEquals(204, send(false))
+        assertEquals(204, send(false))
+        assertEquals(listOf(today.minusDays(1) to 3750L, today to 1250L), visits.values.toList())
+    }
+
+    @Test fun aClockStepBackAcrossMidnightWaitsForBothDatesBeforeAcknowledging() {
+        var now = ZonedDateTime.parse("2026-03-08T23:59:59.750Z")
+        val end = now.plusNanos(500_000_000)
+        val packet = seal("study.example\n1000\n${end.toInstant().toEpochMilli()}")
+        val visits = CopyOnWriteArrayList<Long>()
+        SiteBridge(token, { now }) { _, _, ms, _ -> visits.add(ms) }.use {
+            assertEquals(503, post(packet))
+            assertTrue(visits.isEmpty())
+            now = end
+            assertEquals(204, post(packet))
+            assertEquals(listOf(750L, 250L), visits.toList())
+        }
+    }
+
+    @Test fun changingZoneBetweenTheTwoMidnightWritesCanOnlyChargeTheUnpaidPart() {
+        for (restart in listOf(false, true)) {
+            var now = ZonedDateTime.parse("2026-03-09T00:00:01.250-04:00[America/New_York]")
+            val packet = seal("study.example\n5000\n${now.toInstant().toEpochMilli()}")
+            val visits = mutableMapOf<String, Long>()
+            var fail = true
+            fun listen() = SiteBridge(token, { now }, visits.keys) { day, _, ms, receipt ->
+                if (fail && day == now.toLocalDate()) throw java.io.IOException("storage full")
+                visits.putIfAbsent(receipt, ms)
+            }
+            listen().use { bridge ->
+                assertEquals(503, post(packet))
+                assertEquals(3750L, visits.values.single())
+                fail = false
+                now = now.withZoneSameInstant(java.time.ZoneOffset.UTC)
+                if (restart) bridge.close()
+                (if (restart) listen() else bridge).use {
+                    assertEquals(204, post(packet))
+                    assertEquals(204, post(packet))
+                }
+            }
+            assertEquals(5000L, visits.values.sum())
+        }
+    }
+
+    @Test fun aFailedWriteCanRetryWithoutLeakingReceiptsToThePeer() {
+        val packet = seal("study.example\n1800\n${System.currentTimeMillis()}")
+        var fail = true
+        SiteBridge(token) { _, _, _, _ ->
+            if (fail) throw java.io.IOException("storage full")
+        }.use {
+            assertEquals(503, post(packet))
+            fail = false
+            assertEquals(204, post(packet))
+        }
+        val root = java.nio.file.Files.createTempDirectory("browser-privacy").toFile()
+        try {
+            val saved = ScreenTime(root).use { log ->
+                log.enableSharing(true)
+                log.enableSites(true)
+                log.mark("study.example", true, true)
+                seal("study.example\n1800\n${System.currentTimeMillis()}", log.siteToken)
+                    .also { assertEquals(204, post(it)) }
+            }
+            ScreenTime(root).use { log ->
+                assertEquals(204, post(saved))
+                val receipt = java.util.Base64.getEncoder().encodeToString(saved.copyOf(12))
+                val snapshot = log.outgoing()!!
+                assertFalse(snapshot.toString(Charsets.ISO_8859_1).contains(receipt))
+                val peer = ScreenTime(root.resolve("peer"))
+                peer.enableSharing(true)
+                peer.receive(digest(byteArrayOf(1)), "Mac", snapshot)
+                val dates = listOf(LocalDate.now(), LocalDate.now().minusDays(1))
+                assertEquals(1800L, dates.sumOf { log.reports(it).single().distractingSiteMs })
+                val copies = dates.flatMap { peer.reports(it) }.filterNot { it.local }
+                assertEquals(1800L, copies.flatMap { it.sites }.sumOf { it.ms })
+                assertEquals(0L, copies.sumOf { it.distractingSiteMs })
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun closeReleasesPortEvenDuringCallback() {
         val entered = CountDownLatch(1)
         val released = CountDownLatch(1)
-        val bridge = SiteBridge(token) { _, _, _ ->
+        val bridge = SiteBridge(token) { _, _, _, _ ->
             entered.countDown()
             released.await(4, TimeUnit.SECONDS)
         }
@@ -128,7 +289,7 @@ class SiteBridgeTest {
             val closed = CountDownLatch(1)
             kotlin.concurrent.thread { bridge.close(); closed.countDown() }
             assertTrue(closed.await(1, TimeUnit.SECONDS))
-            SiteBridge(token) { _, _, _ -> }.use { assertEquals(204, post(seal("b.example\n1"))) }
+            SiteBridge(token) { _, _, _, _ -> }.use { assertEquals(204, post(seal("b.example\n1"))) }
         } finally {
             released.countDown()
             bridge.close()

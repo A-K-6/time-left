@@ -16,6 +16,9 @@ class UsageHistory(private val from: Long, private val until: Long) {
 
     fun closeAll(at: Long) = opened.keys.toList().forEach { transition(it, at, false) }
 
+    /** A missing end event can leave open intervals with no trustworthy cutoff. */
+    fun discardOpen() = opened.clear()
+
     fun totals(): Map<String, Long> {
         closeAll(until)
         return durations.toMap()

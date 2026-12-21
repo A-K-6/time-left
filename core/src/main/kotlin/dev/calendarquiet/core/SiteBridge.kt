@@ -7,6 +7,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.Base64
@@ -25,12 +26,19 @@ internal fun validSiteHost(host: String): Boolean =
 /** One short, authenticated HTTP POST per sample. No general HTTP service, CORS or request logging. */
 internal class SiteBridge(
     token: String,
-    private val onUsage: (LocalDate, String, Long) -> Unit
+    private val clock: () -> ZonedDateTime = { ZonedDateTime.now() },
+    saved: Collection<String> = emptyList(),
+    private val onUsage: (LocalDate, String, Long, String) -> Unit,
 ) : AutoCloseable {
     private val key = SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(token.toByteArray()), "AES")
-    private val recent = linkedSetOf<String>()
+    // A restart can also change the receiver's time zone. Recognize completed
+    // deliveries before mapping the timestamp to a potentially different day.
+    private val recent = saved.filter { it.length == 16 }.toCollection(linkedSetOf())
+    private val partial = saved.filter { it.length > 16 && validReceipt(it) }
+        .associateTo(linkedMapOf()) { it.take(16) to it.substring(17).toLong() }
     private val listener = ServerSocket(PORT, 8, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
     @Volatile private var active: Socket? = null
+    val listening get() = !listener.isClosed
 
     init {
         thread(name = "Time Left sites", isDaemon = true) {
@@ -52,6 +60,7 @@ internal class SiteBridge(
                     active = null
                 }
             }
+            listener.close()
         }
     }
 
@@ -90,8 +99,8 @@ internal class SiteBridge(
                 "content-length" -> {
                     if (length != 0 || !value.all { it in '0'..'9' }) return null
                     length = value.toIntOrNull() ?: return null
-                    // 12-byte IV + domain (3..253) + LF + milliseconds (1..4) + 16-byte tag.
-                    if (length !in 33..286) return null
+                    // Legacy samples plus an optional LF and 13-digit Unix end time in ms.
+                    if (length !in 33..300) return null
                 }
             }
         }
@@ -112,7 +121,6 @@ internal class SiteBridge(
         // The token never travels over HTTP, even if a different local app binds the port.
         val iv = packet.copyOf(12)
         val nonce = Base64.getEncoder().encodeToString(iv)
-        if (nonce in recent) return DENIED
         val plaintext = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
@@ -120,23 +128,60 @@ internal class SiteBridge(
         } catch (_: GeneralSecurityException) {
             return DENIED
         }
-        val host = plaintext.substringBefore('\n')
-        val duration = plaintext.substringAfter('\n', "")
-        if (!validSiteHost(host) || !duration.all { it in '0'..'9' }) return BAD
+        val fields = plaintext.split('\n')
+        if (fields.size !in 2..3) return BAD
+        val (host, duration) = fields
+        if (!validSiteHost(host) || duration.length !in 1..4 || !duration.all { it in '0'..'9' }) return BAD
         val ms = duration.toLongOrNull() ?: return BAD
         if (ms !in 1..7500 || listener.isClosed) return BAD
+        val now = clock()
+        val stamp = fields.getOrNull(2)
+        val end = if (stamp == null) now else {
+            if (stamp.length != 13 || !stamp.all { it in '0'..'9' }) return BAD
+            val at = stamp.toLong()
+            val age = now.toInstant().toEpochMilli() - at
+            if (age !in -1000L..90_000L) return BAD
+            Instant.ofEpochMilli(at).atZone(now.zone)
+        }
+        // A lost response leads to an identical, authenticated retry. Acknowledge only
+        // after every affected day has been saved. Legacy companions never retry.
+        if (nonce in recent) return if (stamp == null) DENIED else OK
+        if (end.toLocalDate() > now.toLocalDate()) return RETRY
+        try {
+            val paid = partial[nonce] ?: 0L
+            if (paid >= ms) return BAD
+            if (paid > 0) {
+                // Midnight may have moved since the first write. Never re-split
+                // the whole visit using a different zone.
+                onUsage(end.toLocalDate(), host, ms - paid, nonce)
+            } else split(end, ms) { day, elapsed ->
+                if (elapsed < ms && day != end.toLocalDate()) {
+                    onUsage(day, host, elapsed, "$nonce.$elapsed")
+                    partial[nonce] = elapsed
+                    if (partial.size > RECEIPTS) partial.remove(partial.keys.first())
+                } else onUsage(day, host, elapsed, nonce)
+            }
+        } catch (_: IOException) {
+            return RETRY
+        }
+        partial.remove(nonce)
         recent.add(nonce)
-        if (recent.size > 256) recent.remove(recent.first())
-        split(ZonedDateTime.now(), ms) { day, elapsed -> onUsage(day, host, elapsed) }
-        return "204 No Content"
+        if (recent.size > RECEIPTS) recent.remove(recent.first())
+        return OK
     }
 
     companion object {
         private const val PORT = 46271
+        internal const val RECEIPTS = 256
+        private const val OK = "204 No Content"
         private const val BAD = "400 Bad Request"
         private const val DENIED = "401 Unauthorized"
+        private const val RETRY = "503 Service Unavailable"
+        private val receipt = Regex("[A-Za-z0-9+/]{16}(?:\\.[1-9][0-9]{0,3})?")
+        internal fun validReceipt(value: String) = receipt.matches(value) &&
+            (value.length == 16 || value.substring(17).toInt() < 7500)
 
-        // There is no client timestamp. Infer the short interval from local receipt time.
+        // Older companions use receipt time. New ones keep their measured end across retries.
         internal fun split(end: ZonedDateTime, ms: Long, record: (LocalDate, Long) -> Unit) {
             val day = end.toLocalDate()
             val today = end.toInstant().toEpochMilli() - day.atStartOfDay(end.zone).toInstant().toEpochMilli()
