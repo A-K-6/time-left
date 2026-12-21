@@ -269,16 +269,19 @@ class TimerWindowTest {
     @Test fun returningFromMiniKeepsTheOriginalMonitorLimits() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val model = DesktopModel(StateStore(folder.root.toPath()))
-        SwingUtilities.invokeAndWait {
-            val window = TimerWindow(model).apply { showWindow() }
-            try {
-                val initial = window.bounds
-                val minimum = window.minimumSize
+        withMappedWindow(model) { window ->
+            lateinit var initial: java.awt.Rectangle
+            lateinit var minimum: java.awt.Dimension
+            windowStep {
+                initial = window.bounds
+                minimum = window.minimumSize
                 window.panelAction(PanelAction.MINI)
                 window.panelAction(PanelAction.SHOW)
+            }
+            SwingUtilities.invokeAndWait {
                 assertEquals(minimum, window.minimumSize)
                 assertEquals(initial, window.bounds)
-            } finally { window.dispose() }
+            }
         }
     }
 
