@@ -58,12 +58,13 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
     val state by timers.state.collectAsState()
     val lifecycle = context.uiLifecycle()
     var today by remember { mutableStateOf(LocalDate.now()) }
-    var selectedIso by rememberSaveable { mutableStateOf(today.toString()) }
+    // A null selection follows Today, even if Android restores the screen after midnight.
+    var selectedIso by rememberSaveable { mutableStateOf<String?>(null) }
+    fun selectDay(day: LocalDate) { selectedIso = day.takeUnless { it == today }?.toString() }
     LaunchedEffect(revision) {
         lifecycle.withVisibleUi {
             while (true) {
                 val now = LocalDate.now()
-                if (selectedIso == today.toString()) selectedIso = now.toString()
                 today = now
                 val midnight = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 delay((midnight - System.currentTimeMillis()).coerceAtLeast(1000))
@@ -74,7 +75,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
         state.progress ?: FocusProgress.importHistory(state.focusFinishedAt, System.currentTimeMillis(), ZoneId.systemDefault())
     }
     val summary = remember(progress, today) { progress.summary(today) }
-    val selected = LocalDate.parse(selectedIso).coerceIn(today.minusDays(364), today)
+    val selected = selectedIso?.let(LocalDate::parse)?.coerceIn(today.minusDays(364), today) ?: today
     var goalDialog by remember { mutableStateOf(false) }
     var rulesDialog by remember { mutableStateOf(false) }
     var dateDialog by remember { mutableStateOf(false) }
@@ -120,7 +121,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
                         Text("Focus history", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                         TextButton(onClick = ::chooseDay) { Text("Choose day") }
                     }
-                    FocusHeatmap(progress, today, selected, { selectedIso = it.toString() }, ::chooseDay)
+                    FocusHeatmap(progress, today, selected, ::selectDay, ::chooseDay)
                     HorizontalDivider()
                     val count = progress.days[selected] ?: 0
                     Text(if (selected == today) "Today" else selected.format(formatter),
@@ -137,7 +138,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
     val reportState = rememberUsageView()
     fun LazyListScope.reports() {
         item("screen-time") {
-            DeviceUsage(context, selected, today, revision, reportState, ::chooseDay) { selectedIso = it.toString() }
+            DeviceUsage(context, selected, today, revision, reportState, ::chooseDay, ::selectDay)
         }
     }
     fun LazyListScope.rewards() {
@@ -221,7 +222,7 @@ internal fun ProgressPage(context: Context, revision: Int, modifier: Modifier, o
             })
         DatePickerDialog(onDismissRequest = { dateDialog = false }, colors = pickerColors,
             confirmButton = { TextButton(enabled = picker.selectedDateMillis != null, onClick = {
-                picker.selectedDateMillis?.let { selectedIso = java.time.Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate().toString() }
+                picker.selectedDateMillis?.let { selectDay(java.time.Instant.ofEpochMilli(it).atZone(ZoneId.of("UTC")).toLocalDate()) }
                 dateDialog = false
             }) { Text("Use date") } },
             dismissButton = { TextButton(onClick = { dateDialog = false }) { Text("Cancel") } }) {
