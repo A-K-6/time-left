@@ -26,10 +26,10 @@ The current stable [v0.9.9 release](https://github.com/A-K-6/time-left/releases/
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9.apk) |
-| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-aarch64.tar.gz) |
+| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9.apk) |
+| macOS 12+ | [Apple silicon · 52.0 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-arm64.pkg) · [Intel · 46.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-x86_64.pkg) · [Universal · 89.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu · 33.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_amd64.deb) · [Portable archive · 46.1 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu · 33.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_arm64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-aarch64.tar.gz) |
 | Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-browser-0.9.9.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.9/browser-extension/README.md) |
 | Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-browser-firefox-android-0.9.9.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.9/browser-extension/README.md#firefox-for-android--experimental) |
 | GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-gnome-0.9.9.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.9/desktop/gnome/README.md) |
