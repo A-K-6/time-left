@@ -1,6 +1,6 @@
 # Review screen time in Time Left
 
-[Time Left 0.9.7](../RELEASE_0.9.7_NOTES.md) · [Downloads](../README.md#download) · [Guide for 0.9.6](https://github.com/A-K-6/time-left/blob/v0.9.6/docs/screen-time.md)
+[0.9.8 test candidate](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
 
 On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 
@@ -37,7 +37,33 @@ Choose **History → Recording & privacy → Record time by app**. Leave Time Le
 
 Time Left samples about every five seconds and credits the preceding app between usable samples. A switch between samples may be attributed to the previous app. A short visit may be missed. Recording pauses on a detected lock, after a minute idle, on missing samples and across long gaps such as sleep. If access or saving fails, check the helper, session and storage permissions. Time Left retries in about a minute. Restart the desktop app after changing the system time zone if it still shows the old date.
 
-**System history** reads existing local OS records only when requested. GNOME can supply session activity. On Mac, the reader combines overlapping intervals for each app when the local database is accessible. OS history can be incomplete or unavailable. It never fills or shares a saved day.
+**System history** is a local preview. On GNOME, choose **Read screen time** to check existing GNOME Shell session activity. GNOME cannot provide per-app totals here. Use **Apps** for the separate recording described above.
+
+### System history on Mac
+
+**Want to see your apps?** Choose **History → Apps**. The number beside Apps is the number of app rows for that day and device. An error on **System history** does not erase those rows. Apple’s Screen Time can stay off if you only want Time Left’s report.
+
+To compare with Apple’s own report, open **History**. If there is a device menu, select **This device**. In 0.9.8, choose **System history → Open Screen Time**. You can also use the Apple menu and open **System Settings → Screen Time** yourself. If activity reporting is off, use the control for your Mac.
+
+| macOS | Where to enable Apple’s report |
+| --- | --- |
+| [27](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/27/mac/27) | **Manage Screen Time → Turn On App & Website Activity** |
+| [14](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/14.0/mac/14.0), [15](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/15.0/mac/15.0), [26](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/26/mac/26) | **App & Website Activity → Turn On App & Website Activity** |
+| [13](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/13.0/mac/13.0) | Turn on **Screen Time** |
+| [12](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/12.0/mac/12.0) | **System Preferences → Screen Time → Options → Turn On** |
+
+Use the Mac for a while, then open [App & Website Activity](https://support.apple.com/en-gb/guide/mac-help/mchle37ec855/27/mac/27) or **App Usage** on older versions. If there is a Device menu, pick this Mac. You can leave **Share across devices** off. Earlier dates may be empty.
+
+Return to Time Left and choose **Read app usage**. Opening Settings alone starts no read. The preview shows local app intervals that macOS makes available. Overlapping visits to the same app count once. Missing names fall back to app IDs. The source is undocumented and can differ from Apple’s report even when Apple shows activity.
+
+| Message | What to do |
+| --- | --- |
+| **Can’t access Mac history** | Check Apple’s report directly, or use **Go to Apps**. **About access** explains [Full Disk Access](https://support.apple.com/en-us/149699). It is optional, covers other private files and cannot guarantee usable records. Time Left never enables it. |
+| **No Mac history file found** or **Unrecognized Mac history format** | Check Apple’s report. macOS may not expose records in a format Time Left can use. |
+| **Mac history is busy** | Wait a moment and retry. The open tab also retries every minute. |
+| **No records for this day** | Try a different date. There was no usable visit for this Mac on this day. This is different from a measured zero. |
+
+After you request a read, the tab refreshes when you come back or change the day. Successful reads, empty days and busy files are rechecked every minute while the tab is open. Other failures wait for a retry or a return to the view. Close **History** to end the preview. Neither Mac nor GNOME system history is saved, marked, added to the totals above the tabs or sent to paired devices.
 
 ## Connect a browser
 
