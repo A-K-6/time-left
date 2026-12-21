@@ -193,8 +193,8 @@ jobs:
             helpers=(Calendars Panel)
             if [[ "$SOURCE_TAG" == source ]]; then
               helpers+=(TimeLeft)
-              codesign --verify "$app/Contents/MacOS/TimeLeft"
-              codesign -dv "$app/Contents/MacOS/TimeLeft" 2>&1 | grep -Fx 'Identifier=dev.calendarquiet.desktop'
+              codesign --verify "$app"
+              codesign -dv "$app" 2>&1 | grep -Fx 'Identifier=dev.calendarquiet.desktop'
             fi
             if [[ "$SOURCE_TAG" == source ]] || plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1; then
               helpers+=(Bluetooth)

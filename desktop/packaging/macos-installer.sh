@@ -36,10 +36,10 @@ if [[ $app = "Time Left.app" ]]; then
     test -x "$contents/MacOS/Calendars"
     lipo "$contents/MacOS/Calendars" -verify_arch arm64 x86_64
     # Up through 0.9.7 the main executable was a shell script.
-    helpers=(Calendars Panel Bluetooth)
+    native=false
     if lipo -archs "$contents/MacOS/TimeLeft" >/dev/null 2>&1; then
         lipo "$contents/MacOS/TimeLeft" -verify_arch arm64 x86_64
-        helpers+=(TimeLeft)
+        native=true
     fi
     if plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1 ||
             grep -q 'timeleft.bluetooth=' "$contents/MacOS/TimeLeft"; then
@@ -59,7 +59,7 @@ fi
 SCRIPT
     if [[ $cpu != universal ]]; then
         output="time-left-macos-$cpu.pkg"
-        for helper in "${helpers[@]}"; do
+        for helper in Calendars Panel Bluetooth; do
             binary="$contents/MacOS/$helper"
             # Archives up to 0.9.3 predate the optional nearby transport.
             if [[ "$helper" == Bluetooth && ! -e "$binary" ]]; then continue; fi
@@ -67,6 +67,12 @@ SCRIPT
             install -m 755 "$work/$helper" "$binary"
             codesign --verify "$binary"
         done
+        if [[ $native == true ]]; then
+            # Removing a runtime changes the resources covered by the launcher's ad hoc signature.
+            lipo "$contents/MacOS/TimeLeft" -thin "$cpu" -output "$work/TimeLeft"
+            install -m 755 "$work/TimeLeft" "$contents/MacOS/TimeLeft"
+            codesign --force --sign - "$work/root/$app"
+        fi
         cat > "$work/requirements.plist" <<PLIST
 <plist version="1.0"><dict><key>arch</key><array><string>$cpu</string></array></dict></plist>
 PLIST
@@ -82,6 +88,7 @@ if [[ $host != "$required" ]]; then
 fi
 SCRIPT
     fi
+    if [[ $native == true ]]; then codesign --verify "$work/root/$app"; fi
     chmod 755 "$work/scripts/preinstall"
 fi
 

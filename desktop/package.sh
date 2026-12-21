@@ -57,13 +57,9 @@ else
             -framework CoreBluetooth -framework CoreFoundation -framework Foundation \
             desktop/native/Bluetooth.m -o "$build/Bluetooth-$cpu"
     done
-    for helper in TimeLeft Calendars Panel Bluetooth; do
+    for helper in Calendars Panel Bluetooth; do
         xcrun lipo -create "$build/$helper-arm64" "$build/$helper-x86_64" -output "$contents/MacOS/$helper"
-        if [[ $helper == TimeLeft ]]; then
-            codesign --force --sign - --identifier dev.calendarquiet.desktop "$contents/MacOS/$helper"
-        else
-            codesign --force --sign - "$contents/MacOS/$helper"
-        fi
+        codesign --force --sign - "$contents/MacOS/$helper"
     done
     cp "$build/TimeLeft.icns" "$contents/Resources/"
     cp "$lib"/*.jar "$contents/app/"
@@ -83,6 +79,10 @@ else
         tar -xzf "$cache/$file" -C "$runtime" --strip-components=1
         test -x "$runtime/Contents/Home/bin/java"
     done
+    # Signing the main executable also seals the bundle. Finish all nested code and resources first.
+    xcrun lipo -create "$build/TimeLeft-arm64" "$build/TimeLeft-x86_64" -output "$contents/MacOS/TimeLeft"
+    codesign --force --sign - "$build/Time Left.app"
+    codesign --verify "$build/Time Left.app"
     (cd "$build" && zip -qry time-left-macos.zip "Time Left.app")
     mv "$build/time-left-macos.zip" "$out/"
 fi
