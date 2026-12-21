@@ -2,6 +2,8 @@ package dev.calendarquiet.core
 
 import java.io.*
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.Properties
@@ -24,6 +26,17 @@ data class UsageItem(val id: String, val name: String, val ms: Long) {
     override fun toString() = "UsageItem(ms=$ms)"
 }
 
+/** Bounds of an Android history query, never of an individual visit. Local settings only. */
+data class AppCoverage(val date: LocalDate, val start: Long, val end: Long) {
+    init { require(start < end) }
+
+    // At either end of the date line two days of elapsed time can span
+    // four date changes. A return trip may still reach that first date.
+    fun recent(today: LocalDate) = date in today.minusDays(4)..today
+}
+
+data class AppDay(val date: LocalDate, val screen: Long?, val apps: List<UsageItem>)
+
 data class ScreenDay @JvmOverloads constructor(
     val deviceId: String, val deviceName: String, val date: LocalDate,
     val screenMs: Long?, val apps: List<UsageItem>, val sites: List<UsageItem>,
@@ -41,6 +54,8 @@ internal const val MAX_REPORT = 7 * MAX_DAY + 64
 // prefix that count with a date allowance for a sender behind local midnight.
 private const val PEER_DATE_OFFSET = 255
 private val interruptedWrite = Regex("nearby[0-9]+\\.tmp")
+private fun Properties.movingDates(): List<LocalDate> = getProperty("appMove")
+    ?.split(' ')?.map(LocalDate::parse).orEmpty()
 private val siteCode = Regex("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
 
 private data class Totals(
@@ -140,6 +155,8 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     private val loaded = runCatching {
         Properties().apply {
             if (!Files.notExists(settings.toPath())) settings.inputStream().use { load(it) }
+            // A partial date list could expose old and new copies of one visit.
+            movingDates()
         }
     }
     private var controls = loaded.getOrDefault(Properties())
@@ -162,10 +179,17 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     }
 
     @get:Synchronized val monitoring get() = controls.getProperty("monitoring").toBoolean()
-    // Bounds of the recent Android import window. Neither is included in reports.
+    // Recent Android imports can have gaps. These bounds never enter a report.
     @get:Synchronized val appDayBoundary: OffsetDateTime? get() =
         controls.getProperty("appDayBoundary")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
-    @get:Synchronized val appHistoryStart: Long? get() = controls.getProperty("appHistoryStart")?.toLongOrNull()
+    @get:Synchronized val appCoverage: List<AppCoverage> get() = controls.getProperty("appCoverage")
+        ?.split(' ')?.mapNotNull { item ->
+            runCatching {
+                val (day, start, end) = item.split(',')
+                AppCoverage(LocalDate.parse(day), start.toLong(), end.toLong())
+            }.getOrNull()
+        }.orEmpty()
+    private val appMove get() = controls.movingDates()
     @get:Synchronized val settingsAvailable get() = !loadFailed
     @get:Synchronized val sharing get() = controls.getProperty("sharing").toBoolean()
     @get:Synchronized val siteToken get() = controls.getProperty("siteToken")?.takeIf(siteCode::matches).orEmpty()
@@ -173,6 +197,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     @get:Synchronized val sitesListening get() = bridge?.listening == true
 
     init {
+        runCatching { finishAppMove() }
         if (folder.exists()) prune()
         if (sitesEnabled) runCatching { listen() }
     }
@@ -211,10 +236,18 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
 
     @Synchronized fun enableMonitoring(enabled: Boolean) = change("monitoring", enabled.toString())
 
-    @Synchronized fun rememberAppBoundary(start: OffsetDateTime, since: Long) {
-        if (monitoring && (start != appDayBoundary || since != appHistoryStart)) editSettings {
+    @Synchronized fun rememberAppBoundary(start: OffsetDateTime, coverage: List<AppCoverage>) {
+        if (monitoring) commitAppHistory(start, coverage, emptyList())
+    }
+
+    private fun commitAppHistory(start: OffsetDateTime, coverage: List<AppCoverage>, moved: List<LocalDate>) {
+        val today = start.toLocalDate()
+        val recent = coverage.filter { it.recent(today) }
+            .sortedBy { it.start }.joinToString(" ") { "${it.date},${it.start},${it.end}" }
+        if (moved.isNotEmpty() || start != appDayBoundary || recent != controls.getProperty("appCoverage")) editSettings {
             setProperty("appDayBoundary", start.toString())
-            setProperty("appHistoryStart", since.toString())
+            setProperty("appCoverage", recent)
+            if (moved.isNotEmpty()) setProperty("appMove", moved.joinToString(" "))
         }
     }
 
@@ -290,18 +323,37 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         val now = today()
         if (now == pruned) return
         val oldest = now.minusDays(29)
+        if (appDayBoundary?.toLocalDate()?.isBefore(oldest) == true) runCatching {
+            editSettings {
+                remove("appDayBoundary")
+                remove("appCoverage")
+            }
+        }
         files().forEach { file ->
             if (file.name.startsWith("day.")) {
-                val date = runCatching { LocalDate.parse(file.name.removePrefix("day.")) }.getOrNull()
-                if (date != null && date < oldest) file.delete()
+                val name = file.name.removePrefix("day.")
+                val date = runCatching { LocalDate.parse(name.removeSuffix(".next")) }.getOrNull()
+                val abandoned = name.endsWith(".next") && !loadFailed && date !in appMove
+                if (date != null && (date < oldest || abandoned)) file.delete()
             } else if (interruptedWrite.matches(file.name) || (!loadFailed && !sharing) ||
                 file.lastModified() < System.currentTimeMillis() - 7 * 24 * HOUR) file.delete()
         }
         pruned = now
     }
 
+    private fun dayFile(day: LocalDate): File {
+        if (loadFailed || day in appMove) {
+            val staged = folder.resolve("day.$day.next")
+            if (!Files.notExists(staged.toPath())) {
+                if (loadFailed) throw IOException("Uncertain screen time correction")
+                return staged
+            }
+        }
+        return folder.resolve("day.$day")
+    }
+
     private fun local(day: LocalDate): Totals {
-        val file = folder.resolve("day.$day")
+        val file = dayFile(day)
         if (Files.notExists(file.toPath())) return Totals(day)
         require(file.length() in 1..MAX_DAY.toLong())
         return decodeDay(file.readBytes(), local = true).also { require(it.day == day) }
@@ -319,19 +371,50 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     private fun saveDay(next: Totals) {
         val bytes = next.copy(updated = System.currentTimeMillis()).encode(local = true)
         folder.mkdirs()
-        folder.resolve("day.${next.day}").atomicPrivateWrite { it.write(bytes) }
+        dayFile(next.day).atomicPrivateWrite { it.write(bytes) }
         cached = null
     }
 
-    /** A time zone change can put yesterday's already-imported activity on a different date. */
-    @Synchronized fun removeRelocatedApps(day: LocalDate) {
-        if (!monitoring || day !in today().minusDays(3)..today().plusDays(2)) return
-        val saved = local(day)
-        if (saved.apps.isEmpty() && saved.screen == null) return
-        if (saved.sites.isEmpty() && saved.receipts.isEmpty()) {
-            Files.deleteIfExists(folder.resolve("day.$day").toPath())
-            cached = null
-        } else saveDay(saved.copy(screen = null, apps = emptyList()))
+    /** Stage all changed dates first. The atomic settings write makes them visible together. */
+    @Synchronized fun correctAppDays(start: OffsetDateTime, coverage: List<AppCoverage>, days: List<AppDay>) {
+        if (!monitoring) return
+        finishAppMove()
+        val staged = mutableListOf<LocalDate>()
+        try {
+            for ((day, screen, apps) in days) {
+                require(day in start.toLocalDate().minusDays(4)..start.toLocalDate().plusDays(2))
+                require(screen == null || screen in 0..MAX_TIME)
+                require(apps.all { it.ms in 1..MAX_TIME })
+                val saved = local(day)
+                val next = saved.copy(screen = screen, apps = apps.normalized())
+                // Refuse to retire a source if the destination cannot hold all of its rows.
+                require(next.apps.size == apps.size)
+                if (next == saved) continue
+                // A zero update time omits a retired app-only day from outgoing reports.
+                val empty = screen == null && next.apps.isEmpty() && next.sites.isEmpty() && next.receipts.isEmpty()
+                val bytes = next.copy(updated = if (empty) 0 else System.currentTimeMillis()).encode(local = true)
+                folder.resolve("day.$day.next").atomicPrivateWrite { it.write(bytes) }
+                staged.add(day)
+            }
+            commitAppHistory(start, coverage, staged)
+        } catch (e: Exception) {
+            staged.forEach { folder.resolve("day.$it.next").delete() }
+            throw e
+        }
+        cached = null
+        // A crash or failed rename leaves dayFile() reading the committed staged copy.
+        runCatching { finishAppMove() }
+    }
+
+    private fun finishAppMove() {
+        val dates = appMove
+        if (dates.isEmpty()) return
+        for (day in dates) {
+            val staged = folder.resolve("day.$day.next").toPath()
+            if (!Files.notExists(staged))
+                Files.move(staged, folder.resolve("day.$day").toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        }
+        change("appMove", null)
     }
 
     /** Android provides a snapshot for the day, never a delta. */

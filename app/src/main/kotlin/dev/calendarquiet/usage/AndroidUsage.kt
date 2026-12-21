@@ -10,6 +10,8 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Process
+import dev.calendarquiet.core.AppCoverage
+import dev.calendarquiet.core.AppDay
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.ScreenTime
@@ -100,33 +102,31 @@ internal object AndroidUsage {
 
         // Compare the same civil midnight in both zones. Comparing consecutive
         // midnights instead would mistake a normal DST transition for travel.
-        val boundary = log.appDayBoundary?.takeIf { it.toLocalDate() in today.minusDays(2)..today.plusDays(2) }
+        val boundary = log.appDayBoundary?.takeIf { it.toLocalDate() in today.minusDays(3)..today.plusDays(2) }
         val moved = boundary != null &&
             boundary.toLocalDate().atStartOfDay(zone).toEpochSecond() != boundary.toEpochSecond()
-        fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val yesterdayDate = today.minusDays(1)
-        // Keep the original lower bound when a trip creates a partial earlier day.
-        // On upgrade a saved day may predate the first recorded import boundary.
-        val first = log.appHistoryStart?.takeIf { boundary != null } ?: (3L downTo 2L).map { today.minusDays(it) }
-            .firstOrNull { log.localDay(it).hasAppData }?.let(::midnight) ?: midnight(yesterdayDate)
-        val since = first.coerceIn(midnight(today.minusDays(3)), midnight(yesterdayDate))
         val current = today.atStartOfDay(zone).toOffsetDateTime()
         if (moved) {
             val result = runCatching {
-                correctUsageDates(context, log, requireNotNull(boundary), current, since, zone, now, active)
+                correctUsageDates(context, log, current, zone, now, active)
             }.getOrElse { Status(context.hasUsageAccess(), scheduled, Import.FAILED, Import.FAILED) }
             if (result.allowed && log.appDayBoundary == current) last = Attempt(log, today, zone, now, result)
             return result
         }
+        val coverage = log.appCoverage.toMutableList()
         fun importDay(day: LocalDate) = runCatching {
             if (!active()) return@runCatching Import.FAILED
-            val snapshot = readUsage(context, day, zone, now)
+            val window = UsageWindow.forDay(day, zone, now)
+            val snapshot = readUsage(context, window, zone)
             if (snapshot.screen == null && snapshot.apps.isEmpty()) return@runCatching Import.EMPTY
             val previous = log.localDay(day)
             if (previous.unreadable || !active() || !context.hasUsageAccess()) return@runCatching Import.FAILED
             if (!snapshot.canUpdate(previous)) return@runCatching Import.INCOMPLETE
             if (snapshot.screen != previous.screenMs || snapshot.apps != previous.apps)
                 log.replaceApps(day, snapshot.screen, snapshot.apps)
+            coverage.removeAll { it.date == day }
+            coverage.add(AppCoverage(day, window.start, window.end))
             Import.SAVED
         }.getOrDefault(Import.FAILED)
 
@@ -134,9 +134,9 @@ internal object AndroidUsage {
         // Explicit refreshes and jobs retry yesterday even if a previous attempt failed.
         val backfill = recent == null || !polling
         val yesterday = if (backfill) importDay(yesterdayDate) else recent.status.yesterday
-        if (backfill && (imported == Import.SAVED || yesterday == Import.SAVED) &&
+        if ((imported == Import.SAVED || backfill && yesterday == Import.SAVED) &&
             active() && context.hasUsageAccess()) {
-            runCatching { log.rememberAppBoundary(current, since) }
+            runCatching { log.rememberAppBoundary(current, coverage) }
         }
         if (!active()) return Status(true, scheduled)
         if (!context.hasUsageAccess()) {
@@ -147,8 +147,8 @@ internal object AndroidUsage {
     }
 
     private fun correctUsageDates(
-        context: Context, log: ScreenTime, old: OffsetDateTime, current: OffsetDateTime,
-        since: Long, zone: ZoneId, now: Long, active: () -> Boolean
+        context: Context, log: ScreenTime, current: OffsetDateTime,
+        zone: ZoneId, now: Long, active: () -> Boolean
     ): Status {
         fun failed(reason: Import) = Status(context.hasUsageAccess(), scheduled, reason, reason)
         fun read(window: UsageWindow): UsageSnapshot {
@@ -157,18 +157,16 @@ internal object AndroidUsage {
         }
         val today = current.toLocalDate()
         val yesterday = today.minusDays(1)
-        val correction = UsageDateCorrection(old, today, zone, since, now, log::localDay, ::read)
-        val days = correction.prepare() ?: return failed(Import.INCOMPLETE)
-        // A report exchange must see one side of the change. Do not interrupt a
-        // small batch between saving the destination and retiring its old copy.
+        val correction = UsageDateCorrection(requireNotNull(log.appDayBoundary).offset, zone, now, log.appCoverage,
+            log::localDay, ::read)
+            .prepare() ?: return failed(Import.INCOMPLETE)
+        val days = correction.days
         synchronized(log) {
             if (!active() || !log.monitoring || !context.hasUsageAccess())
                 return Status(context.hasUsageAccess(), scheduled)
-            days.forEach { (date, snapshot) ->
-                if (snapshot != null) log.replaceApps(date, snapshot.screen, snapshot.apps)
-            }
-            days.forEach { (date, snapshot) -> if (snapshot == null) log.removeRelocatedApps(date) }
-            if (days[today] != null || days[yesterday] != null) log.rememberAppBoundary(current, since)
+            log.correctAppDays(current, correction.coverage, days.map { (date, snapshot) ->
+                AppDay(date, snapshot?.screen, snapshot?.apps.orEmpty())
+            })
         }
         fun status(date: LocalDate) = if (days[date] != null) Import.SAVED else Import.EMPTY
         return Status(true, scheduled, status(today), status(yesterday))

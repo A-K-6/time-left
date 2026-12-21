@@ -17,6 +17,109 @@ class ReportIntegrityTest {
         enableMonitoring(true)
     }
 
+    @Test fun interruptedDayReplacementIsVisibleAsOneChangeLocallyAndToPeers() {
+        val source = folder.newFolder()
+        val moved = folder.newFolder()
+        val yesterday = today.minusDays(1)
+        val reader = UsageItem("test.reader", "Reader", 8_000)
+        store(source).use { it.replaceApps(yesterday, 11_000, listOf(reader)) }
+        store(moved).use {
+            it.replaceApps(yesterday, 0, emptyList())
+            it.replaceApps(today, 11_000, listOf(reader))
+        }
+        val original = source.resolve("screen-time")
+        val replacement = moved.resolve("screen-time")
+        // After the commit, the destination has been renamed. The source is still staged.
+        replacement.resolve("day.$today").copyTo(original.resolve("day.$today"))
+        replacement.resolve("day.$yesterday").copyTo(original.resolve("day.$yesterday.next"))
+        original.resolve("controls.properties").appendText("\nappMove=$today $yesterday\n")
+        val peer = store()
+        repeat(2) {
+            ScreenTime(source) { today }.use { log ->
+                peer.receive(id, "Phone", log.outgoing()!!)
+                assertEquals(0L, peer.reports(yesterday).single { !it.local }.screenMs)
+                assertEquals(11_000L, peer.reports(today).single { !it.local }.screenMs)
+                assertTrue(log.localDay(yesterday).apps.isEmpty())
+                assertEquals(listOf(reader), log.localDay(today).apps)
+            }
+        }
+        assertFalse(original.resolve("day.$yesterday.next").exists())
+    }
+
+    @Test fun anUncommittedDayReplacementIsIgnoredAndDiscarded() {
+        val dir = folder.newFolder()
+        store(dir).use { it.addApp(today, "notes", "Notes", 4_000) }
+        val pending = dir.resolve("screen-time/day.$today.next")
+        pending.writeBytes(byteArrayOf(1))
+        ScreenTime(dir) { today }.use {
+            assertEquals(4_000L, it.localDay(today).apps.single().ms)
+            assertFalse(pending.exists())
+        }
+    }
+
+    @Test fun damagedMoveMetadataCannotDiscardACommittedCopyOrShareTheOldDay() {
+        val dir = folder.newFolder()
+        val root = dir.resolve("screen-time")
+        val yesterday = today.minusDays(1)
+        store(dir).use {
+            it.addApp(yesterday, "reader", "Reader", 8_000)
+            it.addApp(today, "reader", "Reader", 8_000)
+        }
+        val pending = root.resolve("day.$yesterday.next")
+        root.resolve("day.$yesterday").copyTo(pending)
+        root.resolve("controls.properties").appendText("\nappMove=$today invalid-date\n")
+        ScreenTime(dir) { today }.use {
+            assertFalse(it.settingsAvailable)
+            assertNull(it.outgoing())
+            assertTrue(it.localDay(yesterday).unreadable)
+            assertTrue(pending.exists())
+            it.clear()
+            assertFalse(pending.exists())
+        }
+    }
+
+    @Test fun anOverfullDestinationKeepsTheWholeOldSnapshotAndItsImportBounds() {
+        val log = store()
+        val yesterday = today.minusDays(1)
+        val source = UsageItem("tiny", "Tiny", 1)
+        val full = List(512) { UsageItem("app.$it", "App $it", 100) }
+        val start = today.atStartOfDay().atOffset(java.time.ZoneOffset.UTC)
+        val coverage = listOf(AppCoverage(yesterday, 1, 2))
+        log.replaceApps(yesterday, null, listOf(source))
+        log.replaceApps(today, null, full)
+        log.rememberAppBoundary(start, coverage)
+        val before = log.outgoing()!!
+        assertThrows(IllegalArgumentException::class.java) {
+            log.correctAppDays(start.plusHours(1), emptyList(),
+                listOf(AppDay(yesterday, null, emptyList()), AppDay(today, null, full + source)))
+        }
+        assertEquals(start, log.appDayBoundary)
+        assertEquals(coverage, log.appCoverage)
+        assertArrayEquals(before, log.outgoing())
+        assertEquals(listOf(source), log.localDay(yesterday).apps)
+    }
+
+    @Test fun retentionAlsoRemovesImportHoursAndOffsetWhileSavingIsPaused() {
+        var date = today
+        val dir = folder.newFolder()
+        val local = ScreenTime(dir) { date }
+        local.enableMonitoring(true)
+        local.mark("notes", false, true)
+        val boundary = today.atStartOfDay().atOffset(java.time.ZoneOffset.ofHours(-5))
+        val start = boundary.toInstant().toEpochMilli()
+        local.rememberAppBoundary(boundary, listOf(AppCoverage(today, start, start + HOUR)))
+        local.enableMonitoring(false)
+        date = today.plusDays(30)
+        local.localDay(today)
+        assertNull(local.appDayBoundary)
+        assertTrue(local.appCoverage.isEmpty())
+        ScreenTime(dir) { date }.use {
+            assertNull(it.appDayBoundary)
+            assertTrue(it.appCoverage.isEmpty())
+            assertTrue(it.isMarked("notes", false))
+        }
+    }
+
     @Test fun rollingBackAcrossMidnightKeepsSitesAndReplacesTheOldDateForPeers() {
         var date = today
         val earlier = today.minusDays(1)
@@ -32,8 +135,8 @@ class ReportIntegrityTest {
             peer.receive(id, "Phone", log.outgoing()!!)
             assertEquals(11_000L, peer.reports(today).single { !it.local }.screenMs)
             date = earlier
-            log.replaceApps(earlier, 11_000, listOf(reader))
-            log.removeRelocatedApps(today)
+            log.correctAppDays(earlier.atStartOfDay().atOffset(java.time.ZoneOffset.UTC), emptyList(),
+                listOf(AppDay(earlier, 11_000, listOf(reader)), AppDay(today, null, emptyList())))
             log.enableMonitoring(false)
             date = today
         }

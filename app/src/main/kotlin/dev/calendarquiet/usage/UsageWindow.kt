@@ -8,11 +8,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 internal data class UsageSnapshot(val screen: Long?, val apps: List<UsageItem>) {
-    fun canUpdate(saved: ScreenDay?, moved: Boolean = false): Boolean {
+    fun canUpdate(saved: ScreenDay?): Boolean {
         if (screen == null) return apps.isNotEmpty() && saved?.screenMs == null
-        // A zone change can leave only lock-screen time or a known inactive day.
-        // Otherwise an isolated screen event must not erase known activity.
-        if (moved || apps.isNotEmpty()) return true
+        // An isolated screen event must not erase known activity.
+        if (apps.isNotEmpty()) return true
         return saved?.apps.isNullOrEmpty() && (screen != 0L || (saved?.screenMs ?: 0) == 0L)
     }
 }

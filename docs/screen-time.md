@@ -23,7 +23,9 @@ App recording, site recording and sharing are independent. They start off on a n
 
 Android keeps [usage events for a limited time](https://developer.android.com/reference/android/app/usage/UsageStatsManager#queryEvents(long,long)). A missing start, an unmatched end, a restart, battery restrictions or a force-stop can leave gaps. An open visit may run to the query cutoff if its end is missing. Multiple instances of the same activity class can be indistinguishable. Some devices report package IDs without friendly names. An empty or detectably incomplete read preserves the previous saved report. Check **Last saved** and try **Refresh** after restoring access.
 
-After a time zone change, the next import checks where recent visits belong. This can move part of yesterday to an earlier date. When that date has no saved report, only the previously covered hours move there. Time Left keeps the start of the recent import window and the last local midnight with its UTC offset on this device. If a correction cannot be verified, try **Refresh** while the system events are still available. Older days outside the overlap keep their saved totals. Missing events and trips after a long pause can leave gaps.
+After a time zone change, a visit can move across midnight. Time Left imports today and yesterday as usual. On earlier dates it moves only time that was already covered by a saved report. It keeps recent import boundaries and the last local midnight with its UTC offset on this device. This lets it preserve gaps, including time outside the two-day window when saving was paused.
+
+The affected dates update together. If Time Left cannot verify a correction, it keeps the saved reports. Try **Refresh** while Android still has the events. Older reports from before the upgrade may be impossible to verify.
 
 ### Mac and Linux
 
