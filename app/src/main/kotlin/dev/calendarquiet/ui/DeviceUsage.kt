@@ -67,14 +67,18 @@ private fun loadReview(context: Context, date: LocalDate, preview: Boolean, cach
 
 internal class UsageView(
     val expanded: MutableState<Boolean>, val settings: MutableState<Boolean>,
-    val device: MutableState<String?>, val sites: MutableState<Boolean>
+    val device: MutableState<String?>, val peerDate: MutableState<String?>, val sites: MutableState<Boolean>
 )
 
 @Composable
-internal fun rememberUsageView() = UsageView(
-    rememberSaveable { mutableStateOf(false) }, rememberSaveable { mutableStateOf(false) },
-    rememberSaveable { mutableStateOf(null) }, rememberSaveable { mutableStateOf(false) }
-)
+internal fun rememberUsageView(): UsageView {
+    val device = rememberSaveable { mutableStateOf<String?>(null) }
+    // Keep a sender's date across Hide, backgrounding and layout changes.
+    // A different device starts from the date on the local focus calendar.
+    val peerDate = rememberSaveable(device.value) { mutableStateOf<String?>(null) }
+    return UsageView(rememberSaveable { mutableStateOf(false) }, rememberSaveable { mutableStateOf(false) },
+        device, peerDate, rememberSaveable { mutableStateOf(false) })
+}
 
 @Composable
 internal fun DeviceUsage(context: Context, date: LocalDate, today: LocalDate, revision: Int, view: UsageView,
@@ -134,7 +138,7 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
     val log = app.timers.nearby.screenTime
     var device by view.device
     // A linked device may already be on tomorrow's date. Never move the local focus calendar there.
-    var peerDate by rememberSaveable(device) { mutableStateOf<String?>(null) }
+    var peerDate by view.peerDate
     val date = peerDate?.let(LocalDate::parse) ?: localDate
     var settings by view.settings
     var preview by rememberSaveable(date, device) { mutableStateOf(false) }
