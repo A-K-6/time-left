@@ -27,8 +27,11 @@ def unlocked():
         pass
     for interface in ('org.gnome.ScreenSaver', 'org.freedesktop.ScreenSaver'):
         try:
-            return not query(Gio.BusType.SESSION, interface, '/' + interface.replace('.', '/'),
-                             interface, 'GetActive')
+            # A lock from either service takes precedence during a session transition.
+            if query(Gio.BusType.SESSION, interface, '/' + interface.replace('.', '/'),
+                     interface, 'GetActive'):
+                return False
+            verified = True
         except GLib.Error:
             pass
     if not verified:
@@ -70,7 +73,14 @@ def x11():
     if not int(window[0], 16):
         return {}
     # Only use the resource class. The instance can be a document identifier.
-    match = re.search(r', "([^"\\]+)"\s*$', prop('-id', window[0], 'WM_CLASS'))
+    try:
+        classes = prop('-id', window[0], 'WM_CLASS')
+    except subprocess.CalledProcessError as error:
+        # xprop exits 1 if the window disappears between the two calls.
+        if error.returncode != 1:
+            raise
+        return {}
+    match = re.search(r', "([^"\\]+)"\s*$', classes)
     return {'id': match[1], 'name': match[1]} if match else {}
 
 

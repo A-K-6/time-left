@@ -1,35 +1,40 @@
 package dev.calendarquiet.desktop
 
-import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.ScreenDay
 import dev.calendarquiet.core.UsageItem
+import dev.calendarquiet.core.formatUsage
 import java.awt.Component
 import java.awt.Graphics
 import javax.swing.*
 import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
+import javax.swing.table.TableCellRenderer
 import kotlin.math.roundToInt
 
-internal fun usageDuration(ms: Long?): String {
-    if (ms == null) return "—"
-    val minutes = ms / MINUTE
-    return when {
-        ms == 0L -> "0 min"
-        minutes < 1 -> "<1 min"
-        minutes < 60 -> "$minutes min"
-        minutes % 60 == 0L -> "${minutes / 60} h"
-        else -> "${minutes / 60} h ${minutes % 60} min"
+internal class UsageTable(
+    day: ScreenDay, private val site: Boolean,
+    private val marked: (String, Boolean) -> Boolean,
+    private val change: (String, Boolean, Boolean) -> Unit,
+) : JTable() {
+    private fun rows(day: ScreenDay) = (if (site) day.sites else day.apps).sortedByDescending { it.ms }
+    private val items = rows(day).toMutableList()
+    private data class Name(val full: String, val compact: String)
+    private fun labels(): List<Name> {
+        // Keep the differing part of package IDs visible when the full label won't fit.
+        val common = items.groupBy({ it.name }, { it.id }).filterValues { it.size > 1 }.mapValues { (_, ids) ->
+            val prefix = ids.reduce { a, b -> a.commonPrefixWith(b) }.substringBeforeLast('.', "")
+            val suffix = ids.reduce { a, b -> a.commonSuffixWith(b) }.substringAfter('.', "")
+            prefix to suffix
+        }
+        return items.map { item ->
+            val (prefix, suffix) = common[item.name] ?: return@map Name(item.name, item.name)
+            val part = item.id.removePrefix("$prefix.").removeSuffix(".$suffix").ifBlank { item.id }
+            Name("${item.name} · ${item.id}", "${item.name} · $part")
+        }
     }
-}
-
-internal fun usageRows(
-    day: ScreenDay, site: Boolean,
-    marked: (String, Boolean) -> Boolean,
-    change: (String, Boolean, Boolean) -> Unit,
-): JTable {
-    val items = (if (site) day.sites else day.apps).sortedByDescending { it.ms }
-    val marks = items.map { marked(it.id, site) }.toMutableList()
-    val model = object : AbstractTableModel() {
+    private var names = labels()
+    private val marks = items.map { marked(it.id, site) }.toMutableList()
+    private val data = object : AbstractTableModel() {
         override fun getRowCount() = items.size
         override fun getColumnCount() = 3
         override fun getColumnName(column: Int) = when (column) {
@@ -38,20 +43,45 @@ internal fun usageRows(
             else -> "Distracting"
         }
         override fun getColumnClass(column: Int) = if (column == 2) java.lang.Boolean::class.java else String::class.java
-        override fun isCellEditable(row: Int, column: Int) = column == 2
+        override fun isCellEditable(row: Int, column: Int) = column == 2 && isEnabled
         override fun getValueAt(row: Int, column: Int): Any = when (column) {
-            0 -> items[row].name
-            1 -> usageDuration(items[row].ms)
+            0 -> names[row].full
+            1 -> formatUsage(items[row].ms)
             else -> marks[row]
         }
         override fun setValueAt(value: Any?, row: Int, column: Int) {
-            if (column != 2 || value !is Boolean) return
+            if (!isCellEditable(row, column) || value !is Boolean) return
             marks[row] = value
             fireTableRowsUpdated(row, row)
             change(items[row].id, site, value)
         }
     }
-    return JTable(model).apply {
+    // Keep keyboard selection attached to the item ID when rankings change.
+    fun refresh(day: ScreenDay) {
+        if (isEditing) return
+        val next = rows(day)
+        val nextMarks = next.map { marked(it.id, site) }
+        if (items == next && marks == nextMarks) return
+        val oldRow = selectedRow
+        val id = items.getOrNull(oldRow)?.id
+        val column = selectedColumn.coerceAtLeast(0)
+        items.clear()
+        items.addAll(next)
+        names = labels()
+        marks.clear()
+        marks.addAll(nextMarks)
+        data.fireTableDataChanged()
+        val row = items.indexOfFirst { it.id == id }
+        if (row >= 0) {
+            setRowSelectionInterval(row, row)
+            setColumnSelectionInterval(column, column)
+            if (isFocusOwner && row != oldRow) scrollRectToVisible(getCellRect(row, column, true))
+        }
+    }
+
+    init {
+        model = data
+        setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         rowHeight = ui(54)
         background = surface
         foreground = ink
@@ -78,19 +108,31 @@ internal fun usageRows(
                 return this
             }
         }
-        columnModel.getColumn(0).cellRenderer = UsageBar(items, marks)
+        columnModel.getColumn(0).cellRenderer = UsageBar(items, marks) { names[it].compact }
+        val durationWidth = getFontMetrics(font).stringWidth("25 h 59 min 59 s") + ui(20)
         columnModel.getColumn(1).apply {
-            minWidth = ui(116)
-            maxWidth = ui(116)
+            minWidth = durationWidth
+            maxWidth = durationWidth
             cellRenderer = DefaultTableCellRenderer().apply { horizontalAlignment = SwingConstants.CENTER }
         }
-        columnModel.getColumn(2).apply { minWidth = ui(120); maxWidth = ui(120) }
-        accessibleContext.accessibleName = if (site) "Site time by domain" else "Time by app"
+        val check = getDefaultRenderer(java.lang.Boolean::class.java)
+        columnModel.getColumn(2).apply {
+            minWidth = ui(120)
+            maxWidth = ui(120)
+            cellRenderer = TableCellRenderer { table, value, selected, focused, row, column ->
+                check.getTableCellRendererComponent(table, value, selected, focused, row, column).apply {
+                    accessibleContext.accessibleName = "Mark ${names[row].full} as distracting"
+                    isEnabled = table.isEnabled
+                }
+            }
+        }
+        getAccessibleContext().accessibleName = if (site) "Site time by domain" else "Time by app"
     }
 }
 
 // One renderer for the entire list, including days with hundreds of apps.
-private class UsageBar(private val items: List<UsageItem>, private val marks: List<Boolean>) : DefaultTableCellRenderer() {
+private class UsageBar(private val items: List<UsageItem>, private val marks: List<Boolean>,
+                       private val compact: (Int) -> String) : DefaultTableCellRenderer() {
     private var index = 0
 
     init { putClientProperty("html.disable", true) }
@@ -102,6 +144,9 @@ private class UsageBar(private val items: List<UsageItem>, private val marks: Li
         val item = items[row]
         font = textFace(item.name, 14, true)
         border = BorderFactory.createEmptyBorder(0, ui(10), ui(10), ui(12))
+        if (value != item.name && preferredSize.width > table.getCellRect(row, column, false).width)
+            text = compact(row)
+        getAccessibleContext().accessibleName = value.toString()
         toolTipText = if (item.name == item.id) item.name else "${item.name} · ${item.id}"
         return this
     }

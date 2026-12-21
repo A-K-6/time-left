@@ -52,6 +52,8 @@ class DeviceDataTest {
             {"wallTimeSecs":30,"oldState":1,"newState":0},
             {"wallTimeSecs":50,"oldState":0,"newState":1}]"""
         assertEquals(20000L, gnomeUsage(data, 20000, 60000))
+        assertEquals(0L, gnomeUsage(data, 30000, 50000))
+        assertNull(gnomeUsage(data, 0, 900))
         assertNull(gnomeUsage("[]", 20000, 60000))
         assertThrows(IllegalArgumentException::class.java) {
             gnomeUsage(data.replace("50", "2"), 20000, 60000)

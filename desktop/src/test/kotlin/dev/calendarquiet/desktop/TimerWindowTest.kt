@@ -16,6 +16,32 @@ import javax.swing.SwingUtilities
 class TimerWindowTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun closeWithoutAPanelOffersToKeepRecordingAndExplicitQuitStillExits() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val model = DesktopModel(StateStore(folder.root.toPath()))
+        // Change just the saved preference. Never start a real system probe.
+        model.nearby.screenTime.enableMonitoring(true)
+        SwingUtilities.invokeAndWait {
+            val window = TimerWindow(model, enablePanel = false).apply { showWindow() }
+            try {
+                var offered = false
+                SwingUtilities.invokeLater {
+                    val prompt = window.ownedWindows.filterIsInstance<javax.swing.JDialog>().firstOrNull { it.isShowing }
+                    val minimize = prompt?.children()?.filterIsInstance<JButton>()?.firstOrNull { it.text == "Minimize" }
+                    offered = minimize != null
+                    if (minimize != null) minimize.doClick(0) else prompt?.dispose()
+                }
+                window.dispatchEvent(java.awt.event.WindowEvent(window, java.awt.event.WindowEvent.WINDOW_CLOSING))
+                assertTrue("Closing would silently stop recording", offered && window.isDisplayable)
+                assertTrue(model.nearby.screenTime.monitoring)
+                window.showWindow()
+                assertTrue(window.isShowing)
+                assertTrue(window.quit())
+                assertFalse(window.isDisplayable)
+            } finally { window.dispose() }
+        }
+    }
+
     @Test fun anOvernightTimerKeepsTheFinishTimeVisibleInsideTheDial() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val now = System.currentTimeMillis()
@@ -186,6 +212,19 @@ class TimerWindowTest {
         }
     }
 
+    // A native resize can complete after setSize returns. Let the display
+    // settle between user actions before checking the actual viewport.
+    private fun windowStep(action: () -> Unit) {
+        SwingUtilities.invokeAndWait(action)
+        if (System.getenv("TIME_LEFT_GESTURE_TESTS") == "1") java.awt.Robot().waitForIdle()
+    }
+
+    private fun withMappedWindow(model: DesktopModel, check: (TimerWindow) -> Unit) {
+        lateinit var window: TimerWindow
+        windowStep { window = TimerWindow(model).apply { showWindow() } }
+        try { check(window) } finally { SwingUtilities.invokeAndWait { window.dispose() } }
+    }
+
     @Test fun largerTextKeepsAgendaActionsAndTimerToolsInsideThePairedWindow() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val at = System.currentTimeMillis() + 45 * MINUTE
@@ -197,14 +236,24 @@ class TimerWindowTest {
             com.formdev.flatlaf.fonts.inter.FlatInterFont.installBasic()
             com.formdev.flatlaf.fonts.inter.FlatInterFont.installSemiBold()
             installAppearance(false)
-            val window = TimerWindow(model).apply { showWindow() }
-            try {
+        }
+        withMappedWindow(model) { window ->
+            windowStep {
                 for (control in window.contentPane.children()) {
                     if (control is JButton || control is javax.swing.JLabel)
                         control.font = control.font.deriveFont(control.font.size2D * 1.3f)
                 }
-                // This case exercises the paired layout, which starts at 780 scaled pixels.
-                window.setSize(ui(790), ui(620))
+                // Measure the paired layout at 790 content pixels, excluding frame decorations.
+                val border = window.insets
+                window.setSize(ui(790) + border.left + border.right, ui(620) + border.top + border.bottom)
+            }
+            windowStep {
+                window.validate()
+                val workspace = window.contentPane.children().filterIsInstance<Workspace>().single()
+                window.setSize(window.width + ui(790) - workspace.width, window.height)
+            }
+            SwingUtilities.invokeAndWait {
+                assertTrue(window.contentPane.children().filterIsInstance<Workspace>().single().width >= ui(780))
                 window.validate()
                 val buttons = window.contentPane.children().filterIsInstance<JButton>().filter { it.isShowing }.toList()
                 for (name in listOf("Open calendar", "Edit", "Free until", "Mini timer", "Full screen", "Count down to a time")) {
@@ -213,7 +262,7 @@ class TimerWindowTest {
                         button.visibleRect.width >= button.preferredSize.width - 2 && button.visibleRect.height > 0)
                     if (name == "Open calendar") assertEquals(button.height, button.visibleRect.height)
                 }
-            } finally { window.dispose() }
+            }
         }
     }
 
@@ -260,23 +309,20 @@ class TimerWindowTest {
     @Test fun narrowWindowKeepsStartVisibleAndRestoresItsWidthAfterMini() {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val model = DesktopModel(StateStore(folder.root.toPath()))
-        SwingUtilities.invokeAndWait {
-            val window = TimerWindow(model).apply { showWindow() }
-            try {
-                window.setSize(520, 640)
-                fun checkTimer() {
-                    window.validate()
-                    assertEquals(520, window.width)
-                    val action = window.rootPane.defaultButton
-                    assertEquals("Start focus", action.text)
-                    assertTrue(action.visibleRect.height >= 48)
-                    assertEquals(action.width, action.visibleRect.width)
-                }
-                checkTimer()
-                window.panelAction(PanelAction.MINI)
-                window.panelAction(PanelAction.SHOW)
-                checkTimer()
-            } finally { window.dispose() }
+        withMappedWindow(model) { window ->
+            windowStep { window.setSize(520, 640) }
+            fun checkTimer() = SwingUtilities.invokeAndWait {
+                window.validate()
+                assertEquals(520, window.width)
+                val action = window.rootPane.defaultButton
+                assertEquals("Start focus", action.text)
+                assertTrue(action.visibleRect.height >= 48)
+                assertEquals(action.width, action.visibleRect.width)
+            }
+            checkTimer()
+            windowStep { window.panelAction(PanelAction.MINI) }
+            windowStep { window.panelAction(PanelAction.SHOW) }
+            checkTimer()
         }
     }
 

@@ -15,7 +15,8 @@ import subprocess, time
 
 d = display.Display()
 root = d.screen().root
-host = root.create_window(0, 0, 24, 24, 0, X.CopyFromParent)
+# A tray host is a panel, not a centered application window under the pointer.
+host = root.create_window(0, 0, 24, 24, 0, X.CopyFromParent, override_redirect=True)
 host.set_selection_owner(d.intern_atom("_NET_SYSTEM_TRAY_S0"), X.CurrentTime)
 host.map()
 d.sync()
@@ -39,10 +40,17 @@ def dock():
             d.sync()
             return True
 
+def clients():
+    # A window manager can reparent the client into a decoration frame.
+    windows = root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
+    if windows is None:
+        return root.query_tree().children
+    return [d.create_resource_object("window", handle) for handle in windows.value]
+
 app = subprocess.Popen(["desktop/build/install/time-left/bin/time-left"])
 try:
     wait_for(dock, "No XEmbed dock request")
-    window = wait_for(lambda: next((w for w in root.query_tree().children
+    window = wait_for(lambda: next((w for w in clients()
                                     if w.get_wm_name() == "Time Left"), None), "No timer window")
     def visible():
         return window.get_attributes().map_state == X.IsViewable
@@ -76,9 +84,11 @@ try:
             width = msg.width
         elif msg.type == X.MapNotify:
             mapped.append(width)
-    assert mapped == [460], mapped
+    frame = window.get_full_property(d.intern_atom("_NET_FRAME_EXTENTS"), X.AnyPropertyType)
+    left, right, top, bottom = frame.value if frame else (0, 0, 0, 0)
+    assert mapped == [460 - left - right], mapped
     size = window.get_geometry()
-    assert (size.width, size.height) == (460, 116), "Tray loss revealed the agenda"
+    assert (size.width + left + right, size.height + top + bottom) == (460, 116), "Tray loss revealed the agenda"
     close_window()
     assert app.wait(timeout=5) == 0, "Could not quit after tray loss"
     print("PASS Launching again restores the hidden timer and XEmbed host loss recovers privately")

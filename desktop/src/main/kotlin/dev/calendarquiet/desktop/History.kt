@@ -5,6 +5,9 @@ import com.google.gson.JsonParser
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.ScreenDay
 import dev.calendarquiet.core.UsageHistory
+import dev.calendarquiet.core.formatUsage
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.nio.file.Files
@@ -16,16 +19,25 @@ import javax.swing.*
 internal fun gnomeUsage(json: String, from: Long, until: Long): Long? {
     val history = UsageHistory(from, until)
     var last = 0L
+    var previous: Int? = null
+    var idleThroughout = false
     for (element in JsonParser.parseString(json).asJsonArray) {
         val row = element.asJsonObject
         val time = Math.multiplyExact(row["wallTimeSecs"].asLong, 1000L)
         val state = row["newState"].asInt
         require(time >= last && state in 0..1 && row["oldState"].asInt == 1 - state)
+        // A later activation from idle proves the prior session ended, but
+        // its end is missing. Keep only the visits with trustworthy bounds.
+        if (previous == 1 && state == 1 && time > last) history.discardOpen()
+        if (previous == 0 && state == 1 && last <= from && time >= until && from < until) idleThroughout = true
+        previous = state
         last = time
-        history.transition("session", time, state == 1)
+        history.transition("session", minOf(time, until), state == 1)
     }
-    return history.totals()["session"]
+    return history.totals()["session"] ?: 0L.takeIf { idleThroughout }
 }
+
+internal fun appleSeconds(epochMs: Long) = epochMs / 1000.0 - 978307200L
 
 private fun screenTime(day: LocalDate): List<Pair<String, Long>> {
     val start = day.midnight()
@@ -35,24 +47,30 @@ private fun screenTime(day: LocalDate): List<Pair<String, Long>> {
         val base = System.getenv("XDG_DATA_HOME")?.let { Path.of(it) }?.takeIf { it.isAbsolute }
             ?: home.resolve(".local/share")
         val file = base.resolve("gnome-shell/session-active-history.json")
-        if (!Files.isRegularFile(file)) return emptyList()
-        require(Files.size(file) < 16 * 1024 * 1024)
+        require(Files.isRegularFile(file) && Files.size(file) < 16 * 1024 * 1024)
         val duration = gnomeUsage(Files.readString(file), start, end) ?: return emptyList()
         return listOf("GNOME active time" to duration)
     }
 
     // Only read already accessible, local app intervals. No TCC changes, copies or raw exports.
     val db = home.resolve("Library/Application Support/Knowledge/knowledgeC.db")
-    if (!Files.isReadable(db)) return emptyList()
-    val from = start / 1000 - 978307200L
-    val until = end / 1000 - 978307200L
+    require(Files.isRegularFile(db) && Files.isReadable(db))
+    val from = appleSeconds(start)
+    val until = appleSeconds(end)
+    // Count only the part of each interval beyond all earlier ends for this app.
     val query = """
-        SELECT ZVALUESTRING AS app,
-               CAST(SUM(MIN(ZENDDATE,$until) - MAX(ZSTARTDATE,$from)) * 1000 AS INTEGER) AS ms
-        FROM ZOBJECT JOIN ZSOURCE ON ZOBJECT.ZSOURCE = ZSOURCE.Z_PK
-        WHERE ZSTREAMNAME='/app/usage' AND ZVALUESTRING IS NOT NULL AND ZSOURCE.ZDEVICEID IS NULL
-          AND ZENDDATE > $from AND ZSTARTDATE < $until AND ZENDDATE > ZSTARTDATE
-        GROUP BY ZVALUESTRING ORDER BY ms DESC
+        WITH clipped AS (
+            SELECT ZVALUESTRING AS app, MAX(ZSTARTDATE,$from) AS lo, MIN(ZENDDATE,$until) AS hi
+            FROM ZOBJECT JOIN ZSOURCE ON ZOBJECT.ZSOURCE = ZSOURCE.Z_PK
+            WHERE ZSTREAMNAME='/app/usage' AND ZVALUESTRING IS NOT NULL AND ZSOURCE.ZDEVICEID IS NULL
+              AND ZENDDATE > $from AND ZSTARTDATE < $until AND ZENDDATE > ZSTARTDATE
+        ), covered AS (
+            SELECT *, MAX(hi) OVER (PARTITION BY app ORDER BY lo, hi
+                                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior
+            FROM clipped
+        )
+        SELECT app, CAST(ROUND(SUM(MAX(0, hi - MAX(lo, COALESCE(prior, lo)))) * 1000) AS INTEGER) AS ms
+        FROM covered GROUP BY app ORDER BY ms DESC, app
     """.trimIndent()
     val json = localOutput(listOf("/usr/bin/sqlite3", "-init", "/dev/null", "-readonly", "-json",
         db.toString(), query), "", 5)
@@ -69,9 +87,13 @@ internal fun showHistory(
     completions: () -> List<Long>,
 ) = DayReview(parent, usage, recorder, completions).open()
 
-internal fun JDialog.showReview(width: Int, height: Int) {
-    defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
-    rootPane.registerKeyboardAction({ dispose() }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
+internal fun JDialog.showReview(width: Int, height: Int, canClose: () -> Boolean = { true }) {
+    defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
+    fun dismiss() { if (canClose()) dispose() }
+    addWindowListener(object : WindowAdapter() {
+        override fun windowClosing(e: WindowEvent) = dismiss()
+    })
+    rootPane.registerKeyboardAction({ dismiss() }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW)
     pack()
     fit(width, height, 540, 520)
     setLocationRelativeTo(owner)
@@ -84,19 +106,22 @@ private class DayReview(
     private val recorder: ForegroundRecorder?,
     private val completions: () -> List<Long>,
 ) : JDialog(parent, "Day review", true) {
+    private data class DeviceChoice(val id: String?, val name: String) {
+        override fun toString() = name
+    }
+    private data class EmptyReport(val title: String, val setupHint: String? = null, val latest: LocalDate? = null)
+
+    private val fullDate = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+    private val shortDate = DateTimeFormatter.ofPattern("d MMM yyyy")
     private var today = LocalDate.now()
-    private var dates = (0L..29L).map { today.minusDays(it) }
-    private fun labels() = dates.mapIndexed { i, day ->
-        val prefix = when (i) { 0 -> "Today · "; 1 -> "Yesterday · "; else -> "" }
-        prefix + day.format(DateTimeFormatter.ofPattern(if (i < 2) "d MMM yyyy" else "EEE, d MMM yyyy"))
-    }.toTypedArray()
-    private val date = JComboBox(labels()).apply { accessibleContext.accessibleName = "Review date" }
-    private val selected get() = dates[date.selectedIndex.coerceAtLeast(0)]
-    private val device = JComboBox<String>().apply {
+    private var selected = today
+    private var dates = emptyList<LocalDate>()
+    private val date = JComboBox<String>().apply { accessibleContext.accessibleName = "Review date" }
+    private val device = JComboBox<DeviceChoice>().apply {
         isVisible = false
         accessibleContext.accessibleName = "Device"
         renderer = ListCellRenderer { _, value, _, selected, _ ->
-            label(value.orEmpty()).apply {
+            label(value?.name ?: "Choose a device").apply {
                 border = BorderFactory.createEmptyBorder(4, 8, 4, 8)
                 background = if (selected) tint else surface
                 isOpaque = true
@@ -106,7 +131,7 @@ private class DayReview(
     private val status = paragraph("").apply {
         addPropertyChangeListener("text") { toolTipText = text }
     }
-    private val guidance = label("", 13, muted)
+    private val guidance = paragraph("")
     private val screen = label("—", 21, accent, true)
     private val distracting = label("—", 21, ink, true)
     private val distractingSites = label("—", 21, ink, true)
@@ -126,6 +151,7 @@ private class DayReview(
     }
     private val apps = verticalScroll(JPanel())
     private val sites = verticalScroll(JPanel())
+    private val emptyReports = mutableMapOf<JScrollPane, EmptyReport>()
     private val tabs = JTabbedPane().apply {
         background = surface
         foreground = muted
@@ -146,15 +172,19 @@ private class DayReview(
     private var current: ScreenDay? = null
     private var changing = false
     private var revision = 0
+    private var loading = false
+    // Null means the user chose this computer. An absent peer stays selected until they switch.
     private var deviceId: String? = null
 
     private fun settings() {
         recordingSettings(this, recorder ?: return)
+        if (!isDisplayable) return
         loadReports()
         date.requestFocusInWindow()
     }
 
     fun open() {
+        updateDates()
         val system = panel("insets 12 0 0 0, fill, wrap, gapy 8", "[grow,fill]", "[][][][grow,fill]").apply {
             add(label(if (mac) "Local app records may differ from Mac Screen Time."
                 else "GNOME records active time without per-app totals.", 14, ink, true))
@@ -178,7 +208,16 @@ private class DayReview(
                     isOpaque = true
                     putClientProperty(FlatClientProperties.STYLE, "arc: 24")
                     fun metric(title: String, value: JLabel) = panel("insets 0, wrap, gapy 3", "[grow,fill]").apply {
-                        add(label(title, 13, muted, true), "wmin 0")
+                        fun fitValue() {
+                            val large = face(21, true)
+                            value.font = if (value.getFontMetrics(large).stringWidth(value.text) <= value.width)
+                                large else face(16, true)
+                        }
+                        value.addComponentListener(object : ComponentAdapter() {
+                            override fun componentResized(e: ComponentEvent) = fitValue()
+                        })
+                        value.addPropertyChangeListener("text") { fitValue() }
+                        add(label(title, 13, muted, true).apply { labelFor = value }, "wmin 0")
                         add(value, "hmin 30, wmin 0")
                     }
                     add(metric("Screen time", screen))
@@ -189,7 +228,7 @@ private class DayReview(
                 tabs.addTab("Apps", apps)
                 tabs.addTab("Sites", sites)
                 tabs.addTab("System history", system)
-                add(tabs, "h 230:230:, wmin 0")
+                add(tabs, "h 188:188:, wmin 0")
             } else add(system, "cell 0 3, grow, hmin 80")
             add(focusHistory)
         }
@@ -206,7 +245,9 @@ private class DayReview(
         }
         date.addActionListener {
             if (!changing) {
+                selected = dates.getOrNull(date.selectedIndex) ?: return@addActionListener
                 rows.removeAll()
+                rows.revalidate()
                 rows.repaint()
                 refresh()
             }
@@ -217,21 +258,27 @@ private class DayReview(
         }
         device.addActionListener {
             if (!changing) {
-                val report = reports.getOrNull(device.selectedIndex)
-                deviceId = report?.deviceId
-                showReport(report)
+                val choice = device.selectedItem as? DeviceChoice ?: return@addActionListener
+                deviceId = choice.id
+                updateDates()
+                rows.removeAll()
+                showReport(selectedReport())
+                refresh()
             }
         }
         val timer = Timer(MINUTE.toInt()) { if (isShowing) refresh() }
-        val activity = Timer(2000) {
-            if (current?.local == true && recorder != null) status.text = recordingStatus(recorder)
+        val activity = Timer(2_000) {
+            if (isShowing && !loading) {
+                if (today != LocalDate.now() && !date.isPopupVisible) refresh()
+                else loadReports(live = true)
+            }
         }
         addWindowListener(object : WindowAdapter() {
             override fun windowActivated(e: WindowEvent) { if (isShowing) refresh() }
         })
         refresh()
         timer.start()
-        activity.start()
+        if (recorder != null) activity.start()
         try { showReview(720, 720) } finally {
             activity.stop()
             timer.stop()
@@ -240,71 +287,118 @@ private class DayReview(
         }
     }
 
-    private fun refresh() {
-        val now = LocalDate.now()
-        if (today != now) {
-            val day = if (selected == today) now else selected
-            today = now
-            dates = (0L..29L).map { today.minusDays(it) }
-            changing = true
-            date.model = DefaultComboBoxModel(labels())
-            date.selectedIndex = dates.indexOf(day).coerceAtLeast(0)
+    private fun selectedReport() = reports.firstOrNull {
+        it.date == selected && if (deviceId == null) it.local else it.deviceId == deviceId
+    }
+
+    private inline fun <reified T> JComboBox<T>.options(values: List<T>, index: Int) {
+        // Replacing an open combo model resets the user's highlighted row.
+        if (isPopupVisible) return
+        changing = true
+        try {
+            if (itemCount != values.size || values.indices.any { getItemAt(it) != values[it] }) {
+                model = DefaultComboBoxModel(values.toTypedArray())
+            }
+            if (selectedIndex != index) selectedIndex = index
+        } finally {
             changing = false
         }
-        val sessions = completions().filter { local(it).toLocalDate() == selected }
-        focus.text = if (sessions.size == 1) "1 focus session completed" else "${sessions.size} focus sessions completed"
-        times.text = if (sessions.isEmpty()) "No saved sessions for this day."
-            else "Finished at " + sessions.joinToString("   ", transform = ::time)
-        times.caretPosition = 0
-        if (optedIn && (recorder == null || tabs.selectedIndex == 2)) readSystem()
+    }
+
+    private fun updateDates() {
+        if (date.isPopupVisible) return
+        val recent = (0L..29L).map { today.minusDays(it) }
+        val saved = selectedReport()?.availableDates.orEmpty()
+        if (deviceId == null) selected = selected.coerceIn(recent.last(), today)
+        dates = if (deviceId == null) recent else (recent + saved + selected).distinct().sortedDescending()
+        val labels = dates.map { day ->
+            when {
+                deviceId != null -> day.format(fullDate) + if (day in saved) " · Saved" else ""
+                day == today -> "Today · " + day.format(shortDate)
+                day == today.minusDays(1) -> "Yesterday · " + day.format(shortDate)
+                else -> day.format(fullDate)
+            }
+        }
+        date.options(labels, dates.indexOf(selected))
+    }
+
+    private fun refresh() {
+        val now = LocalDate.now()
+        if (today != now && !date.isPopupVisible) {
+            if (deviceId == null && selected == today) selected = now
+            today = now
+            updateDates()
+            rows.removeAll()
+        }
+        if (deviceId == null) {
+            val sessions = completions().filter { local(it).toLocalDate() == selected }
+            focus.text = if (sessions.size == 1) "1 focus session completed" else "${sessions.size} focus sessions completed"
+            val text = if (sessions.isEmpty()) "No saved sessions for this day."
+                else "Finished at " + sessions.joinToString("   ", transform = ::time)
+            if (times.text != text) {
+                times.text = text
+                times.caretPosition = 0
+            }
+            if (optedIn && (recorder == null || tabs.selectedIndex == 2)) readSystem()
+        }
         loadReports()
     }
 
-    private fun loadReports() {
+    private fun loadReports(live: Boolean = false) {
         val source = recorder ?: return
         val request = ++revision
-        if (current?.date != selected) {
-            status.text = "Loading…"
-            device.isEnabled = false
-            showReport(null)
-        }
+        loading = true
+        if (!live && current?.date != selected) showReport(null)
         source.reports(selected).whenComplete { values, error ->
             SwingUtilities.invokeLater {
                 if (request != revision || !isDisplayable) return@invokeLater
-                reports = values.orEmpty()
-                val index = reports.indexOfFirst { it.deviceId == deviceId }.coerceAtLeast(0)
-                val names = reports.map { it.deviceName }
-                changing = true
-                device.model = DefaultComboBoxModel(names.toTypedArray())
-                if (names.isNotEmpty()) device.selectedIndex = index
-                device.isVisible = names.size > 1 || reports.singleOrNull()?.local == false
-                device.isEnabled = names.size > 1
-                changing = false
-                showReport(reports.getOrNull(index))
-                if (error != null) status.text = "Couldn’t load screen time."
+                loading = false
+                if (error != null) {
+                    if (deviceId != null) showReport(null)
+                    status.text = "Couldn’t load screen time."
+                    return@invokeLater
+                }
+                reports = values
+                val choices = reports.map { DeviceChoice(if (it.local) null else it.deviceId, it.deviceName) }
+                device.options(choices, choices.indexOfFirst { it.id == deviceId })
+                device.isVisible = choices.size > 1 || deviceId != null
+                updateDates()
+                showReport(selectedReport(), live)
             }
         }
     }
 
     private fun updateGuidance() {
-        val entries = if (tabs.selectedIndex == 0) current?.apps else current?.sites
-        guidance.text = when {
-            tabs.selectedIndex == 2 -> "System history is separate from the totals above."
-            entries.isNullOrEmpty() -> "Site time overlaps browser time."
-            else -> "Site time overlaps browser time. Mark distractions below."
+        guidance.text = when (tabs.selectedIndex) {
+            2 -> "System history is separate from the totals above."
+            1 -> "Site time can overlap browser time. Marked sites have a separate total."
+            else -> "When apps share the screen, their total can exceed screen time."
         }
     }
 
-    private fun showReport(day: ScreenDay?) {
+    private fun showReport(day: ScreenDay?, live: Boolean = false) {
         val source = recorder ?: return
-        val keepPosition = current?.deviceId == day?.deviceId && current?.date == day?.date
+        val here = deviceId == null
+        val message = when {
+            day == null && loading -> "Loading…"
+            day == null -> "Report unavailable. Choose a device."
+            !source.log.settingsAvailable -> "Recording settings unavailable"
+            day.unreadable -> "Report unavailable"
+            here -> source.status + "  ·  " + siteStatus(source.log)
+            day.updatedAt == 0L -> "No saved report for this date"
+            else -> "Device report · Updated " + local(day.updatedAt).format(DateTimeFormatter.ofPattern("d MMM, HH:mm"))
+        }
+        if (live && current == day && status.text == message) return
+        val sameDay = day != null && current?.deviceId == day.deviceId && current?.date == day.date
+        if (live && sameDay && listOf(apps, sites).any { (it.viewport.view as? UsageTable)?.isEditing == true }) return
         current = day
+        status.text = message
         updateGuidance()
-        screen.text = usageDuration(day?.screenMs)
-        distracting.text = usageDuration(day?.takeIf { it.apps.isNotEmpty() }?.distractingMs)
-        distractingSites.text = usageDuration(day?.takeIf { it.sites.isNotEmpty() }?.distractingSiteMs)
+        val canMark = source.log.settingsAvailable
+        screen.text = formatUsage(day?.screenMs)
+        distracting.text = formatUsage(day?.takeIf { canMark && it.apps.isNotEmpty() }?.distractingMs)
+        distractingSites.text = formatUsage(day?.takeIf { canMark && it.sites.isNotEmpty() }?.distractingSiteMs)
         device.toolTipText = day?.deviceName
-        val here = day?.local != false
         focusHistory.isVisible = here
         if (!here && tabs.selectedIndex == 2) tabs.selectedIndex = 0
         tabs.setEnabledAt(2, here)
@@ -313,10 +407,15 @@ private class DayReview(
             val entries = if (site) day?.sites else day?.apps
             val title = if (site) "Sites" else "Apps"
             tabs.setTitleAt(i, if (entries.isNullOrEmpty()) title else "$title  ·  ${entries.size}")
-            val position = scroll.viewport.viewPosition
-            val previous = scroll.viewport.view as? JTable
-            val table = if (day == null || entries.isNullOrEmpty()) null else
-                usageRows(day, site, source.log::isMarked) { id, web, value ->
+            val previous = scroll.viewport.view as? UsageTable
+            if (day == null || entries.isNullOrEmpty()) {
+                showEmpty(scroll, day, site)
+            } else if (sameDay && previous != null) {
+                previous.isEnabled = canMark
+                previous.refresh(day)
+            } else {
+                emptyReports.remove(scroll)
+                val table = UsageTable(day, site, source.log::isMarked) { id, web, value ->
                     source.edit { mark(id, web, value) }.whenComplete { _, failure ->
                         SwingUtilities.invokeLater {
                             if (!isDisplayable) return@invokeLater
@@ -325,39 +424,49 @@ private class DayReview(
                         }
                     }
                 }
-            scroll.setColumnHeaderView(table?.tableHeader)
-            scroll.setViewportView(table ?: emptyListView(day, site))
-            if (keepPosition) {
-                if (table != null && previous?.hasFocus() == true && previous.selectedRow in 0 until table.rowCount) {
-                    table.changeSelection(previous.selectedRow, previous.selectedColumn.coerceAtLeast(0), false, false)
-                    table.requestFocusInWindow()
-                }
-                scroll.viewport.viewPosition = position
+                table.isEnabled = canMark
+                scroll.setColumnHeaderView(table.tableHeader)
+                scroll.setViewportView(table)
             }
         }
-        if (day != null) status.text = if (here) {
-            recordingStatus(source)
-        } else "Device report · Updated " + local(day.updatedAt).format(DateTimeFormatter.ofPattern("d MMM, HH:mm"))
     }
 
-    private fun recordingStatus(source: ForegroundRecorder) = source.status + "  ·  " + siteStatus(source.log)
-
-    private fun emptyListView(day: ScreenDay?, site: Boolean): JPanel {
-        val view = column("insets 10, wrap, gapy 6, fill, aligny center", "[grow,center]")
-        val log = recorder?.log ?: return view
-        if (day == null) return view
+    private fun showEmpty(scroll: JScrollPane, day: ScreenDay?, site: Boolean) {
+        val log = recorder?.log ?: return
         val kind = if (site) "site" else "app"
-        view.add(label("No $kind time for this day", 16, strong = true))
-        if (day.local && day.date == today && !(if (site) log.sitesEnabled else log.monitoring)) {
-            view.add(label(if (site) "Connect your browser to see daily time by domain."
-                else "Record time by app while Time Left is running.", 13, muted))
+        val empty = when {
+            day == null -> EmptyReport(if (loading) "" else "Choose a device to see its report")
+            day.unreadable -> EmptyReport("Couldn’t read this day’s report")
+            !day.local && day.updatedAt == 0L -> EmptyReport("No report from this device on this date",
+                latest = day.availableDates.firstOrNull())
+            !log.settingsAvailable -> EmptyReport("Couldn’t read recording settings")
+            else -> {
+                val hint = when {
+                    !day.local || day.date != today -> null
+                    site && !log.sitesListening -> "Connect your browser to see daily time by domain."
+                    !site && !log.monitoring -> "Record time by app while Time Left is running."
+                    else -> null
+                }
+                EmptyReport("No $kind time for this day", hint)
+            }
+        }
+        // A sample on the other tab must not replace the focused setup button.
+        if (emptyReports.put(scroll, empty) == empty) return
+        val view = column("insets 10, wrap, gapy 6, fill, aligny center", "[grow,center]")
+        view.add(label(empty.title, 16, strong = true))
+        empty.latest?.let { latest ->
+            view.add(button("View latest · " + latest.format(shortDate)) { date.selectedIndex = dates.indexOf(latest) })
+        }
+        empty.setupHint?.let {
+            view.add(label(it, 13, muted))
             view.add(button("Set up $kind recording") { settings() })
         }
-        return view
+        scroll.setColumnHeaderView(null)
+        scroll.setViewportView(view)
     }
 
     private fun readSystem() {
-        if (worker != null || current?.local == false || recorder != null && tabs.selectedIndex != 2) return
+        if (worker != null || deviceId != null || recorder != null && tabs.selectedIndex != 2) return
         val day = selected
         read.isEnabled = false
         read.text = "Refresh · updates every minute while open"
@@ -367,14 +476,16 @@ private class DayReview(
                 if (isCancelled || worker !== this) return
                 worker = null
                 read.isEnabled = true
+                if (deviceId != null) return
                 if (day != selected) return readSystem()
                 rows.removeAll()
                 val values = runCatching { get() }.getOrNull()
-                if (values.isNullOrEmpty()) rows.add(label(if (mac) "No readable history. Check Mac Screen Time."
-                    else "No readable GNOME history for this day.", 13, muted), "span 2")
+                if (values == null) rows.add(label(if (mac) "Couldn’t read Mac history. Check Screen Time."
+                    else "Couldn’t read GNOME history.", 13, warning), "span 2")
+                else if (values.isEmpty()) rows.add(label("No records for this day.", 13, muted), "span 2")
                 else for ((name, ms) in values) {
                     rows.add(label(name).apply { toolTipText = name }, "wmin 0")
-                    rows.add(label(usageDuration(ms), strong = true))
+                    rows.add(label(formatUsage(ms), strong = true))
                 }
                 rows.revalidate()
                 rows.repaint()

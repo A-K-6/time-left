@@ -19,6 +19,7 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
     val share = JCheckBox("Share daily reports with linked devices")
     val appState = label("", 13, accent, true)
     val browserState = label("", 13, accent, true)
+    val retry = button("Retry site listener") {}
     val message = label("", 13, muted)
     val reveal = button("Show private code") {
         val code = JTextField(log.siteToken, 36).apply { isEditable = false }
@@ -34,30 +35,42 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
     }
     val clear = button("Delete screen time…") {}.apply { foreground = danger }
     val done = button("Done") { dialog.dispose() }.quiet()
-    val controls = listOf(recording, sites, share, clear, reveal, copy, done)
+    val controls = listOf(recording, sites, share, clear, reveal, copy, retry, done)
+    val recovery = !log.settingsAvailable
+    var saving by recorder::savingSettings
     fun update() {
         recording.isSelected = log.monitoring
         sites.isSelected = log.sitesEnabled
         share.isSelected = log.sharing
         appState.text = recorder.status
         browserState.text = siteStatus(log)
-        browserState.foreground = if (log.sitesEnabled && !log.sitesListening) warning else accent
+        retry.isVisible = log.sitesEnabled && !log.sitesListening
+        browserState.foreground = if (retry.isVisible) warning else accent
         reveal.isEnabled = log.sitesListening
         copy.isEnabled = log.sitesListening
     }
-    fun save(work: ScreenTime.() -> Unit) {
+    fun save(startingSites: Boolean = false, work: ScreenTime.() -> Unit) {
+        val previous = dialog.focusOwner
+        saving = true
         controls.forEach { it.isEnabled = false }
         message.foreground = muted
         message.text = "Saving…"
         recorder.edit(work).whenComplete { _, failure ->
             SwingUtilities.invokeLater {
                 if (!dialog.isDisplayable) return@invokeLater
+                if (recovery && failure == null) {
+                    dialog.dispose()
+                    return@invokeLater
+                }
+                saving = false
                 controls.forEach { it.isEnabled = true }
                 update()
+                if (previous == retry && !retry.isVisible) sites.requestFocusInWindow()
+                else previous?.requestFocusInWindow()
                 message.foreground = if (failure == null) muted else danger
                 message.text = when {
                     failure == null -> "Saved"
-                    log.sitesEnabled && !log.sitesListening -> "Listener unavailable. Turn sites off and try again."
+                    startingSites && retry.isVisible -> "Listener unavailable. Retry to keep your code."
                     else -> "Couldn’t save. Check file permissions."
                 }
             }
@@ -66,12 +79,13 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
     fun bind(check: JCheckBox, change: ScreenTime.(Boolean) -> Unit) {
         check.addActionListener {
             val enabled = check.isSelected
-            save { change(enabled) }
+            save(startingSites = check == sites && enabled) { change(enabled) }
         }
     }
     bind(recording, ScreenTime::enableMonitoring)
     bind(share, ScreenTime::enableSharing)
     bind(sites, ScreenTime::enableSites)
+    retry.addActionListener { save(startingSites = true) { enableSites(true) } }
     clear.addActionListener {
         val confirmed = JOptionPane.showOptionDialog(dialog,
             "Stop app and site recording and turn off report sharing?\n" +
@@ -88,8 +102,14 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
             add(check, "h 34!")
         }
         fun note(text: String) = add(paragraph(text), "wmin 0")
+        if (recovery) {
+            add(label("Couldn’t read recording settings", 16, danger, true))
+            note("Check file permissions and restart Time Left, or delete screen time to reset recording settings.")
+            add(clear, "align left")
+            return@apply
+        }
         section(recording)
-        note("While Time Left runs, it checks the active app every 5 seconds.")
+        note("Time Left checks the active app every 5 seconds. Minimize it to keep recording.")
         note("It pauses when locked or idle for a minute. Only daily totals, app names and IDs are saved. Window titles and content stay private.")
         when {
             mac -> note("Requires the macOS app with its built-in helper.")
@@ -103,8 +123,11 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
         add(JSeparator(), "gapy 6 2")
         section(sites)
         note("Use the private code in the Time Left browser extension on this computer.")
-        note("It sends domains and active time only. Turning this off revokes the code.")
-        add(browserState)
+        note("It sends the domain, active duration and end time. Turning this off revokes the code.")
+        add(panel("insets 0, fillx, gapx 8, hidemode 3", "[grow,fill][]").apply {
+            add(browserState)
+            add(retry)
+        })
         add(reveal, "split 2, align left")
         add(copy)
         add(JSeparator(), "gapy 6 2")
@@ -136,11 +159,12 @@ internal fun recordingSettings(parent: JDialog, recorder: ForegroundRecorder) {
         add(done, "gap 0 22 4 12")
     }
     update()
-    val timer = Timer(1000) { appState.text = recorder.status }
+    val timer = Timer(1000) { if (!saving) update() }
     timer.start()
     try {
-        dialog.showReview(620, if (wayland) 714 else 690)
+        dialog.showReview(620, if (wayland) 714 else 690) { !saving }
     } finally {
+        saving = false
         timer.stop()
         dialog.dispose()
     }

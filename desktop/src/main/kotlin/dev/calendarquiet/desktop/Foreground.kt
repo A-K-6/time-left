@@ -3,43 +3,60 @@ package dev.calendarquiet.desktop
 import com.google.gson.JsonParser
 import dev.calendarquiet.core.ScreenTime
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+// An unsupported window should not delay sampling the next app.
+private class InvalidAppIdentity : IllegalArgumentException()
+
 internal data class AppIdentity(val id: String, val name: String) {
+    init {
+        // ScreenTime also rejects markup and directional controls in stored IDs.
+        val invalidId = id.isBlank() || id.length > 255 || id.any {
+            it.isISOControl() || it in "/\\<>" || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069'
+        }
+        if (invalidId || name.isBlank() || name.length > 160 || name.any { it.isISOControl() }) {
+            throw InvalidAppIdentity()
+        }
+    }
+
     override fun toString() = "AppIdentity"
 }
 
 // Only the previous sample is needed. A missing or late second sample earns nothing.
 internal class ForegroundCounter(private val credit: (LocalDate, AppIdentity, Long) -> Unit) {
-    private var previous: AppIdentity? = null
-    private var start = 0L
+    private data class Sample(val time: ZonedDateTime, val app: AppIdentity)
+    private var previous: Sample? = null
 
     fun reset() { previous = null }
 
-    fun sample(now: Long, app: AppIdentity?) {
+    fun sample(now: Long, app: AppIdentity?): Boolean {
         val last = previous
-        if (app != null && last != null && now - start in 1..10_000L) {
-            val date = local(start).toLocalDate()
-            val boundary = date.plusDays(1).midnight()
-            credit(date, last, minOf(now, boundary) - start)
-            if (boundary < now) credit(local(now).toLocalDate(), last, now - boundary)
-        }
-        start = now
-        previous = app
+        val current = app?.let { Sample(local(now), it) }
+        previous = current
+        if (last == null || current == null || last.time.zone != current.time.zone) return false
+        val start = last.time.toInstant().toEpochMilli()
+        if (now - start !in 1..10_000L) return false
+        val date = last.time.toLocalDate()
+        val boundary = date.plusDays(1).midnight(last.time.zone)
+        credit(date, last.app, minOf(now, boundary) - start)
+        if (boundary < now) credit(current.time.toLocalDate(), last.app, now - boundary)
+        return true
     }
 }
 
 internal fun parseForeground(json: String): AppIdentity? {
     val result = JsonParser.parseString(json).asJsonObject
     if (result.size() == 0) return null // Locked, inactive, idle or no focused app.
-    val id = result.getAsJsonPrimitive("id").also { require(it.isString) }.asString
-    val name = result.getAsJsonPrimitive("name").also { require(it.isString) }.asString
-    require(id.isNotBlank() && id.length <= 255 && id.none { it.isISOControl() || it == '/' || it == '\\' })
-    require(name.isNotBlank() && name.length <= 160 && name.none { it.isISOControl() })
-    return AppIdentity(id, name)
+    fun field(key: String): String {
+        val value = result.get(key)
+        if (value == null || !value.isJsonPrimitive || !value.asJsonPrimitive.isString) throw InvalidAppIdentity()
+        return value.asString
+    }
+    return AppIdentity(field("id"), field("name"))
 }
 
 private val linuxProbe by lazy {
@@ -67,10 +84,12 @@ internal class ForegroundRecorder(
     private val counter = ForegroundCounter { day, app, duration -> log.addApp(day, app.id, app.name, duration) }
     @Volatile var status = "App recording off"
         private set
+    // Swing also receives Quit from outside the modal recording dialog.
+    var savingSettings = false
 
     init { if (log.monitoring) schedule(0) }
 
-    fun reports(day: LocalDate) = CompletableFuture.supplyAsync({ log.reports(day) }, io)
+    fun reports(day: LocalDate) = CompletableFuture.supplyAsync({ log.review(day) }, io)
 
     fun edit(work: ScreenTime.() -> Unit): CompletableFuture<Void> = CompletableFuture.runAsync({
         val before = log.monitoring
@@ -90,17 +109,20 @@ internal class ForegroundRecorder(
         pending = io.schedule(poll@{
             if (!log.monitoring || io.isShutdown) return@poll
             val result = runCatching { probe() }
-            val success = result.isSuccess && runCatching {
-                counter.sample(System.currentTimeMillis(), result.getOrNull())
-            }.isSuccess
-            if (!success) counter.reset()
+            val invalid = result.exceptionOrNull() is InvalidAppIdentity
+            val app = result.getOrNull()
+            val credited = runCatching { counter.sample(System.currentTimeMillis(), app) }
+            if (credited.isFailure) counter.reset()
             status = when {
+                invalid -> "Couldn’t identify app"
                 result.isFailure -> "App recording unavailable"
-                !success -> "Couldn’t save app time"
-                result.getOrNull() == null -> "Waiting for activity"
-                else -> "Recording app time"
+                credited.isFailure -> "Couldn’t save app time"
+                app == null -> "Waiting for activity"
+                credited.getOrThrow() -> "Recording app time"
+                else -> "Waiting for next sample"
             }
-            if (!io.isShutdown) schedule(if (success) 5 else 60)
+            val failed = (result.isFailure && !invalid) || credited.isFailure
+            if (!io.isShutdown) schedule(if (failed) 60 else 5)
         }, delay, TimeUnit.SECONDS)
     }
 

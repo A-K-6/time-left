@@ -163,6 +163,16 @@ internal class TimerWindow @JvmOverloads constructor(
                         setCompact(true)
                         panelHint.isVisible = !smallNotice.isVisible
                     }
+                    state.timers.active == null && (model.foreground.log.monitoring || model.foreground.log.sitesEnabled) -> {
+                        val choice = JOptionPane.showOptionDialog(this@TimerWindow,
+                            "Minimize to keep recording screen time.\nQuitting stops recording until you reopen Time Left.",
+                            "Keep recording screen time?", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                            null, arrayOf("Minimize", "Quit", "Cancel"), "Minimize")
+                        when (choice) {
+                            0 -> extendedState = extendedState or ICONIFIED
+                            1 -> quit()
+                        }
+                    }
                     else -> quit()
                 }
             }
@@ -385,7 +395,7 @@ internal class TimerWindow @JvmOverloads constructor(
 
     fun quit(): Boolean {
         if (closed) return true
-        if (schedule.working || saving || updates.saving) {
+        if (schedule.working || saving || updates.saving || model.foreground.savingSettings) {
             JOptionPane.showMessageDialog(this, "Wait for the change to finish saving before quitting.")
             return false
         }

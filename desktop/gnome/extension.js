@@ -22,6 +22,7 @@ export default class TimeLeft extends Extension {
         if (Main.sessionMode.currentMode !== 'user' && Main.sessionMode.parentMode !== 'user')
             return '{}';
         if (Main.sessionMode.isLocked || Main.sessionMode.isGreeter ||
+            Main.screenShield?.active || Main.overview?.visible ||
             global.backend.get_core_idle_monitor().get_idletime() >= 60000)
             return '{}';
         // Never use a window title as a fallback for a missing desktop entry.

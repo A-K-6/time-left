@@ -23,8 +23,10 @@ if CommandLine.arguments.dropFirst().first == "--login-status" {
 if CommandLine.arguments.dropFirst().first == "--foreground" {
     guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
           let onConsole = session[kCGSessionOnConsoleKey as String] as? Bool else { exit(2) }
-    let input: [CGEventType] = [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown,
-                                .leftMouseDragged, .scrollWheel, .flagsChanged]
+    let input: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .mouseMoved, .scrollWheel,
+                                .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+                                .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+                                .otherMouseDown, .otherMouseUp, .otherMouseDragged, .tabletPointer]
     guard onConsole, session["CGSSessionScreenIsLocked"] as? Bool != true,
           input.contains(where: {
               CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) < 60
