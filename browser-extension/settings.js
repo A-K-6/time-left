@@ -14,8 +14,9 @@ function message(text, error = false) {
 async function render() {
   const { settings, failure } = await api.storage.local.get(["settings", "failure"]);
   saved = settings?.token;
-  const running = Boolean(saved && settings.enabled && !failure);
-  element("state").textContent = running ? "On" : saved ? "Paused" : "Off";
+  const running = Boolean(saved && settings.enabled && (!failure || failure === "retrying"));
+  const retrying = running && failure === "retrying";
+  element("state").textContent = retrying ? "Retrying" : running ? "On" : saved ? "Paused" : "Off";
   element("pause").hidden = !running;
   element("forget").hidden = !saved;
   form.hidden = running;
@@ -24,7 +25,8 @@ async function render() {
   element("submit").disabled = false;
   element("submit").textContent = saved ? "Resume site time" : "Enable site time";
   if (failure === "token") message("Token rejected. Paste the current token from Time Left.", true);
-  else if (failure) message("Couldn’t reach Time Left. Check that Sites is on and the app is running, then resume.", true);
+  else if (failure === "update") message("Update Time Left on this device to 0.9.7 or later, then resume site time.", true);
+  else if (retrying) message("Open Time Left and check that Sites is on. Delivery retries automatically for up to a minute per interval.", true);
   else if (running) message("Counting eligible tabs while this browser is active. Check totals in Time Left.");
   else if (saved) message("Timing is paused. Resume with your saved token or paste a new one.");
   else message("Connect this browser to Time Left to count active time by site.");
@@ -42,13 +44,14 @@ async function save(settings) {
 
 form.addEventListener("submit", event => {
   event.preventDefault();
-  const token = field.value.trim().toLowerCase() || saved;
+  const token = field.value.trim().toLowerCase() || (!field.required && saved);
   if (!token || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(token)) {
     message("Paste the full token shown in Time Left.", true);
     field.focus();
     return;
   }
-  save({ enabled: true, token });
+  // A failed session-storage cleanup must not resurrect deliveries after a pause.
+  save({ enabled: true, token, queueId: crypto.randomUUID() });
 });
 element("pause").onclick = () => save({ enabled: false, token: saved });
 const httpsAccess = { origins: ["https://*/*"] };
