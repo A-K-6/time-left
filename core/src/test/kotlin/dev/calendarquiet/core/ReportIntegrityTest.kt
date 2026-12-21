@@ -17,6 +17,38 @@ class ReportIntegrityTest {
         enableMonitoring(true)
     }
 
+    @Test fun rollingBackAcrossMidnightKeepsSitesAndReplacesTheOldDateForPeers() {
+        var date = today
+        val earlier = today.minusDays(1)
+        val reader = UsageItem("test.reader", "Reader", 8_000)
+        val peer = store()
+        val dir = folder.newFolder()
+        ScreenTime(dir) { date }.use { log ->
+            log.enableMonitoring(true)
+            log.enableSharing(true)
+            log.enableSites(true)
+            try { log.addSite(today, "study.example", 2_500) } finally { log.enableSites(false) }
+            log.replaceApps(today, 11_000, listOf(reader))
+            peer.receive(id, "Phone", log.outgoing()!!)
+            assertEquals(11_000L, peer.reports(today).single { !it.local }.screenMs)
+            date = earlier
+            log.replaceApps(earlier, 11_000, listOf(reader))
+            log.removeRelocatedApps(today)
+            log.enableMonitoring(false)
+            date = today
+        }
+        ScreenTime(dir) { date }.use { log ->
+            repeat(2) { peer.receive(id, "Phone", log.outgoing()!!) }
+            val original = peer.reports(today).single { !it.local }
+            assertEquals(2_500L, original.sites.single().ms)
+            assertNull(original.screenMs)
+            assertTrue(original.apps.isEmpty())
+            val corrected = peer.reports(earlier).single { !it.local }
+            assertEquals(11_000L, corrected.screenMs)
+            assertEquals(listOf(reader), corrected.apps)
+        }
+    }
+
     @Test fun brokenLocalDataDoesNotHideThePeerOrPreventDeletion() {
         val dir = folder.newFolder()
         val log = store(dir)

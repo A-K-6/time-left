@@ -162,9 +162,10 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     }
 
     @get:Synchronized val monitoring get() = controls.getProperty("monitoring").toBoolean()
-    // One local Android day boundary, never a zone name or a shared report field.
+    // Bounds of the recent Android import window. Neither is included in reports.
     @get:Synchronized val appDayBoundary: OffsetDateTime? get() =
         controls.getProperty("appDayBoundary")?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
+    @get:Synchronized val appHistoryStart: Long? get() = controls.getProperty("appHistoryStart")?.toLongOrNull()
     @get:Synchronized val settingsAvailable get() = !loadFailed
     @get:Synchronized val sharing get() = controls.getProperty("sharing").toBoolean()
     @get:Synchronized val siteToken get() = controls.getProperty("siteToken")?.takeIf(siteCode::matches).orEmpty()
@@ -196,10 +197,13 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         }
     }
 
-    private fun change(key: String, value: String?) {
+    private fun change(key: String, value: String?) = editSettings {
+        if (value == null) remove(key) else setProperty(key, value)
+    }
+
+    private fun editSettings(edit: Properties.() -> Unit) {
         if (loadFailed) throw IOException("Screen time settings unavailable")
-        val next = Properties().apply { putAll(controls) }
-        if (value == null) next.remove(key) else next[key] = value
+        val next = Properties().apply { putAll(controls) }.apply(edit)
         folder.mkdirs()
         settings.atomicPrivateWrite { next.store(it, null) }
         controls = next
@@ -207,8 +211,11 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
 
     @Synchronized fun enableMonitoring(enabled: Boolean) = change("monitoring", enabled.toString())
 
-    @Synchronized fun rememberAppBoundary(start: OffsetDateTime) {
-        if (monitoring && start != appDayBoundary) change("appDayBoundary", start.toString())
+    @Synchronized fun rememberAppBoundary(start: OffsetDateTime, since: Long) {
+        if (monitoring && (start != appDayBoundary || since != appHistoryStart)) editSettings {
+            setProperty("appDayBoundary", start.toString())
+            setProperty("appHistoryStart", since.toString())
+        }
     }
 
     @Synchronized fun enableSharing(enabled: Boolean) {
@@ -306,10 +313,25 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         val before = local(day)
         val next = edit(before)
         if (before == next) return
+        saveDay(next)
+    }
+
+    private fun saveDay(next: Totals) {
         val bytes = next.copy(updated = System.currentTimeMillis()).encode(local = true)
         folder.mkdirs()
-        folder.resolve("day.$day").atomicPrivateWrite { it.write(bytes) }
+        folder.resolve("day.${next.day}").atomicPrivateWrite { it.write(bytes) }
         cached = null
+    }
+
+    /** A time zone change can put yesterday's already-imported activity on a different date. */
+    @Synchronized fun removeRelocatedApps(day: LocalDate) {
+        if (!monitoring || day !in today().minusDays(3)..today().plusDays(2)) return
+        val saved = local(day)
+        if (saved.apps.isEmpty() && saved.screen == null) return
+        if (saved.sites.isEmpty() && saved.receipts.isEmpty()) {
+            Files.deleteIfExists(folder.resolve("day.$day").toPath())
+            cached = null
+        } else saveDay(saved.copy(screen = null, apps = emptyList()))
     }
 
     /** Android provides a snapshot for the day, never a delta. */

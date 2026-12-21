@@ -360,6 +360,158 @@ class UsageCollectorTest {
         assertEquals(expected.apps, saved(earlier).apps)
     }
 
+    @Test fun movingWestBeforeTheFirstSavedDayKeepsJustThePreviouslyCoveredVisit() {
+        val earlier = today.minusDays(2)
+        val yesterday = today.minusDays(1)
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val noon = clock(12 * HOUR)
+        // A separate visit before the original import window must stay out of saved reports.
+        event(-36 * HOUR, Event.SCREEN_INTERACTIVE)
+        visit(-36 * HOUR + 1_000, -36 * HOUR + 4_000, "test.older")
+        event(-36 * HOUR + 5_000, Event.SCREEN_NON_INTERACTIVE)
+        event(-24 * HOUR + 10_000, Event.SCREEN_INTERACTIVE)
+        visit(-24 * HOUR + 12_000, -24 * HOUR + 20_000)
+        event(-24 * HOUR + 21_000, Event.SCREEN_NON_INTERACTIVE)
+        log.enableMonitoring(true)
+        AndroidUsage.refresh(app, log, clock = noon)
+        assertNull(saved(earlier).screenMs)
+        assertEquals(11_000L, saved(yesterday).screenMs)
+        repeat(2) { AndroidUsage.refresh(app, log, clock = noon.withZone(west)) }
+        assertEquals(0L, saved(yesterday).screenMs)
+        assertEquals(11_000L, saved(earlier).screenMs)
+        assertEquals(listOf(UsageItem("test.notes", "test.notes", 8_000)), saved(earlier).apps)
+        // A second correction still must not expand the original import window.
+        val fartherWest = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 7200)
+        AndroidUsage.refresh(app, log, clock = noon.withZone(fartherWest))
+        assertEquals(11_000L, saved(earlier).screenMs)
+        assertEquals("test.notes", saved(earlier).apps.single().id)
+        AndroidUsage.refresh(app, log, clock = noon)
+        assertNull(saved(earlier).screenMs)
+        assertTrue(saved(earlier).apps.isEmpty())
+        assertEquals(11_000L, saved(yesterday).screenMs)
+    }
+
+    @Test @Config(shadows = [ControlledHistory::class])
+    fun anUnreadableEarlierDestinationDoesNotEraseTheOriginalVisit() {
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val noon = clock(12 * HOUR)
+        val yesterday = today.minusDays(1)
+        event(-24 * HOUR + 10_000, Event.SCREEN_INTERACTIVE)
+        visit(-24 * HOUR + 12_000, -24 * HOUR + 20_000)
+        event(-24 * HOUR + 21_000, Event.SCREEN_NON_INTERACTIVE)
+        log.enableMonitoring(true)
+        AndroidUsage.refresh(app, log, clock = noon)
+        controlledHistory.onQuery = { end -> check(end != midnight - 23 * HOUR) }
+        val failed = AndroidUsage.refresh(app, log, clock = noon.withZone(west))
+        assertEquals(AndroidUsage.Import.FAILED, failed.yesterday)
+        assertEquals(11_000L, saved(yesterday).screenMs)
+        assertEquals(offset, log.appDayBoundary?.offset)
+        controlledHistory.onQuery = {}
+        AndroidUsage.refresh(app, log, clock = noon.withZone(west))
+        assertEquals(0L, saved(yesterday).screenMs)
+        assertEquals(11_000L, saved(today.minusDays(2)).screenMs)
+    }
+
+    @Test fun crossingMidnightWestThenPausingCannotShareOneVisitOnBothDates() {
+        val tuesday = today
+        val monday = tuesday.minusDays(1)
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val time = clock(30 * MINUTE)
+        var date = tuesday
+        event(10_000, Event.SCREEN_INTERACTIVE)
+        visit(12_000, 20_000)
+        event(21_000, Event.SCREEN_NON_INTERACTIVE)
+        ScreenTime(app.cacheDir.resolve("west")) { date }.use { store ->
+            store.enableMonitoring(true)
+            store.enableSites(true)
+            try { store.addSite(tuesday, "study.example", 2_500) } finally { store.enableSites(false) }
+            store.enableSharing(true)
+            AndroidUsage.refresh(app, store, clock = time)
+            assertEquals(11_000L, store.localDay(tuesday).screenMs)
+            date = monday
+            AndroidUsage.refresh(app, store, clock = time.withZone(west))
+            store.enableMonitoring(false)
+            date = tuesday
+            assertEquals(11_000L, store.localDay(monday).screenMs)
+            assertEquals(8_000L, store.localDay(monday).apps.single().ms)
+            val later = store.localDay(tuesday)
+            assertEquals(2_500L, later.sites.single().ms)
+            assertNull(later.screenMs)
+            assertTrue(later.apps.isEmpty())
+        }
+    }
+
+    @Test fun returningFromALongPauseInAnotherZoneImportsOnlyTwoDays() {
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val noon = clock(12 * HOUR)
+        log.enableMonitoring(true)
+        visit(-7 * 24 * HOUR + 10_000, -7 * 24 * HOUR + 15_000)
+        AndroidUsage.refresh(app, log, clock = clock(-7 * 24 * HOUR + 30_000))
+        log.enableMonitoring(false)
+        visit(-36 * HOUR, -36 * HOUR + 7_000, "test.earlier")
+        visit(-10 * HOUR, -10 * HOUR + 8_000)
+        visit(HOUR, HOUR + 9_000)
+        log.enableMonitoring(true)
+        AndroidUsage.refresh(app, log, clock = noon.withZone(west))
+        assertEquals(9_000L, saved().apps.single().ms)
+        assertEquals(8_000L, saved(today.minusDays(1)).apps.single().ms)
+        assertTrue(saved(today.minusDays(2)).apps.isEmpty())
+    }
+
+    @Test fun unrelatedOlderSavedDaysCannotBlockTravelCorrectionsWhenAndroidHasExpiredTheirEvents() {
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val noon = clock(12 * HOUR)
+        log.enableMonitoring(true)
+        val earlier = listOf(today.minusDays(2), today.minusDays(3))
+        for (day in earlier) log.addApp(day, "test.expired", "Old", 60_000)
+        visit(-10 * HOUR, -10 * HOUR + 8_000)
+        AndroidUsage.refresh(app, log, clock = noon)
+        visit(HOUR, HOUR + 9_000)
+        assertTrue(AndroidUsage.refresh(app, log, clock = noon.withZone(west)).imported)
+        assertEquals(9_000L, saved().apps.single().ms)
+        for (day in earlier) assertEquals(60_000L, saved(day).apps.single().ms)
+    }
+
+    @Test fun changingYesterdayDoesNotDropTheFirstHourOfAnOlderSavedDay() {
+        val west = ZoneOffset.ofTotalSeconds(offset.totalSeconds - 3600)
+        val noon = clock(12 * HOUR)
+        val earlier = today.minusDays(2)
+        log.enableMonitoring(true)
+        visit(-48 * HOUR + 10_000, -48 * HOUR + 15_000, "test.early")
+        visit(-24 * HOUR + 10_000, -24 * HOUR + 18_000)
+        visit(-10 * HOUR, -10 * HOUR + 9_000)
+        AndroidUsage.refresh(app, log, clock = clock(-12 * HOUR))
+        AndroidUsage.refresh(app, log, clock = noon)
+        assertEquals(5_000L, saved(earlier).apps.single().ms)
+        assertEquals(17_000L, saved(today.minusDays(1)).apps.single().ms)
+        AndroidUsage.refresh(app, log, clock = noon.withZone(west))
+        assertEquals(9_000L, saved(today.minusDays(1)).apps.single().ms)
+        assertEquals(listOf(8_000L, 5_000L), saved(earlier).apps.map { it.ms })
+    }
+
+    @Test fun travelRetriesAfterInterruptionBetweenDayWritesWithoutDuplicatingTheVisit() {
+        val east = ZoneOffset.ofTotalSeconds(offset.totalSeconds + 3600)
+        val now = clock(3_000)
+        val yesterday = today.minusDays(1)
+        event(-26 * HOUR, Event.SCREEN_NON_INTERACTIVE)
+        event(-30_000, Event.SCREEN_INTERACTIVE)
+        visit(-28_000, -20_000)
+        event(-19_000, Event.SCREEN_NON_INTERACTIVE)
+        log.enableMonitoring(true)
+        AndroidUsage.refresh(app, log, clock = now)
+        val before = saved(yesterday)
+        assertEquals(11_000L, before.screenMs)
+        // Simulate process death after the destination became durable but before
+        // clearing the old day and storing the new local midnight.
+        log.replaceApps(today, before.screenMs, before.apps)
+        AndroidUsage.reset(app)
+        AndroidUsage.refresh(app, log, clock = now.withZone(east))
+        assertEquals(0L, saved(yesterday).screenMs)
+        assertEquals(11_000L, saved().screenMs)
+        assertEquals(8_000L, saved().apps.single().ms)
+        assertEquals(east, log.appDayBoundary?.offset)
+    }
+
     @Test @Config(shadows = [ControlledHistory::class])
     fun autumnClockChangeAtHomeDoesNotRepeatedlyRescanOlderDates() {
         val zone = ZoneId.of("America/New_York")
@@ -400,6 +552,7 @@ class UsageCollectorTest {
         assertEquals(8_000L, saved().apps.single().ms)
         log.clear()
         assertNull(log.appDayBoundary)
+        assertNull(log.appHistoryStart)
     }
 
     @Test fun pollingANewStoreCannotReuseAnotherStoresImportResult() {
