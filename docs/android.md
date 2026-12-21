@@ -22,7 +22,7 @@ The timer opens on **Today**. Pick a duration under **Start focus**. Pause and r
 
 If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over.
 
-Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. For Chrome, choose **Open Chrome usage** and then **Show sites** if your device offers it. Website times stay in Digital Wellbeing. Android Usage Access supplies app time only. [Screen time and browser setup](screen-time.md)
+Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. For Chrome, choose **Open Chrome usage** and then **Show sites** if your device offers it. Website times stay in Digital Wellbeing. Android Usage Access supplies app time only. [Screen time and browser setup](screen-time.md) · [Phone settings](../site/screenshots/0.9.10/phone-usage.png) · [Tablet settings](../site/screenshots/0.9.10/tablet-usage.png)
 
 **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 

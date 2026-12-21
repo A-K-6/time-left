@@ -28,10 +28,10 @@ The current stable [v0.9.10 release](https://github.com/A-K-6/time-left/releases
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10.apk) |
-| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-aarch64.tar.gz) |
+| Android 13+ | [Universal APK · 3.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10.apk) |
+| macOS 12+ | [Apple silicon · 52.0 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-arm64.pkg) · [Intel · 46.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-x86_64.pkg) · [Universal · 89.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu · 33.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_amd64.deb) · [Portable archive · 46.1 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu · 33.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_arm64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-aarch64.tar.gz) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
