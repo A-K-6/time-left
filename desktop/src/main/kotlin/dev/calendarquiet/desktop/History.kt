@@ -300,7 +300,7 @@ private class DayReview(
 
     private fun updateGuidance() {
         guidance.text = when (tabs.selectedIndex) {
-            2 -> "System history stays separate. Time Left never saves or shares it."
+            2 -> "Totals above exclude this preview. Time Left never saves or shares it."
             1 -> "Site time can overlap browser time. Marked sites have a separate total."
             else -> "When apps share the screen, their total can exceed screen time."
         }

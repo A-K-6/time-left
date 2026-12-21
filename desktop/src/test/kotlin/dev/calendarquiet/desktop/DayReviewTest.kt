@@ -366,8 +366,19 @@ class DayReviewTest {
             fun instructions() = review.showing<JTextArea>().joinToString(" ") { it.text }
             val open = edt {
                 review.validate()
+                assertTrue("The tab didn't explain which totals belong to Time Left",
+                    "totals above exclude" in instructions().lowercase())
+                assertTrue("Apple setup sounded mandatory for saved app usage",
+                    "Apps" in instructions() && "optional" in instructions())
+                assertTrue("Settings, activation and the return to Time Left need separate steps",
+                    review.showing<JTextArea>().any { it.text == "Open System Settings → Screen Time." } &&
+                        review.showing<JTextArea>().any { "this Mac" in it.text && "Read app usage" in it.text })
                 assertTrue("No steps for macOS 27", "Manage Screen Time" in instructions())
                 assertTrue("Activation is unclear", "Turn On App & Website Activity" in instructions())
+                for (line in review.showing<JTextArea>().filter { "App & Website" in it.text }) {
+                    val end = line.modelToView2D(line.document.length)
+                    assertTrue("Setup ends outside the paragraph", end != null && end.maxY <= line.height)
+                }
                 review.showing<JButton>().single { it.text == "Open Screen Time" }.apply {
                     assertTrue(width >= preferredSize.width)
                     assertEquals(width, visibleRect.width)

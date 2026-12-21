@@ -33,7 +33,7 @@ internal class SystemHistoryView(
         13 -> "Turn on Screen Time if needed."
         else -> {
             val control = if (source.macVersion >= 27) "Manage Screen Time" else "App & Website Activity"
-            "If it’s off, choose $control → Turn On App & Website Activity."
+            "If off, use $control → Turn On App & Website Activity."
         }
     }
     private val activity = if ((source.macVersion ?: 0) >= 14) "App & Website Activity" else "App Usage"
@@ -162,15 +162,17 @@ internal class SystemHistoryView(
                 issue == HistoryIssue.ACCESS -> "macOS can protect these records even when Screen Time is on."
                 issue == HistoryIssue.FORMAT -> "Check Apple’s report directly in Screen Time."
                 issue == HistoryIssue.FAILED -> "Retry or open Screen Time to check Apple’s report."
-                items != null -> "Try another day. This tab checks every minute while open."
+                items != null -> "Earlier days may be empty if activity was off. Updates every minute."
                 issue == HistoryIssue.MISSING -> "macOS may not have created a local history yet."
+                showApps != null -> "Use Apps for time saved by Time Left. Apple’s report is optional."
                 else -> "Check Apple’s report first. Earlier days may be empty if activity was off."
             }
             body.add(label(title, 16, if (issue == null) ink else warning, true), "span 2, wmin 0, gaptop 3")
             body.add(paragraph(hint), "span 2, growx, wmin 0, hmin pref")
             val instructions = if (!apple || issue == HistoryIssue.BUSY) emptyList() else listOf(
-                "Open $settings → Screen Time. $setup",
-                "Check this Mac in $activity. Then click ${read.text}.",
+                "Open $settings → Screen Time.",
+                setup,
+                "View this Mac in $activity. Click ${read.text} here.",
             )
             for ((index, text) in instructions.withIndex()) {
                 body.add(label("${index + 1}.", 13, accent, true), "aligny top")
