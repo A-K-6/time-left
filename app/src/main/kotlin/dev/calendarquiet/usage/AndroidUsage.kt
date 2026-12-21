@@ -100,21 +100,24 @@ internal object AndroidUsage {
             ) == JobScheduler.RESULT_SUCCESS
         }.getOrDefault(false)
 
-        // Compare the same civil midnight in both zones. Comparing consecutive
-        // midnights instead would mistake a normal DST transition for travel.
+        // Compare the same dates in both zones. Two places can share today's
+        // offset but have different midnights at the start of yesterday.
         val boundary = log.appDayBoundary?.takeIf { it.toLocalDate() in today.minusDays(3)..today.plusDays(2) }
-        val moved = boundary != null &&
-            boundary.toLocalDate().atStartOfDay(zone).toEpochSecond() != boundary.toEpochSecond()
         val yesterdayDate = today.minusDays(1)
+        val coverage = log.appCoverage.toMutableList()
+        fun midnight(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val shifted = coverage.any {
+            if (it.date < yesterdayDate) it.end > midnight(yesterdayDate)
+            else it.start != midnight(it.date) || it.end > midnight(it.date.plusDays(1))
+        }
         val current = today.atStartOfDay(zone).toOffsetDateTime()
-        if (moved) {
+        if (boundary != null && (shifted || midnight(boundary.toLocalDate()) != boundary.toInstant().toEpochMilli())) {
             val result = runCatching {
                 correctUsageDates(context, log, current, zone, now, active)
             }.getOrElse { Status(context.hasUsageAccess(), scheduled, Import.FAILED, Import.FAILED) }
             if (result.allowed && log.appDayBoundary == current) last = Attempt(log, today, zone, now, result)
             return result
         }
-        val coverage = log.appCoverage.toMutableList()
         fun importDay(day: LocalDate) = runCatching {
             if (!active()) return@runCatching Import.FAILED
             val window = UsageWindow.forDay(day, zone, now)

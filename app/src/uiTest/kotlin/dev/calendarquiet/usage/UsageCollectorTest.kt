@@ -757,6 +757,33 @@ class UsageCollectorTest {
         }
     }
 
+    @Test fun zonesCanAgreeAtTodaysMidnightButChangeWhichVisitsBelongToYesterday() {
+        val fixed = ZoneOffset.ofHours(-5)
+        val eastern = ZoneId.of("America/New_York")
+        val monday = LocalDate.of(2024, 11, 4)
+        val sunday = monday.minusDays(1)
+        val saturday = monday.minusDays(2)
+        val start = monday.atStartOfDay().toInstant(fixed).toEpochMilli()
+        val noon = Clock.fixed(Instant.ofEpochMilli(start + 12 * HOUR), fixed)
+        val first = start - midnight - 25 * HOUR + 10 * MINUTE
+        val second = start - midnight - 12 * HOUR + 10 * MINUTE
+        visit(first, first + 5_000)
+        visit(second, second + 8_000)
+        ScreenTime(app.cacheDir.resolve("autumn-trip")) { monday }.use { store ->
+            store.enableMonitoring(true)
+            AndroidUsage.refresh(app, store, clock = Clock.offset(noon, java.time.Duration.ofHours(-22)))
+            AndroidUsage.refresh(app, store, clock = noon)
+            assertEquals(5_000L, store.localDay(saturday).apps.single().ms)
+            assertEquals(8_000L, store.localDay(sunday).apps.single().ms)
+            AndroidUsage.refresh(app, store, clock = noon.withZone(eastern))
+            assertEquals(13_000L, store.localDay(sunday).apps.single().ms)
+            assertTrue(store.localDay(saturday).apps.isEmpty())
+            AndroidUsage.refresh(app, store, clock = noon)
+            assertEquals(5_000L, store.localDay(saturday).apps.single().ms)
+            assertEquals(8_000L, store.localDay(sunday).apps.single().ms)
+        }
+    }
+
     @Test @Config(shadows = [ControlledHistory::class])
     fun aFailedTravelCorrectionIsRetriedBeforeForgettingTheOldBoundary() {
         val nextZone = ZoneOffset.ofTotalSeconds(offset.totalSeconds + 3600)
