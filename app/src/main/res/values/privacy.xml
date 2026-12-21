@@ -5,6 +5,8 @@
     <string name="snooze_disclosure_title">How Time Left snoozes notifications</string>
     <string name="snooze_disclosure_body">Android notification access lets Time Left see notifications from other apps. Time Left checks the sending app and notification type in the background so it can snooze eligible notifications from apps you select during quiet rules. Already snoozed notifications keep their scheduled return time if you pause or change a rule. Time Left does not read notification message text or send notification data off your device.</string>
     <string name="snooze_service_name">Time Left · snooze selected apps</string>
+    <string name="chrome_time_name">Time Left · Chrome time</string>
+    <string name="chrome_time_description">After you agree in Time Left, this service checks Chrome’s toolbar and address bar in the background to estimate time by domain in regular tabs. Daily totals stay on this device for 30 days. Stop here or in Time Left under Progress → Screen time → Review → Manage.</string>
     <string name="access_not_now">Not now</string>
     <string name="access_continue">Continue</string>
     <string name="privacy_policy_title">Privacy policy</string>

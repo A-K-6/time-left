@@ -53,7 +53,7 @@ Bluetooth sync starts off. An upgrade keeps your existing choice. Install 0.9.4 
 1. Pair on a shared private network once. Keep existing pairings. For a Mac and tablet already paired to your phone, enable **Automatic links** on all three and let the phone introduce them.
 2. Open **Devices** on each one and turn on **Bluetooth sync**. On Android allow **Nearby devices**. On a Mac allow Bluetooth access when asked. Linux needs BlueZ, Python 3 with PyGObject, and an adapter that supports Bluetooth Low Energy channels.
 3. Keep Time Left running and bring the devices within Bluetooth range. A phone using mobile data can now catch up with a nearby Mac on Wi-Fi. Look for **Bluetooth · Up to date** on both. Once the Mac and tablet list each other, they can reconnect without the phone.
-4. To see the other device’s daily app and site summaries, turn on **Share screen time** separately on both devices. A timer can finish syncing before a large report arrives.
+4. To see the other device’s daily app and optional extension summaries, turn on **Share screen time** separately on both devices. A timer can finish syncing before a large report arrives.
 
 Time Left prefers the private network when available. It resumes searching over Bluetooth when a device goes missing. Both devices need Bluetooth on, and at least one must be able to advertise while the other can scan. If both only scan, use a shared network. Sleep, battery restrictions, inaccurate clocks, radio congestion and disabled permissions can delay reconnection. Reopen Time Left and check **Devices** on both sides.
 
@@ -65,7 +65,7 @@ Bluetooth sync never accepts a pairing code. Nearby scanners can detect the Time
 - Default lengths, long-break interval and daily goal. Each field merges independently.
 - Up to 1,000 recent focus completions in 30 days, beginning with local sync. Earlier history and long-term totals remain local. Recent changes can propagate through other paired devices. Day boundaries use the receiving device’s time zone.
 - Personal titles, raw calendars, OAuth data, notification access, quiet rules, raw usage events, distraction marks, sounds, permissions and update settings stay local.
-- [Screen time](screen-time.md) is a separate choice. Only devices with sharing on at both ends exchange their own seven days of app and site summaries. Received reports do not pass through a third device.
+- [Screen time](screen-time.md) is a separate choice. Only devices with sharing on at both ends exchange their own seven days of app and optional extension summaries. Built-in Android Chrome time and desktop browser history stay on the recording device, even with sharing on. Received reports do not pass through a third device.
 - In 0.9.7, select a linked device and use **Latest report** or **View latest** when its date differs from yours. A missing day stays empty. Each delivery replaces the prior report from that device. Distraction marks are local to the device where you review the report.
 - A rest planned for one focus stays on the device where you chose it. Pausing or extending that focus on a paired device keeps the original plan intact. Once a break starts, the running timer syncs as usual. Each device controls its own widget, notification and panel visibility. Checking GitHub for updates is independent and optional.
 

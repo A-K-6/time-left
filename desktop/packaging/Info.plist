@@ -8,8 +8,8 @@
     <key>CFBundleIconFile</key><string>TimeLeft.icns</string>
     <key>CFBundleIdentifier</key><string>dev.calendarquiet.desktop</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.9.10</string>
-    <key>CFBundleVersion</key><string>19</string>
+    <key>CFBundleShortVersionString</key><string>0.9.11</string>
+    <key>CFBundleVersion</key><string>20</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Time Left reads events to show your schedule, find free time and send reminders you enable. It only saves events when you create or edit them.</string>
     <key>NSCalendarsUsageDescription</key><string>Time Left reads events to show your schedule, find free time and send reminders you enable. It only saves events when you create or edit them.</string>

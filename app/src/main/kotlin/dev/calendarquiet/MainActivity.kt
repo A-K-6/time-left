@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.calendarquiet.ui.QuietScreen
 import dev.calendarquiet.usage.AndroidUsage
+import dev.calendarquiet.usage.ChromeSiteService
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -80,6 +81,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() {
+        // Queue the last confirmed browser interval before the review reloads on the same IO lane.
+        ChromeSiteService.pause()
         // The provider may miss a change while paused, even if the activity never stopped.
         quietApp.uiCalendars.invalidate()
         super.onResume()

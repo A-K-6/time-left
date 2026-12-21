@@ -24,6 +24,8 @@ Disabling Sites or deleting screen time in the app revokes delivery access for a
 
 ## Firefox for Android · experimental
 
+Time Left 0.9.11 can also [estimate future Chrome time](../docs/screen-time.md#android) on Android without an extension. Choose one website source at a time. Use **Manage → Stop Chrome time** before enabling Firefox. To return to Chrome, pause Firefox in every profile and turn off **Save sites from Firefox** in Time Left. Switching revokes the Firefox code and keeps each source’s earlier totals separate.
+
 [Firefox for Android](https://extensionworkshop.com/documentation/develop/developing-extensions-for-firefox-for-android/) lacks the desktop window focus API. Extract the Firefox Android ZIP and run the last command below from the extracted directory, or build the Android variant from the repository root with Node.js 22 or later. For a development install, use a dedicated Android test device or profile with Firefox 142+, remote debugging and Mozilla’s `web-ext` tool. The tool uses the browser's main profile.
 
 ```sh

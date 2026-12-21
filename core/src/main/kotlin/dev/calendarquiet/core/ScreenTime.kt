@@ -55,6 +55,7 @@ internal const val MAX_REPORT = 7 * MAX_DAY + 64
 private const val PEER_DATE_OFFSET = 255
 private val interruptedWrite = Regex("nearby[0-9]+\\.tmp")
 private val browserDay = Regex("browser\\.\\d{4}-\\d{2}-\\d{2}")
+private val timedDay = Regex("timed\\.\\d{4}-\\d{2}-\\d{2}")
 private fun Properties.movingDates(): List<LocalDate> = getProperty("appMove")
     ?.split(' ')?.map(LocalDate::parse).orEmpty()
 private val siteCode = Regex("[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
@@ -199,6 +200,11 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     @get:Synchronized val siteToken get() = controls.getProperty("siteToken")?.takeIf(siteCode::matches).orEmpty()
     @get:Synchronized val sitesEnabled get() = siteToken.isNotEmpty()
     @get:Synchronized val sitesListening get() = bridge?.listening == true
+    // A queued observation must not survive stop, deletion or a later opt-in.
+    @get:Synchronized val siteTimingSession: String? get() =
+        controls.getProperty("siteTiming")?.takeIf { siteCode.matches(it) && !sitesEnabled && browserProfile == null }
+    @get:Synchronized var siteTimingStopPending = false
+        private set
 
     init {
         runCatching { finishAppMove() }
@@ -236,6 +242,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         folder.mkdirs()
         settings.atomicPrivateWrite { next.store(it, null) }
         controls = next
+        siteTimingStopPending = false
     }
 
     @Synchronized fun enableMonitoring(enabled: Boolean) = change("monitoring", enabled.toString())
@@ -249,7 +256,8 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     /** A local selection, never a path supplied to a reader or sent to a linked device. */
     @Synchronized fun chooseBrowser(profile: String?) {
         if (profile == browserProfile) return
-        require(profile == null || (!sitesEnabled && validLabel(profile) && '/' !in profile && '\\' !in profile))
+        require(profile == null || (!sitesEnabled && siteTimingSession == null &&
+            validLabel(profile) && '/' !in profile && '\\' !in profile))
         fun select() = editSettings {
             if (profile == null) remove("browserProfile") else setProperty("browserProfile", profile)
             remove("browserCheckedAt")
@@ -311,7 +319,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     }
 
     @Synchronized fun enableSites(enabled: Boolean) {
-        require(!enabled || browserProfile == null)
+        require(!enabled || (browserProfile == null && siteTimingSession == null))
         if (!enabled) {
             change("siteToken", null)
             close()
@@ -321,6 +329,28 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         }
     }
 
+    @Synchronized fun enableSiteTiming(enabled: Boolean) {
+        require(!enabled || (!sitesEnabled && browserProfile == null))
+        if (enabled && siteTimingSession == null) change("siteTiming", UUID.randomUUID().toString())
+        if (!enabled) {
+            revokeSiteTiming()
+            if (siteTimingStopPending) change("siteTiming", null)
+        }
+    }
+
+    // Withdraw permission in memory first, even if the device cannot persist the change.
+    // Any later successful controls write completes the removal. Leave Stop available for retry.
+    private fun revokeSiteTiming() {
+        if (controls.remove("siteTiming") != null) siteTimingStopPending = true
+    }
+
+    @Synchronized fun clearTimedSites() {
+        enableSiteTiming(false)
+        deleteFiles { timedDay.matches(it.name) }
+    }
+
+    @Synchronized fun hasTimedSites() = files().any { timedDay.matches(it.name) }
+
     @Synchronized override fun close() {
         val previous = bridge
         bridge = null
@@ -329,8 +359,10 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
 
     @Synchronized fun clear() {
         // Disable all collectors before deleting data, including queued samples.
+        revokeSiteTiming()
         Files.deleteIfExists(settings.toPath())
         controls = Properties()
+        siteTimingStopPending = false
         consentRevision++
         loadFailed = false
         close()
@@ -339,7 +371,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     }
 
     private fun deleteReports(includeLocal: Boolean) {
-        deleteFiles { includeLocal || !(it.name.startsWith("day.") || browserDay.matches(it.name)) }
+        deleteFiles { includeLocal || !(it.name.startsWith("day.") || browserDay.matches(it.name) || timedDay.matches(it.name)) }
         withdrawn.clear()
     }
 
@@ -368,7 +400,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
     private fun files(required: Boolean = false): Array<File> {
         val owned = folder.listFiles { file ->
             file.name.startsWith("day.") || file.name.startsWith("peer.") ||
-                browserDay.matches(file.name) || interruptedWrite.matches(file.name)
+                browserDay.matches(file.name) || timedDay.matches(file.name) || interruptedWrite.matches(file.name)
         }
         if (required && owned == null && !Files.notExists(folder.toPath()))
             throw IOException("Screen time directory unavailable")
@@ -386,7 +418,9 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
             }
         }
         files().forEach { file ->
-            if (browserDay.matches(file.name)) {
+            if (timedDay.matches(file.name)) {
+                if (file.name < "timed.$oldest") file.delete()
+            } else if (browserDay.matches(file.name)) {
                 if (file.name < "browser.$oldest" || (!loadFailed && browserProfile == null)) file.delete()
             } else if (file.name.startsWith("day.")) {
                 val name = file.name.removePrefix("day.")
@@ -410,11 +444,12 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         return folder.resolve("day.$day")
     }
 
-    private fun local(day: LocalDate): Totals {
-        val file = dayFile(day)
+    private fun local(day: LocalDate) = readDay(day, dayFile(day), local = true)
+
+    private fun readDay(day: LocalDate, file: File, local: Boolean = false): Totals {
         if (Files.notExists(file.toPath())) return Totals(day)
         require(file.length() in 1..MAX_DAY.toLong())
-        return decodeDay(file.readBytes(), local = true).also { require(it.day == day) }
+        return decodeDay(file.readBytes(), local).also { require(it.day == day) }
     }
 
     private fun update(day: LocalDate, edit: (Totals) -> Totals) {
@@ -497,6 +532,28 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
         update(day) { it.copy(sites = it.sites.add(host, host, ms)) }
     }
 
+    /** Live browser samples never go through dayFile(), even when sharing is already on. */
+    @Synchronized fun addTimedSite(session: String, day: LocalDate, host: String, ms: Long) {
+        if (session != siteTimingSession || !validSiteHost(host) || ms !in 1..15_000L) return
+        prune()
+        val now = today()
+        if (day !in now.minusDays(1)..now) return
+        val file = folder.resolve("timed.$day")
+        val sites = readDay(day, file).sites.add(host, host, ms)
+        val bytes = Totals(day, System.currentTimeMillis(), sites = sites).encode()
+        file.atomicPrivateWrite { it.write(bytes) }
+    }
+
+    /** Read this local source separately so it cannot hide app data or overwrite companion visits. */
+    @Synchronized fun timedSites(date: LocalDate): ScreenDay {
+        prune()
+        val saved = runCatching {
+            if (date < today().minusDays(29)) Totals(date) else readDay(date, folder.resolve("timed.$date"))
+        }
+        return saved.getOrDefault(Totals(date)).report("local", "This device", true)
+            .copy(unreadable = saved.isFailure)
+    }
+
     /** Android preview uses the same labels, ranking, limits and local marks as a saved day. */
     @Synchronized fun preview(day: ScreenDay, screenMs: Long?, apps: List<UsageItem>): ScreenDay {
         require(day.local)
@@ -520,12 +577,7 @@ class ScreenTime(directory: File, private val today: () -> LocalDate = { LocalDa
             val recorded = local(date)
             // Browser history stays out of saved extension totals and outgoing reports.
             if (browserProfile == null) return@runCatching recorded
-            val file = folder.resolve("browser.$date")
-            val sites = if (Files.notExists(file.toPath())) emptyList() else {
-                require(file.length() in 1..MAX_DAY.toLong())
-                decodeDay(file.readBytes()).also { require(it.day == date) }.sites
-            }
-            recorded.copy(sites = sites)
+            recorded.copy(sites = readDay(date, folder.resolve("browser.$date")).sites)
         }
         return saved.getOrDefault(Totals(date)).report("local", "This device", true)
             .copy(unreadable = saved.isFailure)

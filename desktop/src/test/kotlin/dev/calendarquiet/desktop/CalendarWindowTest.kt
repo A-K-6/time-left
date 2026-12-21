@@ -1137,10 +1137,10 @@ class CalendarWindowTest {
         fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
         val updates = open()
         assertFalse(updates.checks.enabled)
-        assertEquals("0.9.10", updates.version)
+        assertEquals("0.9.11", updates.version)
         edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
         assertTrue(open().checks.enabled)
-        for (patch in 0..10) {
+        for (patch in 0..11) {
             Files.writeString(path.resolve("updates.json"),
                 """{"updates":"true","releaseTag":"v0.9.$patch","releaseVersion":"0.9.$patch"}""")
             assertNull(open().offer)

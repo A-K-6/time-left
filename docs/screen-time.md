@@ -1,6 +1,6 @@
 # Review screen time in Time Left
 
-[Time Left 0.9.10](../RELEASE_0.9.10_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
+[0.9.11 candidate](../RELEASE_0.9.11_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.10](https://github.com/A-K-6/time-left/blob/v0.9.10/docs/screen-time.md) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
 
 On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 
@@ -13,6 +13,8 @@ On a phone or tablet, open **Progress → Screen time → Review**. On a compute
 App recording, site recording and sharing are independent. They start off on a new installation. An upgrade keeps your choices. Recording locally works without a connection to another device.
 
 ### Android phone or tablet
+
+For website time alone, skip Usage Access and go to [Chrome time](#android). The steps below cover app and screen time.
 
 1. Choose **Manage → Open Usage Access**. Allow Time Left to read usage history, then return to the app. You can also find **Usage access** under **Special app access** in Android Settings.
 2. Choose **Preview Android history** to see events Android still has for the selected day. **Close preview** returns to the saved report. The preview itself never writes a daily total. If saving is already on, it continues independently. Usage Access supplies app names and times. Chrome’s own website report stays in Android.
@@ -91,14 +93,25 @@ If you used an extension before upgrading, pause it in each browser and turn off
 
 ### Android
 
-Choose **Progress → Screen time → Review → Manage → Open Chrome usage**. In [Digital Wellbeing](https://support.google.com/android/answer/9346420?hl=en), choose Chrome and **Show sites** where available. Devices without the shortcut may offer **Settings → Digital Wellbeing → Dashboard → Chrome**. Some devices have no site report. These website times stay in Android. For app totals inside Time Left, enable Usage Access as described above.
+**Chrome time in the 0.9.11 candidate** estimates time by displayed domain from the moment you opt in. It starts off, including on upgrade. It works independently of app saving, Usage Access, device sync and any browser extension.
+
+1. In **Progress → Screen time → Review → Manage**, choose **Set up Chrome time**. You can also start from an empty **Sites** report. If you already receive Firefox visits, pause the companion in Firefox and switch off **Save sites from Firefox** first. This revokes its code and keeps its reports.
+2. Read the disclosure. Android Accessibility gives sensitive access to screen information. To continue, choose **Agree and open Settings**. Select **Time Left · Chrome time** under Accessibility and turn it on. You can decline and use the rest of Time Left. If Android [restricts access](https://support.google.com/android/answer/12623953?hl=en), leave it off.
+3. Use a regular tab in Google Chrome 133–160 with an English toolbar. Keep **Share**, **Voice search** or **Translate** visible next to the address. These shortcuts help distinguish regular tabs from Incognito. To pin one, hold the shortcut and choose **Edit shortcut → Share this page**. You never need to share a page. If there is no shortcut, check [Chrome Settings → Appearance → Address bar shortcut](https://support.google.com/chrome/answer/14835450?co=GENIE.Platform%3DAndroid&hl=en) or **Settings → Toolbar shortcut** on earlier versions.
+4. Leave a page open with the toolbar visible for several seconds. Return to **Review → Sites** and choose **This device**. Check any domain to mark it distracting. If you have Chrome and Firefox totals on the same day, switch between the two reports. Neither is added to the other or to app time.
+
+**Why a site may be missing.** Time Left checks Chrome’s toolbar and unfocused address bar in the background. Two readings of the same domain about two seconds apart confirm an interval. A hidden or unrecognized toolbar, **New tab** shortcut, Incognito, editing, software keyboard, screen lock, another app or an interruption can leave gaps. Very short visits can disappear and an idle page can count. A browser update may change the controls. Unsupported versions and other browsers receive no credit. Time Left cannot reconstruct earlier visits or fill gaps after a restart. Local midnight splits confirmed time across dates. Clock and time zone changes end the current interval.
+
+**What stays here.** Time Left saves daily totals for up to 30 days, including the displayed domain and subdomains, date and last save time. Domains can reveal sensitive interests. It does not read page contents or keep addresses, search terms, window text or a list of visits. These totals stay on this device even with sharing on. [Privacy policy](../app/src/main/res/raw/privacy_policy.txt) · [Tested browsers and limits](../VERIFICATION_0.9.11.md)
+
+**Android’s own report** remains available in **Review → Manage → Open Chrome usage**, including in 0.9.10. In [Digital Wellbeing](https://support.google.com/android/answer/9346420?hl=en), choose Chrome and **Show sites** where available. Some devices have no site report. These figures stay in Android. Time Left cannot import them and its estimates can differ.
 
 ## Connect a browser
 
-The optional companion can send time while you browse. If you already selected a desktop profile, choose **Stop & clear…** first.
+The optional companion can send time while you browse. If you already selected a desktop profile, choose **Stop & clear…** first. On Android, choose **Manage → Stop Chrome time** first if it is enabled.
 
 1. Open **Recording & privacy → Optional browser extension → Receive visits from the extension** on desktop or **Manage → Optional Firefox extension → Save sites from Firefox** on Android. If the listener is busy, close the other instance and choose **Retry** to keep your code.
-2. Install the [browser companion](../browser-extension/README.md) on the same device. Update the app before the companion. Use a regular, focused tab in Chromium or desktop Firefox. Firefox for Android is experimental and needs additional page access. Chrome on Android and Safari are unsupported.
+2. Install the [browser companion](../browser-extension/README.md) on the same device. Update the app before the companion. Use a regular, focused tab in Chromium or desktop Firefox. Firefox for Android is experimental and needs additional page access. The companion does not support Chrome on Android or Safari.
 3. Paste your private code into **Time Left · Site time**, choose **Enable site time**, stay active on a site for ten seconds and check **Sites**. If an older installation says **Paused**, choose **Resume site time** when ready.
 
 A tab switch, navigation or loss of focus can finish a short visit. **Retrying** means the companion is still enabled. Reopen Time Left with sites enabled. It retries up to 12 pending intervals for less than a minute. Long outages, suspension, blocked pages, missing events and a full queue can leave gaps. Pausing or forgetting the token discards pending deliveries.
@@ -115,7 +128,7 @@ The companion skips private tabs. It uses the active URL to extract a domain, in
 | **No saved report** or **No shared report** | No snapshot for this date on the chosen device. Another device’s figures stay hidden. |
 | **Couldn’t read** | A source or saved report was unreadable. Check permissions and storage or reconnect the sender. |
 
-Time Left adds milliseconds before formatting. The bars compare rows with the longest entry. If you mark two overlapping apps, both durations contribute to **Distracting apps**, which can exceed screen time. **Distracting sites** stays separate because a site can overlap its browser. The optional extension can send visits from multiple profiles. The built-in reader uses one profile. Each device has its own report. Screen time never earns focus sessions or changes timer history.
+Time Left adds milliseconds before formatting. The bars compare rows with the longest entry. If you mark two overlapping apps, both durations contribute to **Distracting apps**, which can exceed screen time. **Distracting sites** stays separate because a site can overlap its browser. The optional extension can send visits from multiple profiles. The built-in desktop reader uses one profile. Each device has its own report. Screen time never earns focus sessions or changes timer history.
 
 ## Review a linked device
 
@@ -125,6 +138,7 @@ Select the device beside the date. If the chosen day is absent, use **Latest rep
 
 ## Pause or delete
 
-- Turning off app recording preserves saved days. **Stop & clear…** removes local browser totals. Turning off sites or deleting screen time revokes the browser code here. The companion can keep timing and retrying while the listener is closed. To stop browser timing, choose **Pause** or **Turn off and forget token** in every browser profile.
+- On Android you can revoke **Time Left · Chrome time** in Accessibility at any time. The app shows it as paused. **Manage → Stop Chrome time** also ends the in-app opt-in and keeps the reports. **Delete Chrome time** stops recording and removes the Chrome totals. It keeps marks, app and Firefox reports, and Chrome’s own history. Marks include the domain name. Uncheck a domain before deletion to forget that mark, or use **Delete screen time data** to remove all marks and reports.
+- Turning off app recording preserves saved days. On desktop **Stop & clear…** removes local browser totals. Turning off the companion listener or deleting screen time revokes the browser code here. The companion can keep timing and retrying while the listener is closed. To stop it, choose **Pause** or **Turn off and forget token** in every browser profile.
 - Time Left keeps up to 30 local days and up to 512 entries per list per day. Older days are pruned on use. Marks stay until removed. Turning off sharing clears received summaries here. Removing a peer removes its cached reports here. An offline peer may retain a copy until it reconnects or its cache expires.
 - Use **Delete screen time** in recording settings to stop collection and sharing and delete the saved reports, marks and browser code on this device. If a change fails, check file permissions and retry. Focus history, system records and copies already received by other devices are separate. Repeat on each device to clear all copies.

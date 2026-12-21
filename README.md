@@ -20,6 +20,8 @@
 
 **New in 0.9.10** · Review website time on Mac and Linux without installing an extension. Open **History → Sites → Choose browser…** and select a local profile. On Android, see app totals in Time Left and open Chrome’s website report in Digital Wellbeing where available.
 
+**In development · 0.9.11** adds [optional Chrome time on Android](docs/screen-time.md#android) directly in **Progress → Screen time → Review → Sites**. It starts off. New estimates stay on your phone or tablet. [Candidate notes](RELEASE_0.9.11_NOTES.md) · [Local verification](VERIFICATION_0.9.11.md)
+
 **Event reminders** · Choose **Done** to dismiss one alert without changing your calendar or timer. [Android setup](docs/android.md#event-reminders) · [Mac and Linux settings](desktop/README.md#event-reminders)
 
 [Set up screen time](docs/screen-time.md) · [What changed](RELEASE_0.9.10_NOTES.md) · [Verification and device limits](VERIFICATION_0.9.10.md)
@@ -96,7 +98,7 @@ Time Left has no accounts or hosted sync. The timer, local history and local des
 
 **App monitoring is off by default.** Android reads existing system records when you grant Usage Access. On Mac and Linux, Time Left tracks the foreground app only while Time Left is running. Linux supports X11 and participating GNOME Wayland apps. Some windows cannot be identified.
 
-**Website time is a separate choice.** Desktop can read recent domain totals from a supported Chrome, Chromium, Edge, Brave or Firefox profile. Some browsers require you to quit before the report can update. These totals stay on this computer. Android Usage Access provides app time only. [Setup and limits](docs/screen-time.md#website-time-without-an-extension)
+**Website time is a separate choice.** Desktop can read recent domain totals from a supported Chrome, Chromium, Edge, Brave or Firefox profile. Some browsers require you to quit before the report can update. These totals stay on this computer. Android Usage Access provides app time only. In 0.9.11, a separate Accessibility service can estimate future time in supported regular Chrome tabs. [Setup and limits](docs/screen-time.md#website-time-without-an-extension)
 
 Time Left keeps 30 days of saved screen time locally. The separate **System history** preview on Mac and GNOME is never saved or shared. Only if both paired devices separately enable screen time sharing do they exchange seven days of per-device summaries, including app names and domains from the optional extension.
 

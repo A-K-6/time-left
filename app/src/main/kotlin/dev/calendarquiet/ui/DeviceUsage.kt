@@ -12,19 +12,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import dev.calendarquiet.R
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import dev.calendarquiet.R
 import dev.calendarquiet.core.formatUsage
 import dev.calendarquiet.core.ScreenDay
 import dev.calendarquiet.core.ScreenTime
 import dev.calendarquiet.core.UsageItem
 import dev.calendarquiet.quietApp
 import dev.calendarquiet.usage.AndroidUsage
+import dev.calendarquiet.usage.ChromeSiteService
 import dev.calendarquiet.usage.UsageSnapshot
 import dev.calendarquiet.usage.hasUsageAccess
 import dev.calendarquiet.usage.readUsage
+import dev.calendarquiet.usage.supportedChrome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -36,7 +39,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private data class Review(
-    val reports: List<ScreenDay>, val markedApps: Set<String>, val markedSites: Set<String>,
+    val reports: List<ScreenDay>, val chrome: ScreenDay, val markedApps: Set<String>, val markedSites: Set<String>,
     val options: UsageOptions, val snapshot: UsageSnapshot?, val previewError: String?
 ) {
     val preview get() = snapshot != null
@@ -46,8 +49,11 @@ private fun loadReview(context: Context, date: LocalDate, preview: Boolean, cach
     val nearby = context.quietApp.timers.nearby
     val log = nearby.screenTime
     val status = AndroidUsage.refresh(context, log, passive = true)
+    val chrome = log.timedSites(date)
     val options = UsageOptions(log.monitoring, log.sitesEnabled, log.sitesListening, log.sharing,
-        nearby.enabled, status, log.settingsAvailable)
+        nearby.enabled, status, log.settingsAvailable, ChromeOptions(context.supportedChrome(),
+            log.siteTimingSession != null, ChromeSiteService.ready, log.hasTimedSites(), ChromeSiteService.writeFailed,
+            log.siteTimingStopPending))
     val attempt = if (preview && status.allowed) runCatching {
         cached ?: readUsage(context, date)
     } else null
@@ -60,9 +66,9 @@ private fun loadReview(context: Context, date: LocalDate, preview: Boolean, cach
     val reports = log.review(date).map { day ->
         if (day.local && snapshot != null) log.preview(day, snapshot.screen, snapshot.apps) else day
     }
-    fun marks(site: Boolean) = reports.flatMap { if (site) it.sites else it.apps }
+    fun marks(site: Boolean) = (reports + chrome).flatMap { if (site) it.sites else it.apps }
         .map { it.id }.filter { log.isMarked(it, site) }.toSet()
-    return Review(reports, marks(false), marks(true), options, snapshot, issue)
+    return Review(reports, chrome, marks(false), marks(true), options, snapshot, issue)
 }
 
 internal class UsageView(
@@ -141,6 +147,8 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
     var peerDate by view.peerDate
     val date = peerDate?.let(LocalDate::parse) ?: localDate
     var settings by view.settings
+    var consent by remember { mutableStateOf(false) }
+    var settingsUnavailable by remember { mutableStateOf(false) }
     var preview by rememberSaveable(date, device) { mutableStateOf(false) }
     var review by remember(date, device, revision) { mutableStateOf<Result<Review>?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -157,7 +165,8 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
             val data = result.getOrNull() ?: break
             val options = data.options
             if (preview && !options.status.allowed) preview = false
-            val live = options.sharing || options.sites || preview || (date == today && options.monitoring)
+            val live = options.sharing || options.sites || options.chrome.enabled || preview ||
+                (date == today && options.monitoring)
             // Recheck permission while a preview is visible. A closed day needs
             // no further event scan until the user refreshes or returns.
             if (date != today) historical = data.snapshot
@@ -168,7 +177,7 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
             } while (!live && withContext(AndroidUsage.dispatcher) { app.hasUsageAccess() } == options.status.allowed)
         }
     }
-    fun change(action: ScreenTime.() -> Unit) {
+    fun change(afterSave: (() -> Unit)? = null, action: ScreenTime.() -> Unit) {
         if (busy) return
         busy = true
         failed = false
@@ -179,6 +188,8 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
                 failed = result.isFailure
                 busy = false
                 refresh++
+                if (result.isSuccess && context.uiLifecycle().currentState.isAtLeast(Lifecycle.State.STARTED))
+                    afterSave?.invoke()
             }
         }
     }
@@ -193,11 +204,21 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
         return
     }
     val options = data.options
-    val day = data.reports.firstOrNull { if (device == null) it.local else it.deviceId == device }
+    val sites by view.sites
+    val report = data.reports.firstOrNull { if (device == null) it.local else it.deviceId == device }
+    val hasChrome = report?.local == true && data.chrome.sites.isNotEmpty()
+    val both = hasChrome && report?.sites?.isNotEmpty() == true
+    var preferChrome by rememberSaveable(date, device) { mutableStateOf(!options.sites) }
+    val chrome = hasChrome && (!both || preferChrome)
+    // This is a presentation choice only. A preview or shared report never absorbs Chrome totals.
+    val day = if (chrome) report.copy(sites = data.chrome.sites,
+        distractingSiteMs = data.chrome.distractingSiteMs,
+        updatedAt = if (sites) data.chrome.updatedAt else report.updatedAt)
+        else report
     if (data.reports.size > 1 || device != null) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             data.reports.forEach { report ->
-                FilterChip(selected = report == day, onClick = {
+                FilterChip(selected = report.deviceId == day?.deviceId, onClick = {
                     device = if (report.local) null else report.deviceId
                 }, label = { Text(report.deviceName) })
             }
@@ -213,6 +234,9 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
             UsageHint(when {
                 day == null -> "This shared report is no longer available. Choose another device."
                 !day.local -> "Shared daily summary · Dates on that device"
+                sites && chrome -> "Chrome · Only on this device"
+                sites && day.sites.isNotEmpty() -> "Firefox extension"
+                sites -> "Website time"
                 data.preview && options.monitoring -> "Android preview · Daily saving is on"
                 data.preview -> "Android preview · App and screen time aren’t saved"
                 !options.monitoring -> "App saving off"
@@ -224,8 +248,20 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
     }
     if (failed) Text("Couldn’t save your change. Try again.", color = MaterialTheme.colorScheme.error)
     if (!options.settingsAvailable) UsageHint("Couldn’t read recording settings. Open Manage to delete screen time data.")
-    if (day != null && (day.updatedAt > 0 || data.preview)) ReportTotals(day, options.settingsAvailable)
-    if (day?.local == true) {
+    if (day != null && (day.local || day.updatedAt > 0)) {
+        Segments(listOf("Apps", "Sites"), if (sites) 1 else 0, Modifier.fillMaxWidth()) {
+            if (it == 1) preview = false
+            view.sites.value = it == 1
+        }
+        if (sites && both) {
+            Segments(listOf("Chrome", "Firefox"), if (chrome) 0 else 1, Modifier.fillMaxWidth()) {
+                preferChrome = it == 0
+            }
+        }
+    }
+    if (day != null && (if (sites) day.sites.isNotEmpty() else day.updatedAt > 0 || data.preview))
+        ReportTotals(day, options.settingsAvailable, sites, both)
+    if (day?.local == true && !sites) {
         if (!options.status.allowed) UsageAccess(context, options.monitoring)
         else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,12 +296,19 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
     if (day != null) {
         if (day.unreadable) UsageHint(if (day.local) "Couldn’t read this saved day."
             else "Couldn’t read this shared report. Reconnect the device.")
-        if (!data.preview && day.updatedAt > 0) {
+        if ((!data.preview || sites) && day.updatedAt > 0 && (!sites || day.sites.isNotEmpty())) {
             val updated = Instant.ofEpochMilli(day.updatedAt).atZone(ZoneId.systemDefault())
             val label = if (day.local) "Last saved" else "Updated"
             UsageHint("$label ${updated.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT))}")
         }
-        if (day.updatedAt > 0 || data.preview) {
+        if (day.local && sites) {
+            if (data.chrome.unreadable) UsageHint("Couldn’t read this day’s Chrome time.")
+            if (day.sites.isEmpty() && !options.sites) {
+                ChromeSetup(options, busy) { consent = true }
+                if (!options.chrome.enabled) ChromeUsage(context)
+            }
+        }
+        if (day.updatedAt > 0 || data.preview || (day.local && sites)) {
             ReportDetails(day, data, busy || !options.settingsAvailable, view, onSites = { settings = true }) { id, site, value ->
                 change { mark(id, site, value) }
             }
@@ -281,8 +324,10 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
         }
     }
     if (settings) UsageSettings(context, options, busy, failed, onClose = { settings = false },
-        onChange = { action -> preview = false; change(action) },
+        onChange = { action -> preview = false; change(action = action) },
+        onChrome = { consent = true },
         onDelete = {
+            ChromeSiteService.stop()
             preview = false
             device = null
             change {
@@ -294,20 +339,35 @@ private fun UsageReview(context: Context, localDate: LocalDate, today: LocalDate
                 }
             }
         })
+    if (consent) ChromeDisclosure(onCancel = { consent = false }) {
+        consent = false
+        change(afterSave = { settingsUnavailable = !openAccessibility(context) }) {
+            check(app.supportedChrome())
+            enableSiteTiming(true)
+        }
+    }
+    if (settingsUnavailable) AlertDialog(onDismissRequest = { settingsUnavailable = false },
+        title = { Text("Open Accessibility in Android Settings") },
+        text = { Text("Select Time Left · Chrome time. If Android blocks access, leave it off.") },
+        confirmButton = { TextButton(onClick = { settingsUnavailable = false }) { Text("OK") } })
 }
 
 @Composable
-private fun ReportTotals(day: ScreenDay, marksAvailable: Boolean) {
+private fun ReportTotals(day: ScreenDay, marksAvailable: Boolean, sites: Boolean, bothSources: Boolean) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (day.local) "Screen on" else "Screen time", style = MaterialTheme.typography.labelLarge)
-            Text(day.screenMs?.let(::formatUsage) ?: "Unavailable", style = MaterialTheme.typography.headlineLarge,
+            val label = if (sites) "Time on sites" else if (day.local) "Screen on" else "Screen time"
+            val total = if (sites) day.sites.sumOf { it.ms } else day.screenMs
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Text(total?.let(::formatUsage) ?: "Unavailable", style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.primary)
             HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = .2f))
-            Text("Distracting apps · " + if (!marksAvailable || day.apps.isEmpty()) "—" else formatUsage(day.distractingMs),
+            if (!sites) Text("Distracting apps · " + if (!marksAvailable || day.apps.isEmpty()) "—" else formatUsage(day.distractingMs),
                 style = MaterialTheme.typography.bodyMedium)
-            Text("Distracting sites · " + if (!marksAvailable || day.sites.isEmpty()) "—" else formatUsage(day.distractingSiteMs),
-                style = MaterialTheme.typography.bodyMedium)
+            if (sites || !bothSources) {
+                Text("Distracting sites · " + if (!marksAvailable || day.sites.isEmpty()) "—" else formatUsage(day.distractingSiteMs),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
@@ -315,24 +375,18 @@ private fun ReportTotals(day: ScreenDay, marksAvailable: Boolean) {
 @Composable
 private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, view: UsageView, onSites: () -> Unit,
                           onMark: (String, Boolean, Boolean) -> Unit) {
-    var sites by view.sites
+    val sites by view.sites
     var all by remember(day.deviceId, day.date, sites) { mutableStateOf(false) }
     val options = data.options
-    UsageHint("Marked app times are added, including split-screen overlaps. Sites can overlap browser time. Totals may be partial.")
-    Segments(listOf("Apps", "Sites"), if (sites) 1 else 0, Modifier.fillMaxWidth()) { sites = it == 1 }
     val items = remember(day, sites) { (if (sites) day.sites else day.apps).sortedByDescending { it.ms } }
     val marked = if (sites) data.markedSites else data.markedApps
-    if (sites && day.local) {
-        if (options.sites) {
-            UsageHint(if (options.listening) "Listening for the Firefox extension on this device."
-                else "Site listener unavailable. Check site settings.")
-            TextButton(onClick = onSites) { Text("Firefox extension settings") }
-        } else {
-            ChromeUsage(androidx.compose.ui.platform.LocalContext.current)
-        }
+    if (sites && day.local && options.sites) {
+        UsageHint(if (options.listening) "Listening for the Firefox extension on this device."
+            else "Site listener unavailable. Check site settings.")
+        TextButton(onClick = onSites) { Text("Firefox extension settings") }
     }
     if (items.isEmpty()) {
-        if (!sites || !day.local || options.sites) {
+        if (!sites || !day.local || options.sites || options.chrome.enabled) {
             UsageHint(if (sites) "No site data for this day." else "No app data for this day.")
         }
         return
@@ -347,6 +401,8 @@ private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, view: Usa
     UsageHint("Mark distracting $label. Bars compare time with the top entry.")
     items.take(5).forEach { item -> key(item.id) { row(item) } }
     if (items.size > 5) TextButton(onClick = { all = true }) { Text("Show all ${items.size} $label") }
+    UsageHint(if (sites) "Estimated time by domain can overlap browser time and may be partial."
+        else "Marked app times are added, including split-screen overlaps. Totals may be partial.")
     if (all) AlertDialog(onDismissRequest = { all = false }, title = { Text("All $label") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
