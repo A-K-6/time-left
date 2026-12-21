@@ -493,29 +493,47 @@ class DayReviewTest {
     }
 
     @Test fun macEmptyAndBusyExplainAutomaticChecksAndAnAccessErrorStopsThem() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
         val reads = AtomicInteger()
-        review(history = SystemHistory(27, {
+        val source = SystemHistory(27, {
             when (reads.incrementAndGet()) {
                 1 -> emptyList()
                 2 -> throw HistoryFailure(HistoryIssue.BUSY)
                 else -> throw HistoryFailure(HistoryIssue.ACCESS)
             }
-        })) { review, _ ->
+        })
+        val (review, preview) = edt {
+            installAppearance(false)
+            val preview = SystemHistoryView(source, { today }, null)
+            JDialog().apply { contentPane = preview.view; setSize(540, 340); isVisible = true } to preview
+        }
+        try {
             val read = edt {
-                review.showing<JTabbedPane>().single().selectedIndex = 2
+                preview.refresh(periodic = true)
                 review.showing<JButton>().single { it.text == "Read app usage" }
             }
             for (attempt in 1..3) {
-                edt { read.doClick(0) }
+                edt {
+                    if (attempt == 1) read.doClick(0) else preview.refresh(periodic = true)
+                    assertFalse("Expected a new request on attempt $attempt", read.isEnabled)
+                }
                 await("Request did not return") { read.isEnabled }
                 edt {
+                    assertEquals(attempt, reads.get())
                     assertEquals("Refresh information for request $attempt", attempt < 3,
                         "every minute" in read.accessibleContext.accessibleDescription)
                     val text = review.showing<JTextArea>().map { it.text } + review.showing<JLabel>().map { it.text }
                     assertEquals(attempt < 3, text.any { "every minute" in it })
                 }
             }
-        }
+            edt {
+                preview.refresh(periodic = true)
+                assertTrue("Access denial should stop background retries", read.isEnabled)
+                assertEquals(3, reads.get())
+                read.doClick(0)
+            }
+            await("Manual retry after access denial failed") { read.isEnabled && reads.get() == 4 }
+        } finally { edt { preview.clear(); review.dispose() } }
     }
 
     @Test fun macSystemRowsAreReadOnlyAndRefreshKeepsTheSelectedApp() {

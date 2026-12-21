@@ -49,9 +49,9 @@ def check(home, app):
             result[path.name] = stat.st_ino, stat.st_size, stat.st_mtime_ns
         return result
 
-    def verify(expected, date=day, zone="UTC"):
+    def verify(expected, date=day, zone="UTC", reader=sqlite):
         before = snapshot()
-        sp.run([java, f"-Duser.timezone={zone}", *cmd, str(date), expected, sqlite],
+        sp.run([java, f"-Duser.timezone={zone}", *cmd, str(date), expected, reader],
                check=True, env=env, timeout=15)
         assert before == snapshot(), "The preview changed the source or wrote a file"
         print(f"PASS {expected}", flush=True)
@@ -108,6 +108,60 @@ def check(home, app):
             verify(f"{hours}h", date, "America/New_York")
     conn.close()
     checkpointed = db.read_bytes()
+    assert checkpointed[18:20] == b"\x02\x02"
+    assert set(db.parent.iterdir()) == {db}
+    # Force the system CLI's open error independently of the host SQLite build.
+    # Start a writer just as the retry reads the main file. A shared lock must
+    # keep the new WAL visible until the reader discards the obsolete result.
+    race = home / "racing-sqlite"
+    race.write_text("""#!/usr/bin/env python3
+import os, sqlite3, sys
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+sys.stdin.read()
+home = Path(os.environ["HOME"])
+db = home / "Library/Application Support/Knowledge/knowledgeC.db"
+if not sys.argv[-1].startswith("file:"):
+    print("unable to open database file", file=sys.stderr)
+    sys.exit(1)
+assert "-readonly" in sys.argv and "immutable=1" in sys.argv[-1]
+assert Path(unquote(urlsplit(sys.argv[-1]).path)).samefile(db)
+assert not (home / "retried").exists()
+(home / "retried").touch()
+writer = sqlite3.connect(db)
+writer.execute("INSERT INTO ZSOURCE VALUES (4,'other-device')")
+writer.commit()
+writer.close()
+assert Path(str(db) + "-wal").stat().st_size > 0
+print("[]")
+""")
+    race.chmod(0o700)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(db) + suffix)
+        sidecar.touch()
+        verify("ACCESS", reader=race)
+        assert not (home / "retried").exists()
+        sidecar.unlink()
+    if os.geteuid() != 0:
+        # WAL mode survives the last writer. Some SQLite builds fail the next
+        # read-only open when they cannot create a fresh WAL and lock index.
+        original = db.parent.stat().st_mode
+        db.parent.chmod(0o500)
+        try:
+            verify("usage")
+            assert set(db.parent.iterdir()) == {db}
+        finally:
+            db.parent.chmod(original)
+    race_db = db.with_suffix(".before")
+    db.rename(race_db)
+    db.write_bytes(checkpointed)
+    sp.run([java, "-Duser.timezone=UTC", *cmd, str(day), "BUSY", race],
+           check=True, env=env, timeout=15)
+    assert (home / "retried").exists()
+    print("PASS concurrent writer", flush=True)
+    for suffix in ("-wal", "-shm"):
+        Path(str(db) + suffix).unlink(missing_ok=True)
+    race_db.replace(db)
     verify("usage")
     assert db.read_bytes() == checkpointed
 
@@ -115,5 +169,5 @@ def check(home, app):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mac-app", type=Path, help="Test the installed Mac app and native name lookup")
-    with tempfile.TemporaryDirectory(prefix="history fixture ") as private:
+    with tempfile.TemporaryDirectory(prefix="history fixture #?% é ") as private:
         check(Path(private), parser.parse_args().mac_app)

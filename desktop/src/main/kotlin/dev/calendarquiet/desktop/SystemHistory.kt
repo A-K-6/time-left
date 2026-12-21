@@ -5,6 +5,8 @@ import com.google.gson.JsonParser
 import dev.calendarquiet.core.UsageHistory
 import dev.calendarquiet.core.UsageItem
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
@@ -26,7 +28,7 @@ internal class SystemHistory(
 )
 
 internal enum class HistoryIssue { MISSING, ACCESS, BUSY, FORMAT, FAILED }
-internal class HistoryFailure(val issue: HistoryIssue) : IOException()
+internal class HistoryFailure(val issue: HistoryIssue, val checkClosedWal: Boolean = false) : IOException()
 
 internal fun historyIssue(error: Throwable?): HistoryIssue = when (error) {
     is HistoryFailure -> error.issue
@@ -102,7 +104,46 @@ internal fun macReadFailure(message: String): HistoryFailure {
             "permission denied" in message || "operation not permitted" in message -> HistoryIssue.ACCESS
         else -> HistoryIssue.FAILED
     }
-    return HistoryFailure(issue)
+    return HistoryFailure(issue, issue == HistoryIssue.ACCESS &&
+        ("unable to open database file" in message || "attempt to write a readonly database" in message))
+}
+
+// Apple SQLite can fail a read-only open after the last writer checkpoints and
+// removes its WAL. An immutable read on a live store would omit committed visits.
+// Serialize opens here: on POSIX, closing another descriptor drops our file locks.
+@Synchronized
+private fun readMacDatabase(db: Path, query: (String) -> String): String {
+    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+    if (sourceSize(db) == 0L) throw HistoryFailure(HistoryIssue.FORMAT)
+    val failure = try {
+        return query(db.toString())
+    } catch (error: HistoryFailure) {
+        if (!error.checkClosedWal) throw error
+        error
+    }
+
+    fun attributes() = Files.readAttributes(db, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+    fun noSidecars() = listOf("-wal", "-shm", "-journal").all {
+        Files.notExists(db.resolveSibling("${db.fileName}$it"), NOFOLLOW_LINKS)
+    }
+    val before = attributes()
+    if (!before.isRegularFile || before.fileKey() == null) throw failure
+    FileChannel.open(db, NOFOLLOW_LINKS).use { channel ->
+        // SQLite's SHARED range prevents a writer from removing its WAL while
+        // we check. A new writer can still start, so verify again before display.
+        val lock = channel.tryLock(0x40000002L, 510L, true) ?: throw HistoryFailure(HistoryIssue.BUSY)
+        lock.use {
+            val header = ByteBuffer.allocate(20)
+            if (!noSidecars() || channel.read(header) != header.capacity() ||
+                !header.array().copyOf(16).contentEquals("SQLite format 3\u0000".toByteArray()) ||
+                header.getShort(18).toInt() != 0x0202) throw failure
+            val result = query(db.toUri().toASCIIString() + "?mode=ro&immutable=1")
+            val after = attributes()
+            if (!noSidecars() || before.fileKey() != after.fileKey() || before.size() != after.size() ||
+                before.lastModifiedTime() != after.lastModifiedTime()) throw HistoryFailure(HistoryIssue.BUSY)
+            return result
+        }
+    }
 }
 
 // Resolve only the IDs in this report. Failure to resolve a name must not hide a measured duration.
@@ -118,14 +159,15 @@ internal fun macUsage(
     names: (List<String>) -> Map<String, String> = ::applicationNames,
 ): List<UsageItem> {
     if (end <= start) return emptyList()
-    if (sourceSize(db) == 0L) throw HistoryFailure(HistoryIssue.FORMAT)
     val query = macQuery.replace("\$from", appleSeconds(start).toString())
         .replace("\$until", appleSeconds(end).toString())
     // Use normal read-only locking so committed WAL records are visible. Never copy the store,
     // execute user startup commands, write a report, or put app identifiers in process arguments.
-    val json = localOutput(listOf(sqlite, "-init", "/dev/null", "-batch", "-bail", "-readonly", "-json",
-        "-cmd", ".timeout 1200", db.toString()),
-        "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;\n$query", 5, ::macReadFailure)
+    val json = readMacDatabase(db) { source ->
+        localOutput(listOf(sqlite, "-init", "/dev/null", "-batch", "-bail", "-readonly", "-json",
+            "-cmd", ".timeout 1200", source),
+            "PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA query_only=ON;\n$query", 5, ::macReadFailure)
+    }
     if (json.isBlank()) return emptyList()
     val records = JsonParser.parseString(json).asJsonArray.map {
         val row = it.asJsonObject
