@@ -118,7 +118,11 @@ jobs:
             previous: v0.9.6
             digest: 2c3dd74963be5ecd9ac9836f70318df7311669c3dd2cf34c1c60ea94599978dd
             version: 0.9.6
-          - runner: macos-15
+          - runner: macos-26
+            previous: v0.9.7
+            digest: df8d44c9567b43e27c48990920fd3b5ca1d1950dbba6ceb9c8cc588199a18b34
+            version: 0.9.7
+          - runner: macos-26
             previous: universal
             cpu: arm64
           - runner: macos-15-intel
@@ -187,6 +191,11 @@ jobs:
             test -x "$app/Contents/MacOS/Panel"
             codesign --verify "$app/Contents/MacOS/Panel"
             helpers=(Calendars Panel)
+            if [[ "$SOURCE_TAG" == source ]]; then
+              helpers+=(TimeLeft)
+              codesign --verify "$app/Contents/MacOS/TimeLeft"
+              codesign -dv "$app/Contents/MacOS/TimeLeft" 2>&1 | grep -Fx 'Identifier=dev.calendarquiet.desktop'
+            fi
             if [[ "$SOURCE_TAG" == source ]] || plutil -extract NSBluetoothAlwaysUsageDescription raw "$info" >/dev/null 2>&1; then
               helpers+=(Bluetooth)
               bluetooth="$app/Contents/MacOS/Bluetooth"
@@ -250,10 +259,13 @@ jobs:
           fi
           test -x "$app/Contents/MacOS/TimeLeft"
           if [[ "$SOURCE_TAG" == source && "$PREVIOUS" == universal ]]; then
-            PATH="$(/usr/libexec/java_home -v 17)/bin:$PATH" python3 -IB scripts/check-desktop-startup.py "$app"
+            export PATH="$(/usr/libexec/java_home -v 17)/bin:$PATH"
+            python3 -IB scripts/check-system-history.py --mac-app "$app"
+            python3 -IB scripts/check-desktop-startup.py "$app"
           fi
           open -n "$app"
           swift - <<'SWIFT'
+          import AppKit
           import Foundation
           import CoreGraphics
 
@@ -272,6 +284,9 @@ jobs:
                   try check.run()
                   check.waitUntilExit()
                   if check.terminationStatus == 0 {
+                      let app = NSRunningApplication(processIdentifier: pid.int32Value)
+                      let identified = app?.bundleIdentifier == "dev.calendarquiet.desktop"
+                      print("Window owner matches Time Left bundle: \(identified)")
                       print("Time Left opened a \(width) × \(height) window")
                       exit(0)
                   }
@@ -283,7 +298,7 @@ jobs:
           if [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             scripts/check-desktop-upgrade.sh check "$state"
           fi
-      - name: Render the installed timer and first-run Devices controls in both themes
+      - name: Render the installed timer, Devices and synthetic System history in both themes
         if: inputs.tag == 'source' && matrix.previous == 'universal'
         run: |
           set -euo pipefail
