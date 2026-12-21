@@ -1,6 +1,8 @@
 # Time Left 0.9.7 verification
 
-**Pre-release checks, 21 December 2026.** Source work began at [GitHub main `1bc5c49`](https://github.com/A-K-6/time-left/commit/1bc5c49d2edce8725f4760f28cbe031f7d989bcf), checked against the public ref. The 0.9.6 tag resolves to [`6f83715`](https://github.com/A-K-6/time-left/commit/6f837154462c2e072164a996fea39f885ccff2fc). Release versions are Android code 24, desktop 0.9.7, Mac build 16 and Debian 0.9.7-1.
+**[Stable release](https://github.com/A-K-6/time-left/releases/tag/v0.9.7) · 21 December 2026, 10:09 UTC.** All packages came from [`12e82e3`](https://github.com/A-K-6/time-left/commit/12e82e3f73ed1805461cc63df96296a6f0e6505d). [Package verification](#published-packages) · [Device limits](#remaining-device-checks)
+
+Source work began at [GitHub main `1bc5c49`](https://github.com/A-K-6/time-left/commit/1bc5c49d2edce8725f4760f28cbe031f7d989bcf), checked against the public ref. The 0.9.6 tag resolves to [`6f83715`](https://github.com/A-K-6/time-left/commit/6f837154462c2e072164a996fea39f885ccff2fc). Release versions are Android code 24, desktop 0.9.7, Mac build 16 and Debian 0.9.7-1.
 
 All usage, identities, browser domains and permissions in these checks belonged to disposable fixtures. The tests used private displays, isolated profiles and synthetic peers. No personal usage history or system permission changes were needed.
 
@@ -53,20 +55,20 @@ A simulated process exit between date writes left a peer with 11 s on both days.
 
 **Recovery and privacy.** Checks include source failure versus zero, interrupted files, corrupt local and peer reports, unavailable marks, partial deletion, 30-day local retention, seven sender dates on either side of local midnight, stale frames after revocation and re-enabling, and retry after transient storage or pairing errors. A disconnected peer can retain a copy until contact or expiry. A remote withdrawal cannot guarantee erasure on unwritable storage. A failed removal is retried and hidden in memory. An unremoved file may be visible again after process death until the next successful reconciliation or expiry.
 
-## Coverage by platform
+## Local coverage by platform
 
 | Environment | Result and boundary |
 | --- | --- |
 | Android JVM | 92 tests, 0 skipped. Native-graphics Robolectric with simulated Usage Access, events, jobs, lifecycle and storage. Instrumentation compiled only. |
 | Android 13–16 matrix | 279 checks, 0 skipped. 192 collector, 60 UI, 8 linked-report renders, 4 layout renders and 15 pure checks. This overlaps the ordinary JVM suite. |
 | Desktop | Swing and Robot on private Xvfb with Openbox. Normal and enlarged text, light and dark, narrow and wide, app and site tabs, changed rank while marking, local and linked dates, recovery, setup and deletion. Openbox’s Alt gestures were moved to Super in the disposable test configuration so the app could receive Alt-drag and Escape. |
-| Linux x86-64 | Both tar and Debian packages ran. Checked native binaries, JAR equality, recovery of an expired focus exactly once, existing history, presets, calendar and update choice. Quiet duplicate launch credited one real X11 interval in each package, 5,078 and 5,077 ms. Lock and opt-out stopped credit. |
+| Linux x86-64 | Both tar and Debian packages ran. Checked native binaries, JAR equality, recovery of an expired focus exactly once, existing history, presets, calendar and update choice. A duplicate quiet launch credited one real X11 interval in each locally built package, 5,078 and 5,077 ms. Lock and opt-out stopped credit. |
 | Linux helpers | A separate real X11 helper run credited 5,076 ms to one class. Lock services were simulated. Helper failure and blocked storage each backed off about 60 s and credited only 5,000 ms after recovery. 1,011 interval checks across 604 JDK zones included 407 offset transitions. A private GNOME Shell session exposed the test application and withdrew access on extension disable. Panel, XEmbed and Evolution calendar checks passed. |
-| Mac | The production history SQL ran against in-memory SQLite, including overlapping local rows, nested rows, remote exclusion and a 600 ms visit. A source fixture checked the helper’s 15 input kinds. No native Swift compile, Mac permissions, login, sleep or UI run here. |
+| Mac | The production history SQL ran against in-memory SQLite, including overlapping local rows, nested rows, remote exclusion and a 600 ms visit. A source fixture checked the helper’s 15 input kinds. The separate [Mac workflow](#mac-installers) built and launched the native packages. |
 | Browsers | 45 companion and 4 GNOME JavaScript tests, 0 skipped. Disposable Chromium and Firefox desktop profiles exercised the real extension, token controls, enabled, paused, resumed and forgotten states, the receiver and reopening. The Android Firefox path used controlled APIs only. |
 | Python | 8 workflow, 5 foreground helper, 8 Bluetooth and 3 system history checks, 0 skipped. |
 
-In Chromium, measured foreground intervals of 2,317 and 1,446 ms saved 2,313 and 1,444 ms. The private window did not change normal-site totals. Two sealed packets survived an offline interval. Opening another window and restarting the receiver preserved the local mark. After a full browser restart, 2,363 ms measured externally yielded 2,356 ms. Browser events and the external clock are asynchronous. Firefox’s final 7,974 ms contained only the test domain. No test found a saved full URL, page title or private domain.
+In the initial Chromium run, measured foreground intervals of 2,317 and 1,446 ms saved 2,313 and 1,444 ms. The private window did not change normal-site totals. Two sealed packets survived an offline interval. Opening another window and restarting the receiver preserved the local mark. After a full browser restart, 2,363 ms measured externally yielded 2,356 ms. Browser events and the external clock are asynchronous. Firefox’s final 7,974 ms contained only the test domain. No test found a saved full URL, page title or private domain.
 
 The [phone](site/screenshots/0.9.7/phone-review.png) and [desktop](site/screenshots/0.9.7/day-review.png) examples use synthetic data. Inspected phone widths included 320, 360 and 392 dp, the tablet was 1,120 × 780 dp, and a narrow desktop review was 540 × 520. Additional views used 170% Android text and 150% desktop scale.
 
@@ -119,11 +121,49 @@ For the additional impairment and mixed-library runs, set `TL_NETEM_IMAGE` to a 
 
 Regression fixtures live in [Android collector tests](app/src/uiTest/kotlin/dev/calendarquiet/usage), [Android report UI](app/src/uiTest/kotlin/dev/calendarquiet/ScreenReviewTest.kt), [desktop day review](desktop/src/test/kotlin/dev/calendarquiet/desktop/DayReviewTest.kt), [exchange integrity](core/src/test/kotlin/dev/calendarquiet/core/ReportIntegrityTest.kt), [site receiver](core/src/test/kotlin/dev/calendarquiet/core/SiteBridgeTest.kt) and [companion tests](browser-extension/tests). The four-SDK rerun, end-to-end trace, actual browser profiles and multi-process upgrade runs used additional local fixtures. Their counts are separate from the repository’s default checks.
 
-## Local build and release gates
+## Local build
 
 The full and branch-specific offline selections passed. Clean release preparation reran 189 core and 147 desktop tests with 0 skipped, compiled Android instrumentation and built the desktop distribution, unsigned Android bundle and five unsigned APKs. Debug and release lint each had 0 errors and the same 21 warnings as the previous build. All four ABI payloads and the universal payload matched the default build. The five APKs kept the 0.9.6 package ID, permission set, minimum API 33, target 36 and per-file native architectures. Each passed 16 KiB alignment. All three companion archives passed integrity and contents checks.
 
-- Physical Android phone and tablet acceptance remains open. This host could not open a disposable emulator through the device service. On an authorized build, run instrumentation and verify the 0.9.6 upgrade, Usage Access, split-screen event ordering, unlock, scheduled work, restart, widgets, alarms, calendar and Firefox for Android.
+## Published packages
+
+All 15 packages and the [checksum list](https://github.com/A-K-6/time-left/releases/download/v0.9.7/SHA256SUMS.txt) were downloaded anonymously. Their bytes matched the staged files. The stable GitHub release matched the reviewed notes, all 16 names, sizes and digests. The [tagged source archive](https://github.com/A-K-6/time-left/archive/refs/tags/v0.9.7.tar.gz) matched all 329 tracked files and their executable flags. The previous 13 releases kept all 130 asset IDs, names, sizes and digests.
+
+The release readers from 0.9.5, 0.9.6 and 0.9.7 processed the public GitHub feed. All three found 0.9.7 for Android, Mac and Linux when upgrading from 0.9.6. None offered a repeat update for 0.9.7. The packaged 0.9.6 and 0.9.7 readers also fetched the live feed directly. The response was 281,166 bytes, within their 2 MiB limit.
+
+The [website deployment](https://github.com/A-K-6/time-left/actions/runs/50777631086) published the [0.9.7 download page](https://a-k-6.github.io/time-left/#download) from [the measured sizes commit](https://github.com/A-K-6/time-left/commit/10256dc3538931e706c57742ae8660db25706341). All 32 served site files matched the repository byte for byte. All 26 external links responded, including all 16 published assets. An offline Chromium run checked the timer, the new phone and desktop screenshots and help links at 320, 392, 768 and 1,350 px. With JavaScript off at 360 px, the screenshots and downloads remained available.
+
+### Android and companions
+
+The universal APK downloaded through the [live website](https://a-k-6.github.io/time-left/#download) matched the public checksum and identified itself as `dev.calendarquiet`, version 0.9.7 (24). Its signature verified for Android 13–16 with the same certificate as 0.9.6.
+
+All five production APKs kept the same signer, package ID and permission set. Each passed signature verification for API 33 through 36, 16 KiB alignment and a comparison with its unsigned payload. The universal APK contained all four architectures and each smaller APK contained its named architecture. Five notification and widget layouts and four other compiled XML resources matched 0.9.6 byte for byte. The debug app and instrumentation APKs also built.
+
+Eight additional Robolectric checks passed with zero skips. They compared the signed 0.9.6 and 0.9.7 archive metadata and reopened disposable profiles with saved approvals, local marks and reports. The separate profile migration and 40-second replay above also passed on the release commit. Android execution used JVM simulations.
+
+The three published companion ZIPs matched the tested archives byte for byte. In the Chromium rerun, the packaged extension recorded 2,309 and 1,443 ms for timed visits of 2,310 and 1,445 ms. A private window left the totals unchanged. After a browser restart the companion recorded 2,357 ms for a measured 2,361 ms. Firefox desktop saved only the test domain. Disabling the GNOME extension withdrew access to the foreground app.
+
+### Linux packages
+
+The [Linux workflow](https://github.com/A-K-6/time-left/actions/runs/50774153558) built and launched both Debian and portable packages on native x86-64 and ARM64. Each of the four Linux packages and three Mac installers matched the tested build across all 3,815 entries in 19 JARs, including 208 desktop and 116 core entries. All six downloaded workflow archives, including the two Mac screenshot sets, matched GitHub’s reported SHA-256 digests.
+
+In a network-isolated Ubuntu container, dpkg installed 0.9.6, upgraded to 0.9.7 and removed the package. The app retained history, presets, calendar choice and update preference. An expired timer completed once. Removing the app removed its launcher and kept the profile. Both published x86-64 packages also ran in private X11 sessions. A duplicate background launch counted one interval in each, 5,076 ms in the portable package and 5,061 ms in the Debian package. Simulated lock and opt-out stopped credit.
+
+A separate test switched between two X11 windows in a disposable session. It covered two editor intervals and one browser interval, then simulated a lock. The portable app saved 10,132 ms for Editor and 5,061 ms for ExampleBrowser. The Debian app saved 10,136 and 5,062 ms. Recording was turned off before reopening both apps. The [History screen after restart](docs/images/0.9.7/linux-restart.png) showed both rows, 15 s of screen time, 10 s for the marked editor, no site measurement and zero focus sessions.
+
+In a second run, History stayed open during a simulated unlock and a switch to a third X11 window. [Terminal appeared automatically](docs/images/0.9.7/linux-live.png) with 5 s. Both packages showed 20 s of screen time. Clearing the editor mark in the table changed the distracting total to zero and kept all three app durations. The portable and Debian totals on disk were 20,237 and 20,241 ms respectively. The windows had synthetic titles and classes. Only the classes appeared in the saved reports.
+
+The 96 Android and Linux scenarios above ran again with the release commit, using the published 0.9.7 x86-64 archive in both rows that called for it. All passed. These clients exchanged data over isolated Docker networks. Bluetooth transport was simulated.
+
+### Mac installers
+
+The [Mac workflow](https://github.com/A-K-6/time-left/actions/runs/50774152736) built 0.9.7 (build 16, installer 0.9.7.16). All ten installation and launch jobs passed. They covered a fresh install, upgrades from 0.8.0, 0.9.0, 0.9.2, 0.9.3, 0.9.4, 0.9.5 and 0.9.6, plus universal-to-native upgrades on Apple silicon and Intel. Each native job also rejected the wrong architecture and exercised quiet startup. The packages contained the expected CPU slices and launchers. The calendar, Bluetooth and panel helpers passed ad hoc signature checks.
+
+The foreground helper returned a valid response shape on the runners. An empty response was allowed. All 12 light and dark captures of the timer and first-run Devices dialog were inspected, including both narrow timer views. These checks do not establish live Mac app attribution or screen time accuracy. The installers are unsigned and unnotarized.
+
+## Remaining device checks
+
+- Physical Android phone and tablet acceptance remains open. This host could not open a disposable emulator through the device service. Run instrumentation and verify the 0.9.6 upgrade, Usage Access, split-screen event ordering, unlock, scheduled work, restart, widgets, alarms, calendar and Firefox for Android.
 - Exercise real Bluetooth radios, consumer LAN roaming, sleep, wake, idle and lock on devices. Verify GNOME Wayland and X11 on a normal desktop and the packaged Mac helpers, privacy prompts, system history, menu bar and login on both Mac architectures. Other Wayland compositors remain unsupported for app attribution.
 
-See the [publication report on main](https://github.com/A-K-6/time-left/blob/main/VERIFICATION_0.9.7.md) for final package checks. Upgrade Time Left before the companion and use the [compatibility guidance](RELEASE_0.9.7_NOTES.md#upgrade-guidance).
+Upgrade Time Left before the companion and use the [compatibility guidance](RELEASE_0.9.7_NOTES.md#upgrade-guidance).
