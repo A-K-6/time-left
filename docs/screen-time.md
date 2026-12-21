@@ -1,6 +1,6 @@
 # Review screen time in Time Left
 
-[0.9.11 candidate](../RELEASE_0.9.11_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.10](https://github.com/A-K-6/time-left/blob/v0.9.10/docs/screen-time.md) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
+[0.9.11 release notes](../RELEASE_0.9.11_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.10](https://github.com/A-K-6/time-left/blob/v0.9.10/docs/screen-time.md) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
 
 On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 

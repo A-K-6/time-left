@@ -1,14 +1,14 @@
 # Android guide
 
-[0.9.10 release notes](../RELEASE_0.9.10_NOTES.md) · [Stable downloads](../README.md#download) · [0.9.11 candidate](../RELEASE_0.9.11_NOTES.md)
+[0.9.11 release notes](../RELEASE_0.9.11_NOTES.md) · [Stable downloads](../README.md#download) · [Verification](../VERIFICATION_0.9.11.md)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-x86.apk)
 
 ## After a restart
 
@@ -22,9 +22,19 @@ The timer opens on **Today**. Pick a duration under **Start focus**. Pause and r
 
 If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over.
 
-Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. Usage Access provides app time. **Open Chrome usage** opens Digital Wellbeing, where you may be able to choose **Show sites**. Those figures stay in Android. [0.9.10 phone settings](../site/screenshots/0.9.10/phone-usage.png) · [0.9.10 tablet settings](../site/screenshots/0.9.10/tablet-usage.png)
+Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. Usage Access provides app time.
 
-In **0.9.11**, choose **Manage → Set up Chrome time** for future estimates inside **Review → Sites**. This optional Accessibility service starts off and needs separate consent. Keep Chrome in your preferred language. Time Left counts only when the visible toolbar confirms a regular tab. If sites are missing, pin **Share** beside Chrome’s address bar. Chrome totals stay on this device. You can stop or delete them in **Manage**. [Setup, limits and Firefox options](screen-time.md#android)
+### Chrome time
+
+Choose **Manage → Set up Chrome time**. Read the [disclosure](../site/screenshots/0.9.11/chrome-setup.png). If you agree, enable **Time Left · Chrome time** in Android Accessibility. This starts off, including on upgrade. No extension is needed.
+
+Browse in a regular Chrome tab with the address bar visible, then return to **Review → Sites**. Check a domain to mark it distracting. Keep Chrome in your preferred language. If sites are missing, press and hold Chrome’s toolbar shortcut and choose **Edit shortcut → Share this page**. You do not need to share anything. Time Left pauses when it cannot identify a regular tab.
+
+Estimates start after setup and stay on this device. Use **Manage** to stop or delete Chrome time. **Open Chrome usage** still opens Android’s separate Digital Wellbeing report where available. [Setup, limits and Firefox options](screen-time.md#android)
+
+[Phone report](../site/screenshots/0.9.11/phone-sites.png) · [Tablet report](../site/screenshots/0.9.11/tablet-sites.png) · Both examples use synthetic sites.
+
+### App history and devices
 
 **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 

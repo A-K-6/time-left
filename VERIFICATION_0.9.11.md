@@ -2,16 +2,49 @@
 
 Based on `bdaa607ca7c54213fe4663e7c91cccf7045db6cf`, the verified 0.9.10 source and documentation. Android code 28, Mac build 20. [Setup](docs/screen-time.md#android) · [Release notes](RELEASE_0.9.11_NOTES.md) · [Release gates](docs/releasing.md)
 
-## What ran
+## Release checks
+
+[Time Left 0.9.11](https://github.com/A-K-6/time-left/releases/tag/v0.9.11) was published on 2026-12-21 at 20:20:46 UTC from [`fae2b6f3f`](https://github.com/A-K-6/time-left/commit/fae2b6f3f9acf5f04f0de5e165919755622bd528). Android uses code 28, Debian uses 0.9.11-1 and the Mac installer is 0.9.11.20.
+
+### Signed Android upgrade
+
+All five APKs have the same signer as the stable 0.9.10 download. Verified signatures for API levels 33 through 37, 16 KiB alignment, the four CPU lists and every unsigned payload entry. Checked the packaged privacy text, Chromium license and accessibility metadata. The universal build includes all four architectures. Each smaller APK includes just the advertised one.
+
+On a new Android 17 phone emulator with Chrome 149, installed the published 0.9.10 universal APK and upgraded it in place with the staged 0.9.11 universal APK. Read back the installed APK on each side and compared its SHA-256 digest. The app ID, UID, first install time, calendar and notification grants, Usage Access, marked app, app saving, explicit calendar selection, update checks and 15-minute reminder setting survived. Sharing and Chrome time stayed off.
+
+- Chrome time had no entry for the site visited before the upgrade. Cancelling setup left it off. After agreeing in **Manage** and granting access in Android Settings, two regular domains earned eight seconds each. An Incognito site was absent. Marking one regular domain changed the distracting subtotal from zero to eight seconds. Stopping held the total at 16 seconds through another regular visit. Deletion cleared the site totals and kept the marked app.
+- A separate debug test app created two synthetic busy events with no calendar alarms. A scheduled Time Left notification arrived in the background for a meeting just after midnight. **Done** cleared the alert. Both events were unchanged. The home widget kept the paused 24:55 timer through the upgrade and the reminder, then resumed and paused at 24:49. The app showed the same value.
+
+On a disposable Android 16 tablet, the published 0.9.10 app offered **View 0.9.11 on GitHub**. Upgraded the universal APK to the public x86-64 download. Its installed bytes matched the download, the UID and first install time were unchanged, and Setup showed **Up to date**.
+
+With Chrome 133 in Spanish, the toolbar shortcut off and no Usage Access, the two regular domains earned six and eight seconds. The Incognito site was absent. After revocation in Android Settings, Manage showed recording paused and a new regular visit left the 14-second report and six-second mark unchanged. Chrome deletion cleared the report.
+
+### Build and desktop checks
+
+- Two clean preparations of the tagged source produced identical SHA-256 digests for all five unsigned APKs and the unsigned app bundle. The compiled service requests window-state and view-focus events from `com.android.chrome` only. The set of 17 requested Android permissions is unchanged from 0.9.10. The new service requires a separate Android Accessibility grant.
+- Both [Linux jobs](https://github.com/A-K-6/time-left/actions/runs/50875249258) passed on native x86-64 and ARM64. The DEB and portable archive carried 130 identical shared files per architecture. Checked the runtimes, launchers and all 19 JARs in each Linux and Mac package. The two project JARs differed in archive metadata, with identical entry names and contents. In an isolated Ubuntu install, upgrading 0.9.10-1 to 0.9.11-1 recovered a finished focus once, kept the timer settings, marked app, calendar and update choice, and preserved user data on removal.
+- On Linux x86-64, used the DEB and portable builds’ packaged readers with Chrome 143 and Firefox 161 in disposable profiles. Switched tabs, returned to a site and opened a private window. Both readers reported busy while the databases had active journals. After browser exit, both matched the two regular domains’ measured totals to the millisecond. The private domain was absent. Database hashes stayed unchanged.
+- With sharing already on, compared the outgoing report from a 0.9.10 profile before and after the upgrade, a new local Chrome visit, restart and deletion. The bytes stayed identical. The listener also accepted a five-second visit once per unique delivery across the upgrade. These listener checks used the companion script with simulated browser APIs.
+- Ran the packaged foreground probe on a private GNOME Shell 50.1 Wayland display with user extensions disabled and a virtual keyboard. It identified Calculator and Text Editor, paused for a simulated lock, resumed on unlock and returned no app after a minute of actual idle time.
+- All 15 [Mac jobs](https://github.com/A-K-6/time-left/actions/runs/50875254738) passed. Three jobs initially received no hosted runner. Retried just the unassigned jobs, with the same commit and artifacts. Checks included a fresh install, upgrades from 0.8.0, 0.9.0 and 0.9.2–0.9.10, native and universal packages, the launcher, three helpers and bundled runtimes. Inspected timer, settings, reminders, Devices and history views on Apple silicon and Intel. Both light and dark sets contained all eight views on each architecture. Height varied with the runner’s available display. The packages lack Developer ID signing and notarization.
+- Reused the workflow archives downloaded during inspection when a repeat Mac transfer slowed. Rechecked the source workflow, commit, job results, artifact IDs, sizes and GitHub SHA-256 digests before staging. All seven native packages matched the inspected bytes. Checked the packaged companion scripts and manifests against the tagged source.
+
+### Public downloads and updates
+
+Downloaded all five APKs, four Linux packages, three Mac installers, three extension ZIPs and the [checksum file](https://github.com/A-K-6/time-left/releases/download/v0.9.11/SHA256SUMS.txt) anonymously. All 16 files matched staging. GitHub’s release metadata and file digests matched too. The tag and all 386 files and executable flags in the public source archive matched Git. The previous 17 releases and 194 assets were unchanged.
+
+Checked the live release feed using packaged 0.9.10 and 0.9.11 code. The Android, Linux and Mac update checks offered 0.9.11 to 0.9.10 and suppressed an offer at 0.9.11.
+
+## Local checks
 
 | Environment | Result |
 | --- | --- |
 | Linux, JDK 17, private Xvfb display with a window manager | 205 core and 179 desktop tests passed, zero skipped. The foreground, browser history, system history and workflow fixtures passed. The installed desktop history probe passed with disposable databases. |
 | Android | 156 JVM and Compose tests passed with the UI suite enabled, zero skipped. The new service and toolbar tests ran on simulated APIs 33 and 35. The Android 15 emulator passed all 34 instrumentation checks. |
 | Optional integrations | 45 browser companion tests and 4 GNOME tests passed. Nearby sync, simulated Bluetooth transport and the three-client linked-device test passed on isolated local Docker networks. The EDS calendar, panel notifications and XEmbed recovery checks passed. |
-| Unsigned rehearsal | Both Android lints had zero errors and 20 warnings each on existing preferences and URI calls. The unsigned bundle, default APK and four processor APKs built. All split payload checks passed. The two app versions and test APK used the same local debug certificate for device checks. |
+| Unsigned rehearsal | Both Android lints had zero errors and 20 warnings each on existing preferences and URI calls. The unsigned bundle, default APK and four processor APKs built. All split payload checks passed. The local upgrade rehearsals used the same debug signer for both app versions and the test APK. |
 
-## Disposable devices
+## Debug builds on disposable devices
 
 Fresh x86_64 emulators only. The Chrome profiles had no signed-in account. Synthetic pages on a loopback server used different `.localhost` names, paths, query and fragment markers, links, an input and a decoy page element named `url_bar`. Checks included the visible report and the app’s private daily aggregates. The Chrome files contained a date, last save time and domain totals with empty app and screen fields. No raw address, path, query, page text or visit list appeared.
 
