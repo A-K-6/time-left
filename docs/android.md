@@ -1,14 +1,14 @@
 # Android guide
 
-[0.9.7 release notes](../RELEASE_0.9.7_NOTES.md) · [Stable downloads](../README.md#download)
+[0.9.8 release notes](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-x86.apk)
 
 ## After a restart
 
@@ -24,7 +24,7 @@ If you have 45 minutes until a meeting, choose **45 min** for one continuous foc
 
 Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. [Screen time and browser setup](screen-time.md)
 
-In 0.9.7, **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
+**Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 
 ![Phone review showing screen time and separate marked app and site totals with synthetic data](../site/screenshots/0.9.7/phone-review.png)
 

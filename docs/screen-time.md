@@ -1,6 +1,6 @@
 # Review screen time in Time Left
 
-[0.9.8 test candidate](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
+[Time Left 0.9.8](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
 
 On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 
@@ -53,6 +53,8 @@ To compare with Apple’s own report, open **History**. If there is a device men
 | [12](https://support.apple.com/en-gb/guide/mac-help/mchle4e2edfe/12.0/mac/12.0) | **System Preferences → Screen Time → Options → Turn On** |
 
 Use the Mac for a while, then open [App & Website Activity](https://support.apple.com/en-gb/guide/mac-help/mchle37ec855/27/mac/27) or **App Usage** on older versions. If there is a Device menu, pick this Mac. You can leave **Share across devices** off. Earlier dates may be empty.
+
+![Mac System history setup with instructions for macOS 27 and sample data](../site/screenshots/0.9.8/mac-history.png)
 
 Return to Time Left and choose **Read app usage**. Opening Settings alone starts no read. The preview shows local app intervals that macOS makes available. Overlapping visits to the same app count once. Missing names fall back to app IDs. The source is undocumented and can differ from Apple’s report even when Apple shows activity.
 

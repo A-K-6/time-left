@@ -1,6 +1,6 @@
 # Time Left 0.9.8 verification
 
-**Test branch only.** [0.9.7](https://github.com/A-K-6/time-left/releases/tag/v0.9.7) remains the public release. The candidate starts from [main at 544fd50](https://github.com/A-K-6/time-left/commit/544fd5009363fe1cc364ac97200f59161a70e518). The Mac short version is 0.9.8, build 17, installer 0.9.8.17. Android code 25 and the companion manifest use the same release version.
+**Pre-release checks · 21 December 2026.** See the [publication report on main](https://github.com/A-K-6/time-left/blob/main/VERIFICATION_0.9.8.md) for final package verification. Development began at [main at 544fd50](https://github.com/A-K-6/time-left/commit/544fd5009363fe1cc364ac97200f59161a70e518). The Mac short version is 0.9.8, build 17, installer 0.9.8.17. Android code 25 and the companion manifest use the same release version.
 
 The reported message could represent several errors. It did not establish whether Apple’s activity reporting was off, the local data was protected or macOS supplied an incompatible file. All tests here used generated data. None read a personal Mac database or granted system access.
 
@@ -42,7 +42,7 @@ For that attempt, Time Left holds a shared lock, checks that the log, index and 
 - Synthetic dialogs exercised version-specific instructions for macOS 12, 13, 14, 15, 26 and 27. Light, dark, minimum-size and 150% renders were inspected. Narrowing the dialog could briefly clip the activation step. The three shorter steps fit on the first frame. A delayed result after switching tabs or returning from Settings used to obscure a newer read. The new tests reject that result and check that periodic retries stop on denial. The preview has no editable marks. Keyboard selection follows the app when the order changes.
 - The local upgrade check used the checksum-verified 0.9.7 Mac installer’s Java libraries to save two Editor visits of 2 s and 3 s, plus 500 ms of marked Notes time. The candidate read 5.5 s of saved time, 500 ms distracting and the original opt-out choices. Both saved files remained byte-for-byte identical. The fixture refused to seed an existing screen time folder.
 
-## Mac checks
+## Mac checks before the release build
 
 The [first Mac build](https://github.com/A-K-6/time-left/actions/runs/50786232348) caught an invalid resource seal when the installer removed a runtime for the smaller package. The launcher’s ad hoc signature also covers the bundle’s resources. [The fix](https://github.com/A-K-6/time-left/commit/83872546d4f0e8ae2deae9afbdfcb1c03ec2583b) signs each variant after assembly and verifies the bundle before packaging and after installation.
 
@@ -55,7 +55,7 @@ The [candidate workflow](https://github.com/A-K-6/time-left/actions/runs/5079166
 - Both processors passed quiet login, menu bar and sync startup, duplicate launch, manual reopen, interrupted activation and opt-out checks. A separate launchd check confirmed the expected bundle ID with no active window.
 - Each Mac rendered 12 views in light and dark themes. The six System history views per Mac use an injected macOS 27 version, simulated denial and sample app rows. Native window identity and the installed reader were tested separately. The renders do not prove access to protected Apple records.
 
-The [source checked on Mac](https://github.com/A-K-6/time-left/commit/28950df6c9a776c29c230630a21d8207dd2cfaa6) produced the following test installers. The downloaded archives matched GitHub’s digests and each extracted package matched the build log. All three contained the expected launcher and three helpers for their target processors. All 3,824 entries across 19 Java libraries in each installer matched the locally tested files, including the SQL resource. The eight-app replay, peer switch and GNOME cases also passed on Linux using libraries from the universal, Apple silicon and Intel packages respectively.
+The [source checked on Mac](https://github.com/A-K-6/time-left/commit/28950df6c9a776c29c230630a21d8207dd2cfaa6) produced the following **test installers**. Use the [release checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.8/SHA256SUMS.txt) for public downloads. The downloaded archives matched GitHub’s digests and each extracted package matched the build log. All three contained the expected launcher and three helpers for their target processors. All 3,824 entries across 19 Java libraries in each installer matched the locally tested files, including the SQL resource. The eight-app replay, peer switch and GNOME cases also passed on Linux using libraries from the universal, Apple silicon and Intel packages respectively.
 
 | Test installer | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -82,6 +82,6 @@ python3 -IB scripts/check-system-history.py --mac-app "/Applications/Time Left.a
 
 ## Remaining device checks
 
-Use a disposable macOS 27 account with the installed candidate. Follow the [Mac setup guide](docs/screen-time.md#system-history-on-mac). Verify the shortcut opens the intended pane, then compare Apple’s report for this Mac and date after using two test apps. Check recovery after returning to Time Left, quiet startup, reopening the running app from Finder and an upgrade from 0.9.7. Exercise protected, accessible and absent data where available. Do not copy the history database or include personal app lists in a report.
+Use a disposable macOS 27 account with the installed release. Follow the [Mac setup guide](docs/screen-time.md#system-history-on-mac). Verify the shortcut opens the intended pane, then compare Apple’s report for this Mac and date after using two test apps. Check recovery after returning to Time Left, quiet startup, reopening the running app from Finder and an upgrade from 0.9.7. Exercise protected, accessible and absent data where available. Do not copy the history database or include personal app lists in a report.
 
-Actual macOS privacy decisions, the records available on a specific machine and agreement with Apple’s report remain unverified. A file permission test cannot stand in for macOS privacy controls. A stable release requires the [separate release checks](docs/releasing.md) and authorization.
+Actual macOS privacy decisions, the records available on a specific machine and agreement with Apple’s report remain unverified. A file permission test cannot stand in for macOS privacy controls. See the [release checklist](docs/releasing.md).
