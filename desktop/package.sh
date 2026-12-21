@@ -78,6 +78,7 @@ else
         mkdir -p "$runtime"
         tar -xzf "$cache/$file" -C "$runtime" --strip-components=1
         test -x "$runtime/Contents/Home/bin/java"
+        xcrun lipo "$runtime/Contents/Home/lib/libjli.dylib" -verify_arch "$name"
     done
     # Signing the main executable also seals the bundle. Finish all nested code and resources first.
     xcrun lipo -create "$build/TimeLeft-arm64" "$build/TimeLeft-x86_64" -output "$contents/MacOS/TimeLeft"

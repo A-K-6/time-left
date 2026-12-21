@@ -235,6 +235,7 @@ jobs:
                 continue
               fi
               lipo "$app/Contents/runtime-$cpu/Contents/Home/bin/java" -verify_arch "$cpu"
+              lipo "$app/Contents/runtime-$cpu/Contents/Home/lib/libjli.dylib" -verify_arch "$cpu"
               for helper in "${helpers[@]}"; do
                 lipo "$app/Contents/MacOS/$helper" -verify_arch "$cpu"
                 if [[ -n "$CPU" ]]; then test "$(lipo -archs "$app/Contents/MacOS/$helper")" = "$CPU"; fi
@@ -286,6 +287,9 @@ jobs:
                   if check.terminationStatus == 0 {
                       let app = NSRunningApplication(processIdentifier: pid.int32Value)
                       let identified = app?.bundleIdentifier == "dev.calendarquiet.desktop"
+                      if ProcessInfo.processInfo.environment["SOURCE_TAG"] == "source" && !identified {
+                          continue
+                      }
                       print("Window owner matches Time Left bundle: \(identified)")
                       print("Time Left opened a \(width) × \(height) window")
                       exit(0)
