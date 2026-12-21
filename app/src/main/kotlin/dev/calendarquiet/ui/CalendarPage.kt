@@ -86,6 +86,7 @@ internal fun CalendarPage(
     reminderAccess: Boolean, calendars: List<CalendarSource>,
     modifier: Modifier, onRequestAccess: () -> Unit, onEditRule: (Rule) -> Unit, onOpenTimer: () -> Unit,
     onChooseCalendars: () -> Unit, onRefreshCalendars: () -> Unit,
+    openCalendarAt: Long?, onCalendarOpened: () -> Unit,
 ) {
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var view by rememberSaveable { mutableStateOf("day") }
@@ -134,12 +135,25 @@ internal fun CalendarPage(
         }
     }
     val dayEvents = eventsByDay[date].orEmpty()
-    var nowRequest by rememberSaveable { mutableIntStateOf(0) }
+    var scrollRequest by rememberSaveable { mutableIntStateOf(0) }
+    var reminderAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(openCalendarAt) {
+        if (openCalendarAt != null) {
+            selectedEvent = null
+            timerError = null
+            selectedDay = Instant.ofEpochMilli(openCalendarAt).atZone(zone).toLocalDate().toString()
+            view = "day"
+            reminderAt = openCalendarAt
+            scrollRequest++
+            onCalendarOpened()
+        }
+    }
     fun goToNow() {
         now = System.currentTimeMillis()
         selectedDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
         view = "day"
-        nowRequest++
+        reminderAt = null
+        scrollRequest++
     }
     fun openCalendarEditor(event: CalendarEvent? = null, at: Long? = null) {
         if (event != null && calendarCache.peekEvents(calendarWindow)?.contains(event) != true) {
@@ -168,7 +182,7 @@ internal fun CalendarPage(
             @Composable fun sources(modifier: Modifier) {
                 if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide)) {
-                        Text(if (short || LocalDensity.current.fontScale > 1.4f) "Calendars" else if (selectedCalendars == null) "All visible calendars · Change" else "${selectedCalendars!!.size} calendars selected · Change",
+                        Text(if (short || LocalDensity.current.fontScale > 1.4f) "Calendars" else if (selectedCalendars == null) "All visible calendars · Change" else "${calendarSelectionLabel(selectedCalendars!!.size)} · Change",
                             modifier = if (wide) Modifier else Modifier.fillMaxWidth())
                     }
                     IconButton(onClick = onRefreshCalendars, enabled = !loading) {
@@ -262,7 +276,8 @@ internal fun CalendarPage(
                         VerticalDivider()
                     }
                     DayTimelineView(dayEvents, date, zone, now, !loading && error == null,
-                        nowRequest = nowRequest, modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surface),
+                        scrollRequest = scrollRequest, reminderAt = reminderAt, onPositioned = { reminderAt = null },
+                        modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surface),
                         onAdd = { openCalendarEditor(at = it) }, onEvent = { selectedEvent = it })
                 }
             }

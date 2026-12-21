@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.CalendarSource
 import dev.calendarquiet.core.selectCalendarSources
 
+internal fun calendarSelectionLabel(count: Int) = if (count == 1) "1 calendar selected" else "$count calendars selected"
+
 @Composable
 internal fun CalendarSourcesDialog(
     calendars: List<CalendarSource>, selected: Set<Long>?, loading: Boolean, error: String?, saving: Boolean,
@@ -24,7 +26,7 @@ internal fun CalendarSourcesDialog(
     SettingsPanel("Calendar sources", onDismiss) {
         LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                Text("Used by Calendar and Timer suggestions. Quiet rules keep their own selections.", style = MaterialTheme.typography.bodyMedium)
+                Text("Used by Calendar, timer suggestions and event reminders. Quiet rules keep their own selections.", style = MaterialTheme.typography.bodyMedium)
                 Text("Account names identify Google, device and other calendars.", style = MaterialTheme.typography.bodySmall)
                 if (google.isNotEmpty()) TextButton(onClick = { onSelect(google) }, enabled = !saving && !loading && error == null) {
                     Text("Use Google calendars")
@@ -32,12 +34,13 @@ internal fun CalendarSourcesDialog(
                 TextButton(onClick = { onSelect(null) }, enabled = !saving && !loading && error == null) {
                     Text("Use all visible calendars")
                 }
-                Text(if (selected == null) "Following device visibility and sync settings" else "${chosen.size} calendars selected",
+                Text(if (selected == null) "Following device visibility and sync settings" else calendarSelectionLabel(chosen.size),
                     style = MaterialTheme.typography.labelMedium)
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!loading && error == null && missing.isNotEmpty()) Text(
-                    "${missing.size} saved calendar(s) are no longer available. Choose sources again.", color = MaterialTheme.colorScheme.error)
+                    if (missing.size == 1) "1 saved calendar is no longer available. Choose sources again."
+                    else "${missing.size} saved calendars are no longer available. Choose sources again.", color = MaterialTheme.colorScheme.error)
                 if (!loading && error == null && calendars.isEmpty()) Text("No calendars found on this device.")
             }
             items(calendars, key = { it.id }) { calendar ->

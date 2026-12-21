@@ -1,10 +1,16 @@
 package dev.calendarquiet.data
 
 import android.content.Context
+import dev.calendarquiet.core.EventReminders
 import dev.calendarquiet.core.Rule
 import dev.calendarquiet.core.MAX_SNOOZE_MINUTES
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class EventReminderSettings(
+    val enabled: Boolean = false,
+    val leadMinutes: Int = EventReminders.DEFAULT_LEAD_MINUTES,
+)
 
 /** Small local configuration; notification contents are never stored. */
 class Store(context: Context) {
@@ -17,6 +23,18 @@ class Store(context: Context) {
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
         set(value) { prefs.edit().putBoolean("enabled", value).commit() }
+
+    var eventReminders: EventReminderSettings
+        get() = EventReminderSettings(
+            prefs.getBoolean("event_reminders", false),
+            prefs.getInt("event_reminder_lead", EventReminders.DEFAULT_LEAD_MINUTES)
+                .takeIf { it in EventReminders.leadOptions } ?: EventReminders.DEFAULT_LEAD_MINUTES,
+        )
+        set(value) {
+            require(value.leadMinutes in EventReminders.leadOptions)
+            check(prefs.edit().putBoolean("event_reminders", value.enabled)
+                .putInt("event_reminder_lead", value.leadMinutes).commit()) { "Could not save event reminders." }
+        }
 
     fun rules(): List<Rule> {
         val raw = prefs.getString("rules", null) ?: return listOf(Rule(
@@ -58,14 +76,14 @@ class Store(context: Context) {
     }
 
     fun delivered(now: Long): Map<String, Long> = longMap("delivered").filterValues { it > now }
-    fun markDelivered(key: String, end: Long, now: Long) = putLongMap("delivered", delivered(now) + (key to end))
+    fun saveDelivered(values: Map<String, Long>) = putLongMap("delivered", values)
 
     private fun longMap(key: String): Map<String, Long> {
         val json = JSONObject(prefs.getString(key, "{}") ?: "{}")
         return json.keys().asSequence().associateWith { json.getLong(it) }
     }
     private fun putLongMap(key: String, values: Map<String, Long>) {
-        prefs.edit().putString(key, JSONObject(values).toString()).commit()
+        check(prefs.edit().putString(key, JSONObject(values).toString()).commit()) { "Could not save reminder history." }
     }
     private fun parseArray(raw: String): List<JSONObject> {
         val array = JSONArray(raw)

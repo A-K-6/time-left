@@ -40,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import dev.calendarquiet.R
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.automation.QuietNotificationListener
+import dev.calendarquiet.automation.ReminderNotifications
 import dev.calendarquiet.core.Rule
 import dev.calendarquiet.core.MAX_SNOOZE_MINUTES
 import dev.calendarquiet.core.CalendarSource
+import dev.calendarquiet.core.selectCalendarSources
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +55,14 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private data class InstalledApp(val packageName: String, val label: String)
-private data class Access(val calendar: Boolean, val reminders: Boolean, val snooze: Boolean, val exact: Boolean)
+private data class Access(val calendar: Boolean, val reminderAccess: ReminderNotifications.Access,
+    val snooze: Boolean, val exact: Boolean) {
+    val reminders get() = reminderAccess == ReminderNotifications.Access.READY
+}
 
 @Composable
-fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int = 0) {
+fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int = 0,
+    openCalendarAt: Long? = null, onCalendarOpened: () -> Unit = {}) {
     val app = context.quietApp
     var attempt by remember { mutableIntStateOf(0) }
     val startup by produceState<Result<Pair<List<Rule>, Updates>>?>(null, app, attempt) {
@@ -89,12 +95,12 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
             if (app.timers.nearby.enabled) runCatching { dev.calendarquiet.NearbyService.start(context) }
         }
     }
-    QuietContent(context, revision, onRequestAccess, openTimerRequest, ready.first, ready.second)
+    QuietContent(context, revision, onRequestAccess, openTimerRequest, openCalendarAt, onCalendarOpened, ready.first, ready.second)
 }
 
 @Composable
 private fun QuietContent(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int,
-    initialRules: List<Rule>, updates: Updates) {
+    openCalendarAt: Long?, onCalendarOpened: () -> Unit, initialRules: List<Rule>, updates: Updates) {
     val automation = context.quietApp.automation
     UpdateChecks(context, updates)
     val timerState by context.quietApp.timers.state.collectAsState()
@@ -109,8 +115,15 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     var enabled by remember { mutableStateOf(automation.store.enabled) }
     // Keep the draft identity stable so RuleEditor's saveable fields survive a window change.
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val editing = editingId?.let { id ->
+    // Keep an interrupted editor only for the lifetime of this draft. Closing it drops the holder.
+    val draftState = editingId?.let { key(it) { rememberSaveableStateHolder() } }
+    var interruptedPage by rememberSaveable { mutableStateOf<Int?>(null) }
+    val editing = editingId?.takeIf { interruptedPage == null }?.let { id ->
         rules.firstOrNull { it.id == id } ?: Rule(id = id, name = "", marker = "#focus", leadMinutes = 5)
+    }
+    fun openTab(destination: Int) {
+        if (destination == 2) interruptedPage = null
+        page = destination
     }
     var calendars by remember { mutableStateOf(calendarCache.peekSources().orEmpty()) }
     var calendarRevision by remember { mutableIntStateOf(0) }
@@ -133,6 +146,17 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             showingDevices = false
             showingPrivacyPolicy = false
             revealTimer = true
+        }
+    }
+    LaunchedEffect(openCalendarAt) {
+        if (openCalendarAt != null) {
+            if (editing != null) interruptedPage = page
+            page = 1
+            showingDevices = false
+            showingPrivacyPolicy = false
+            choosingCalendars = false
+            pendingAccess = null
+            error = null
         }
     }
 
@@ -203,6 +227,11 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     fun chooseCalendars() { choosingCalendars = true }
     fun refreshCalendars() { calendarCache.invalidate(); calendarRevision++ }
 
+    LaunchedEffect(calendarRevision) {
+        if (calendarRevision > 0 && automation.canSchedule)
+            withContext(Dispatchers.IO) { automation.reconcile(fromUi = true) }
+    }
+
     // Some calendar providers do not notify observers after a sync.
     LaunchedEffect(access.calendar, calendarRevision) {
         if (access.calendar) lifecycle.withVisibleUi {
@@ -219,20 +248,24 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                     automation.updateRules(transform)
                     automation.store.rules()
                 }
-                if (close) editingId = null
+                if (close) { editingId = null; interruptedPage = null }
             } catch (exception: Exception) { error = exception.message ?: "Could not save the rule." }
             finally { busy = false }
         }
     }
 
     BackHandler(editing != null) { editingId = null }
+    BackHandler(page == 1 && interruptedPage != null) {
+        page = interruptedPage ?: 2
+        interruptedPage = null
+    }
     BackHandler(page == 3 && editing == null) { page = 2 }
     val update = timerState.active == null && updates.offer != null
     Row(Modifier.fillMaxSize()) {
         val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
         val rail = with(LocalDensity.current) { window.width.toDp() >= 840.dp && window.height.toDp() >= 540.dp }
         if (rail && editing == null) {
-            Navigation(page, true, update) { page = it }
+            Navigation(page, true, update, ::openTab)
             VerticalDivider()
         }
         Scaffold(
@@ -272,14 +305,14 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                 }
             },
             bottomBar = {
-                if (!rail && editing == null) Navigation(page, false, update) { page = it }
+                if (!rail && editing == null) Navigation(page, false, update, ::openTab)
             }
         ) { padding ->
             val inset = Modifier.padding(padding).consumeWindowInsets(padding)
             val reading = inset.fillMaxWidth().wrapContentWidth().widthIn(max = 680.dp)
             val current = editing
             if (current != null) {
-                key(current.id) {
+                requireNotNull(draftState).SaveableStateProvider(current.id) {
                     RuleEditor(context, current, calendars.filter { it.includedByDefault }, busy, reading,
                         onSave = { edited -> editRules({ old -> old.filterNot { it.id == edited.id } + edited }, close = true) },
                         onDelete = { editRules({ old -> old.filterNot { it.id == current.id } }, close = true) },
@@ -315,10 +348,11 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                 1 -> tabs.SaveableStateProvider("calendar") {
                     CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
                         access.snooze, access.reminders, calendars, inset, onRequestAccess = { requestAccess("calendar") },
-                        onEditRule = { editingId = it.id }, onOpenTimer = { page = 0 },
+                        onEditRule = { interruptedPage = null; editingId = it.id }, onOpenTimer = { page = 0 },
+                        openCalendarAt = openCalendarAt, onCalendarOpened = onCalendarOpened,
                         onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars)
                 }
-                else -> SetupPage(updates, access, status.legacySoundCleanupNeeded, calendars, calendarLoading, calendarError, inset,
+                else -> SetupPage(updates, access, status, calendars, selectedCalendars, calendarLoading, calendarError, inset,
                     ::requestAccess, ::chooseCalendars, onDevices = { showingDevices = true }, onPrivacyPolicy = { showingPrivacyPolicy = true })
             }
         }
@@ -328,7 +362,12 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
         onSelect = { ids ->
             calendarSaving = true
             scope.launch {
-                try { withContext(Dispatchers.IO) { context.quietApp.timers.selectCalendars(ids) } }
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.quietApp.timers.selectCalendars(ids)
+                        if (automation.store.eventReminders.enabled) automation.reconcile()
+                    }
+                }
                 catch (exception: CancellationException) { throw exception }
                 catch (_: Exception) { error = "Could not save calendar selection." }
                 finally { calendarSaving = false }
@@ -473,12 +512,32 @@ private fun SchedulePage(status: AutomationStatus, enabled: Boolean, exact: Bool
 }
 
 @Composable
-private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded: Boolean, calendars: List<CalendarSource>, calendarLoading: Boolean, calendarError: String?,
+private fun SetupPage(updates: Updates, access: Access, status: AutomationStatus, calendars: List<CalendarSource>,
+    selectedCalendars: Set<Long>?, calendarLoading: Boolean, calendarError: String?,
     modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onDevices: () -> Unit, onPrivacyPolicy: () -> Unit) {
     @Composable fun preferences() {
-        Text("Enable what you need", style = MaterialTheme.typography.titleLarge)
-        Text("Quiet rules stay on this device. App and site summaries are shared only when both devices opt in through Progress.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text("Calendar & reminders", style = MaterialTheme.typography.titleLarge)
+        EventReminderCard(access.calendar, access.reminderAccess, access.exact, status.reminderError, requestAccess)
+        if (access.calendar) {
+            Surface(shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Calendar sources", style = MaterialTheme.typography.titleMedium)
+                    val count = selectCalendarSources(calendars, selectedCalendars).size
+                    when {
+                        calendarLoading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        calendarError != null -> Text(calendarError, color = MaterialTheme.colorScheme.error)
+                        else -> Text(when {
+                            calendars.isEmpty() -> "No calendars found. Check your account sync settings."
+                            count == 0 -> "Choose a calendar to see events and get reminders."
+                            selectedCalendars == null -> "Following all visible, synced calendars"
+                            else -> calendarSelectionLabel(count)
+                        }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    TextButton(onClick = onChooseCalendars) { Text("Choose calendars") }
+                }
+            }
+        }
+        Text("App & privacy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
         Surface(shape = MaterialTheme.shapes.medium) {
             Column {
                 SettingsLink(R.drawable.ic_devices, "Nearby devices", onDevices)
@@ -486,25 +545,27 @@ private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded
                 SettingsLink(R.drawable.ic_rules_outline, stringResource(R.string.privacy_policy_title), onPrivacyPolicy)
             }
         }
+        Text("Quiet rules stay on this device. App and site summaries are shared only when both devices opt in through Progress.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         UpdateCard(updates)
-        if (access.calendar) {
-            Surface(shape = MaterialTheme.shapes.medium) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Calendar sources", style = MaterialTheme.typography.titleMedium)
-                if (calendarLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                calendarError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (!calendarLoading && calendarError == null && calendars.isEmpty()) Text("No calendars found. Check Calendar sync for your account.")
-                calendars.forEach { Text(it.description, style = MaterialTheme.typography.bodySmall) }
-                TextButton(onClick = onChooseCalendars) { Text("Choose calendars") }
-                TextButton(onClick = { requestAccess("calendar_sync") }) { Text("Account sync settings") }
-            } }
-        }
     }
     @Composable fun permissions() {
         Text("Android permissions", style = MaterialTheme.typography.titleLarge)
         Surface(shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                AccessRow("Calendar access", "Required to read event titles, descriptions and times.", access.calendar) { requestAccess("calendar") }
-                if (legacySoundCleanupNeeded) {
+                AccessRow("Calendar access", "Read events for your agenda, timers, reminders and quiet rules.", access.calendar) { requestAccess("calendar") }
+                HorizontalDivider()
+                AccessRow("Reminder notifications", "Show event reminders and custom messages from quiet rules.", access.reminders) {
+                    requestAccess(if (access.reminderAccess == ReminderNotifications.Access.APP_BLOCKED) "reminders" else "reminder_channel")
+                }
+                HorizontalDivider()
+                AccessRow("Alarms & reminders", "Allow precise timing. Android may otherwise delay reminders and quiet rules.", access.exact) { requestAccess("timing") }
+            }
+        }
+        Text("Quiet rules", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+        Surface(shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                if (status.legacySoundCleanupNeeded) {
                     OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Preview sound settings", style = MaterialTheme.typography.titleMedium)
                         Text("If Calendar Quiet is still on in Do Not Disturb, turn it off in Android Settings. Check the ringer mode on this device too. Allow Time Left to remove the old rule if Android still lists it.")
@@ -512,12 +573,7 @@ private fun SetupPage(updates: Updates, access: Access, legacySoundCleanupNeeded
                         TextButton(onClick = { requestAccess("sound") }) { Text("Manage cleanup access") }
                     } }
                 }
-                HorizontalDivider()
-                AccessRow("Custom reminders", "Allows this app to show your reminder notifications.", access.reminders) { requestAccess("reminders") }
-                HorizontalDivider()
-                AccessRow("Notification snoozing", "Allows access to other apps' notifications. Only your selected apps are snoozed. Notification text is never saved.", access.snooze) { requestAccess("snooze") }
-                HorizontalDivider()
-                AccessRow("Alarms & reminders", "Allows precise event-boundary timing. Without it, Android may delay changes.", access.exact) { requestAccess("timing") }
+                AccessRow("Notification snoozing", "Only needed to snooze notifications from apps you choose. Event reminders work without this access.", access.snooze) { requestAccess("snooze") }
             }
         }
         Text("Snoozing happens after delivery, so an initial sound or pop-up may still occur. Time Left skips ongoing notifications and calls, alarms or media. Existing snoozes keep their original return time if you pause or edit a rule.",
@@ -603,7 +659,7 @@ private fun RuleEditor(context: Context, original: Rule, calendars: List<Calenda
         field(RuleField.Name, "Rule name", name) { name = it }
         field(RuleField.Marker, "Event marker", marker, "For example #focus, in the event title or description") { marker = it }
         OutlinedButton(onClick = { picker = "calendars" }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (selectedCalendars.isEmpty()) "All visible synced calendars" else "${selectedCalendars.size} calendar(s) selected")
+            Text(if (selectedCalendars.isEmpty()) "All visible synced calendars" else calendarSelectionLabel(selectedCalendars.size))
         }
         HorizontalDivider()
         Text("Custom reminder", style = MaterialTheme.typography.titleLarge)
@@ -726,7 +782,7 @@ private fun SelectionDialog(title: String, detail: String, choices: List<Choice>
 private fun readAccess(context: Context): Access {
     val notifications = context.getSystemService(NotificationManager::class.java)
     return Access(context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED,
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED && notifications.areNotificationsEnabled(),
+        context.quietApp.automation.reminders.access(),
         notifications.isNotificationListenerAccessGranted(ComponentName(context, QuietNotificationListener::class.java)),
         context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms())
 }

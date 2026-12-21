@@ -148,7 +148,7 @@ internal fun LazyListScope.agenda(
                 TextButton(onClick = onCalendar) { Text("Open calendar") }
             }
             TextButton(onClick = onChoose) {
-                Text(if (selected == null) "All visible calendars · Change" else "${selected.size} calendars selected · Change")
+                Text(if (selected == null) "All visible calendars · Change" else "${calendarSelectionLabel(selected.size)} · Change")
             }
             TextButton(onClick = onRefresh, enabled = !loading) { Text("Refresh") }
         }

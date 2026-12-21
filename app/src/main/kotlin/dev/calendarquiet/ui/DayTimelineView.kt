@@ -39,7 +39,7 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone: ZoneId, now: Long,
-    dataReady: Boolean, nowRequest: Int, modifier: Modifier = Modifier,
+    dataReady: Boolean, scrollRequest: Int, reminderAt: Long?, onPositioned: () -> Unit, modifier: Modifier = Modifier,
     onAdd: (Long) -> Unit, onEvent: (CalendarEvent) -> Unit) {
     val timeline = remember(events, date, zone) { dayTimeline(events, date, zone) }
     val allDay = events.filter { it.allDay }
@@ -48,7 +48,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
     val minuteHeight = 1.75f * density.fontScale.coerceIn(1f, 1.8f)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val addEvent by rememberUpdatedState(onAdd)
-    var positioned by key(date.toEpochDay(), zone.id, nowRequest) {
+    var positioned by key(date.toEpochDay(), zone.id, scrollRequest) {
         rememberSaveable { mutableStateOf(false) }
     }
     val colors = MaterialTheme.colorScheme
@@ -57,15 +57,18 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
         DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
     }
 
-    LaunchedEffect(date, dataReady, zone, nowRequest) {
+    LaunchedEffect(date, dataReady, zone, scrollRequest) {
         if (dataReady && !positioned) {
             withFrameNanos { }
-            val minute = if (now in timeline.start until timeline.end) (now - timeline.start).toFloat() / MINUTE
+            // Opening an advance reminder scrolls to the meeting, leaving the live time marker alone.
+            val anchor = reminderAt?.takeIf { it in timeline.start until timeline.end } ?: now
+            val minute = if (anchor in timeline.start until timeline.end) (anchor - timeline.start).toFloat() / MINUTE
                 else timeline.events.firstOrNull()?.startMinute ?: 8 * 60f
             val y = with(density) { (minute * minuteHeight).dp.roundToPx() }
             val before = minOf(scroll.viewportSize / 3, with(density) { (60 * minuteHeight).dp.roundToPx() })
             scroll.scrollTo((y - before).coerceAtLeast(0))
             positioned = true
+            onPositioned()
         }
     }
     Column(modifier) {

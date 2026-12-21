@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.calendarquiet.ui.QuietScreen
 import dev.calendarquiet.usage.AndroidUsage
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var revision by mutableIntStateOf(0)
     private var openTimerRequest by mutableIntStateOf(0)
+    private var openCalendarAt by mutableStateOf<Long?>(null)
     private val clockChanges = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) { quietApp.uiCalendars.invalidate(); revision++ }
     }
@@ -30,21 +32,37 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent.action == OPEN_TIMER) openTimerRequest++
+        if (savedInstanceState == null) handleOpen(intent)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
         setContent {
             dev.calendarquiet.ui.TimeLeftTheme {
-                QuietScreen(this, revision, ::requestAccess, openTimerRequest)
+                QuietScreen(this, revision, ::requestAccess, openTimerRequest, openCalendarAt) { openCalendarAt = null }
             }
         }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == OPEN_TIMER) openTimerRequest++
+        handleOpen(intent)
     }
-    companion object { const val OPEN_TIMER = "dev.calendarquiet.OPEN_TIMER" }
+
+    private fun handleOpen(intent: Intent) {
+        when (intent.action) {
+            OPEN_TIMER -> { openCalendarAt = null; openTimerRequest++ }
+            OPEN_CALENDAR -> {
+                val now = System.currentTimeMillis()
+                // This activity is exported. Only accept times in the device calendar query window.
+                val day = 24 * dev.calendarquiet.core.HOUR
+                openCalendarAt = intent.data?.schemeSpecificPart?.toLongOrNull()
+                    ?.takeIf { it in (now - day)..(now + 7 * day) } ?: now
+            }
+        }
+    }
+    companion object {
+        const val OPEN_TIMER = "dev.calendarquiet.OPEN_TIMER"
+        const val OPEN_CALENDAR = "dev.calendarquiet.OPEN_CALENDAR"
+    }
 
     override fun onStart() {
         super.onStart()
@@ -99,6 +117,8 @@ class MainActivity : ComponentActivity() {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
+            "reminder_channel" -> openSettings(quietApp.automation.reminders.settingsIntent(),
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             "running_channel" -> openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                 .putExtra(Settings.EXTRA_CHANNEL_ID, dev.calendarquiet.timer.TimerNotifications.RUNNING_CHANNEL))

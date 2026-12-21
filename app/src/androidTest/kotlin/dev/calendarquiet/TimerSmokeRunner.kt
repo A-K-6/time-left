@@ -12,6 +12,9 @@ import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.TextView
 import android.widget.FrameLayout
+import dev.calendarquiet.automation.ReminderNotifications
+import dev.calendarquiet.core.Rule
+import dev.calendarquiet.core.Session
 import dev.calendarquiet.core.countdownChronometerBase
 import dev.calendarquiet.core.formatCountdown
 import dev.calendarquiet.core.CalendarEvent
@@ -471,13 +474,26 @@ class TimerSmokeRunner : Instrumentation() {
 
                 val automation = context.quietApp.automation
                 check(!automation.store.enabled) { "Run smoke checks with optional quiet automation paused" }
-                automation.reconcile()
-                val pausedStatus = automation.status.value
-                repeat(4) { delay(20); automation.reconcile(fromUi = true) }
-                check(automation.status.value === pausedStatus)
-                delay(20); automation.reconcile()
-                check(automation.status.value.lastRefresh > pausedStatus.lastRefresh)
-                messages.append("PASS: paused UI resumes avoid repeated effects; explicit system reconciliation still runs\n"); passed++
+                val initialReminders = automation.eventReminders.value
+                try {
+                    automation.setEventReminders(initialReminders.copy(enabled = false))
+                    val pausedStatus = automation.status.value
+                    repeat(4) { delay(20); automation.reconcile(fromUi = true) }
+                    check(automation.status.value === pausedStatus)
+                    delay(20); automation.reconcile()
+                    check(automation.status.value.lastRefresh > pausedStatus.lastRefresh)
+                    messages.append("PASS: paused UI resumes avoid repeated effects; explicit system reconciliation still runs\n"); passed++
+
+                    automation.setEventReminders(initialReminders.copy(enabled = true))
+                    val activeStatus = automation.status.value
+                    delay(20); automation.reconcile(fromUi = true)
+                    val refreshed = automation.status.value
+                    check(!automation.store.enabled && refreshed.lastRefresh > activeStatus.lastRefresh)
+                    check(refreshed.nextWake > refreshed.lastRefresh && refreshed.reminderError == null)
+                    messages.append("PASS: event reminders refresh and schedule independently of quiet rules\n"); passed++
+                } finally {
+                    automation.setEventReminders(initialReminders)
+                }
 
                 val oldRules = automation.store.prefs.getString("rules", null)
                 try {
@@ -500,6 +516,9 @@ class TimerSmokeRunner : Instrumentation() {
                     automation.store.prefs.edit().putString("rules", oldRules).commit()
                 }
                 messages.append("PASS: sound-only rules remain editable and disabled, mixed rules keep reminders and snooze settings\n"); passed++
+
+                checkReminderActions(notificationManager)
+                messages.append("PASS: private calendar reminders have separate Done actions for repeated occurrences\n"); passed++
 
                 fun widgetText(view: View): Sequence<CharSequence> = when (view) {
                     is TextView -> sequenceOf(view.text)
@@ -533,5 +552,36 @@ class TimerSmokeRunner : Instrumentation() {
             putString("stream", if (error == null) "\n$messages\nOK ($passed checks)\n" else "\n$messages\nFAILED: ${error.stackTraceToString()}")
             putInt("passed", passed)
         })
+    }
+
+    private suspend fun checkReminderActions(manager: NotificationManager) {
+        val notifier = ReminderNotifications(targetContext)
+        val start = System.currentTimeMillis() + 10 * MINUTE
+        val event = CalendarEvent(9, 7, "Private meeting", "#work", start, start + 30 * MINUTE)
+        val rule = Rule(name = "Work", marker = "#work", reminderText = "Prepare for {event}")
+        val week = 7 * 24 * 60 * MINUTE
+        val first = Session(rule, event)
+        val next = Session(rule, event.copy(start = start + week, end = event.end + week))
+        val keys = setOf(first.reminderKey, next.reminderKey)
+        fun active() = manager.activeNotifications.filter { it.tag in keys }
+        try {
+            check(notifier.post(first) && notifier.post(next))
+            withTimeout(3_000) { while (active().size != 2) delay(25) }
+            val notice = active().single { it.tag == first.reminderKey }.notification
+            val action = checkNotNull(notice.actions?.singleOrNull { it.title.toString() == "Done" }) {
+                "Missing one-tap reminder dismissal"
+            }
+            check(notice.visibility == Notification.VISIBILITY_PRIVATE)
+            val redacted = checkNotNull(notice.publicVersion).extras
+            for (field in listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)) {
+                val value = redacted.getCharSequence(field).toString()
+                check(!value.contains(event.title) && !value.contains("Prepare"))
+            }
+            action.actionIntent.send()
+            withTimeout(3_000) { while (active().any { it.tag == first.reminderKey }) delay(25) }
+            check(active().single().tag == next.reminderKey)
+        } finally {
+            active().forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 }
