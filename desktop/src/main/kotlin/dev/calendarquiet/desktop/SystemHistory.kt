@@ -137,11 +137,14 @@ private fun readMacDatabase(db: Path, query: (String) -> String): String {
             if (!noSidecars() || channel.read(header) != header.capacity() ||
                 !header.array().copyOf(16).contentEquals("SQLite format 3\u0000".toByteArray()) ||
                 header.getShort(18).toInt() != 0x0202) throw failure
-            val result = query(db.toUri().toASCIIString() + "?mode=ro&immutable=1")
-            val after = attributes()
-            if (!noSidecars() || before.fileKey() != after.fileKey() || before.size() != after.size() ||
-                before.lastModifiedTime() != after.lastModifiedTime()) throw HistoryFailure(HistoryIssue.BUSY)
-            return result
+            try {
+                return query(db.toUri().toASCIIString() + "?mode=ro&immutable=1")
+            } finally {
+                // A concurrent checkpoint can also make SQLite report a transient format error.
+                val after = attributes()
+                if (!noSidecars() || before.fileKey() != after.fileKey() || before.size() != after.size() ||
+                    before.lastModifiedTime() != after.lastModifiedTime()) throw HistoryFailure(HistoryIssue.BUSY)
+            }
         }
     }
 }

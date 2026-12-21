@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess as sp
 import tempfile
+import time
 
 
 def check(home, app):
@@ -128,11 +129,19 @@ assert "-readonly" in sys.argv and "immutable=1" in sys.argv[-1]
 assert Path(unquote(urlsplit(sys.argv[-1]).path)).samefile(db)
 assert not (home / "retried").exists()
 (home / "retried").touch()
-writer = sqlite3.connect(db)
-writer.execute("INSERT INTO ZSOURCE VALUES (4,'other-device')")
-writer.commit()
-writer.close()
-assert Path(str(db) + "-wal").stat().st_size > 0
+case = os.environ["HISTORY_FIXTURE"]
+if case == "replace":
+    db.rename(db.with_suffix(".old"))
+    db.write_bytes(db.with_suffix(".old").read_bytes())
+elif case != "format":
+    writer = sqlite3.connect(db)
+    writer.execute("INSERT INTO ZSOURCE VALUES (4,'other-device')")
+    writer.commit()
+    writer.close()
+    assert Path(str(db) + "-wal").stat().st_size > 0
+if case in ("format", "writer-error"):
+    print("database disk image is malformed", file=sys.stderr)
+    sys.exit(1)
 print("[]")
 """)
     race.chmod(0o700)
@@ -154,16 +163,30 @@ print("[]")
             db.parent.chmod(original)
     race_db = db.with_suffix(".before")
     db.rename(race_db)
-    db.write_bytes(checkpointed)
-    sp.run([java, "-Duser.timezone=UTC", *cmd, str(day), "BUSY", race],
-           check=True, env=env, timeout=15)
-    assert (home / "retried").exists()
-    print("PASS concurrent writer", flush=True)
-    for suffix in ("-wal", "-shm"):
-        Path(str(db) + suffix).unlink(missing_ok=True)
+    for case in ("format", "replace", "writer", "writer-error"):
+        db.write_bytes(checkpointed)
+        expected = "FORMAT" if case == "format" else "BUSY"
+        sp.run([java, "-Duser.timezone=UTC", *cmd, str(day), expected, race],
+               check=True, env=dict(env, HISTORY_FIXTURE=case), timeout=15)
+        (home / "retried").unlink()
+        print("PASS checkpoint", case, flush=True)
+        for suffix in ("-wal", "-shm"):
+            Path(str(db) + suffix).unlink(missing_ok=True)
+        db.with_suffix(".old").unlink(missing_ok=True)
     race_db.replace(db)
     verify("usage")
     assert db.read_bytes() == checkpointed
+    if app and env.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        # Exercise the actual shortcut only in the disposable GUI session.
+        # Never toggle a setting, request access or inspect the contents of the pane.
+        verify("settings")
+        for _ in range(50):
+            if sp.run(["pgrep", "-x", "System Settings"], stdout=sp.DEVNULL, timeout=3).returncode == 0:
+                print("System Settings opened", flush=True)
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError("The Screen Time shortcut did not launch System Settings")
 
 
 if __name__ == "__main__":

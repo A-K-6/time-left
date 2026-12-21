@@ -22,6 +22,10 @@ final class CheckSystemHistory {
             if (mac) {
                 var history = new SystemHistory();
                 if (history.getMacVersion() == null) throw new AssertionError("Not a Mac");
+                if (expected.equals("settings") && "github-hosted".equals(System.getenv("RUNNER_ENVIRONMENT"))) {
+                    history.getOpenScreenTime().invoke();
+                    return;
+                }
                 rows = history.getRead().invoke(day);
             } else {
                 var db = home.resolve("Library/Application Support/Knowledge/knowledgeC.db");
