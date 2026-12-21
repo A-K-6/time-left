@@ -1,6 +1,6 @@
 # Time Left 0.9.8 verification
 
-**Pre-release checks · 21 December 2026.** See the [publication report on main](https://github.com/A-K-6/time-left/blob/main/VERIFICATION_0.9.8.md) for final package verification. Development began at [main at 544fd50](https://github.com/A-K-6/time-left/commit/544fd5009363fe1cc364ac97200f59161a70e518). The Mac short version is 0.9.8, build 17, installer 0.9.8.17. Android code 25 and the companion manifest use the same release version.
+**[Stable release 0.9.8](https://github.com/A-K-6/time-left/releases/tag/v0.9.8) · 21 December 2026.** The annotated tag points to [the tested source](https://github.com/A-K-6/time-left/commit/98d64350cae8a708664552dfe929f08682c116c9). Development began at [main at 544fd50](https://github.com/A-K-6/time-left/commit/544fd5009363fe1cc364ac97200f59161a70e518). The Mac short version is 0.9.8, build 17, installer 0.9.8.17. Android code 25 and the companion manifest use the same release version.
 
 The reported message could represent several errors. It did not establish whether Apple’s activity reporting was off, the local data was protected or macOS supplied an incompatible file. All tests here used generated data. None read a personal Mac database or granted system access.
 
@@ -29,7 +29,51 @@ Always ignoring the log would lose recent visits. In a separate two-row test the
 
 For that attempt, Time Left holds a shared lock, checks that the log, index and rollback journal are absent, and queries the main file without creating those files. It checks again for new files, a replacement or a changed size or timestamp before displaying a result. A concurrent change is reported as busy even if the second query failed. See [SQLite’s locking rules](https://www.sqlite.org/walformat.html#how_the_various_locks_are_used) and [the limitations of immutable reads](https://www.sqlite.org/uri.html#the_immutable_query_parameter). No database copy or permission change is needed.
 
-## Local checks
+## Checks on the release packages
+
+### Mac history and upgrades
+
+The [Mac source run](https://github.com/A-K-6/time-left/actions/runs/50797551382) built all three installers. All 12 jobs passed, including 11 installs and launches on hosted Macs running macOS 15.8.3 and 26.7.3. All 11 windows belonged to the Time Left bundle. Ten upgrade scenarios recovered an expired focus session exactly once. The [0.9.7 to 0.9.8 upgrade](https://github.com/A-K-6/time-left/actions/runs/50797551382/job/156765405780) and both switches from the 0.9.8 universal app to a processor-specific build preserved the two sample app times, local mark and recording choices.
+
+On [Apple silicon](https://github.com/A-K-6/time-left/actions/runs/50797551382/job/156765405922) and [Intel](https://github.com/A-K-6/time-left/actions/runs/50797551382/job/156765405810), the installer for the other processor left the universal app intact. Each matching build passed 20 reader checks, opened System Settings, launched quietly and reopened on request. Each Mac rendered 12 views in light and dark themes. The history screens used an injected macOS 27 version and generated data. The selected Settings pane and protected records on macOS 27 still need a device check.
+
+The SQL query extracted from the universal installer passed the [example timeline](#what-changed-in-the-report), the 1,600-window comparison and the million-row test. A Linux replay using its Java libraries passed all 624 reads across three concurrent callers. Running the desktop view with libraries extracted from the universal and Apple silicon packages reproduced the one-minute refresh, including Notes moving to 9 s. The displays, history, Mac version, settings action and app names in this replay were simulated. The source database was the same in both runs and in the comparison with 0.9.7.
+
+| Released Mac installer | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Apple silicon | 51,900,403 | `d2dad8d44d0c1b083692fa8ff41f1b375970fa19e3ed1eb736ec91cb8045e2f5` |
+| Intel | 46,747,013 | `59e8114cf2745f9c58a323de297807d29b1ce64dd10dd96e0ef2ef393575b571` |
+| Universal | 89,820,398 | `86595761f0f89047cdbb8626e278b8882bc79cb86e7d933ed78f87f08ea46d4b` |
+
+### Linux and Android
+
+The [Linux run](https://github.com/A-K-6/time-left/actions/runs/50797549175) passed on both x86-64 and ARM64. All seven desktop downloads matched the local build across 3,824 entries in 19 JARs apiece. In a disposable x86-64 container we upgraded the DEB from 0.9.7. The app recovered the expired timer once, preserved settings and kept the profile after removal. Both x86-64 packages passed quiet startup and duplicate launch checks. A private X11 session showed Editor 10 s, ExampleBrowser 5 s and Terminal 5 s, with 20 s of screen time. Clearing Editor’s mark changed distracting time from 10 s to 0 s. The lock state was simulated. Disabling the extension in a nested GNOME session stopped foreground access.
+
+The release run passed 189 core and 154 desktop tests, with no skips. Android passed 92 tests and a separate, overlapping set of 279 runs across API 33–36 using Robolectric and native graphics. Both had zero skips. One initial run overlapped the real browser test on its local port. Rerunning the suites separately resolved the conflict. Debug and instrumentation APKs compiled. Debug and release lint each reported zero errors and 21 warnings.
+
+All five signed APKs matched the previous signing certificate and retained the package ID, requested permissions, supported architectures and SDK bounds. Signatures verified at API levels 33–36. All passed 16 KiB alignment and comparison against the unsigned payload. Excluding signature metadata, only `AndroidManifest.xml` differed from the corresponding 0.9.7 APK. The application code, native libraries and resources matched. Eight more simulated archive and profile checks passed with zero skips. Four additional profile migrations reopened a 0.9.7 fixture, retaining marks and sharing choices. Device access was unavailable. Physical Android upgrades, widget and alarm delivery, permissions and device-specific background behavior remain unverified.
+
+### Browsers and linked devices
+
+On a 40 s test timeline, preview, refresh, saved data and a reopened Android report showed 34 s screen time, 27 s in Browser, 14 s in Reader and 5 s on the site. Browser and Reader overlapped. Delivering the report twice left the desktop’s own 17 s separate. The sender’s 14 s app mark and 5 s site mark did not transfer. The receiver could set them locally without changing usage.
+
+All 45 browser companion tests passed. In a disposable Chromium profile the packaged companion measured 2,306 ms and 1,444 ms for two visits timed at 2,309 ms and 1,446 ms. Private browsing left the totals unchanged. Offline retry, receiver restart, browser restart, pause and deletion passed. Firefox desktop saved only the test domain. The two browser archives and GNOME extension matched the tested ZIPs byte for byte.
+
+All 96 isolated combinations passed. The three pairings were a 0.9.8 Android simulation with 0.9.7 desktop libraries, both clients on 0.9.8 and a 0.9.7 Android simulation with the 0.9.8 desktop package. Each covered API 33–36, Bluetooth preference on and off, and four combinations of consent to share. Across 288 Android JVM launches and 192 quiet Linux launches, the checks exercised reboot, update, stored pairings, timer changes, offline catch-up and opting out. Bluetooth transport tests used simulated links.
+
+Separate LAN checks passed roaming, 12 restart cycles, expiry and revocation. Five more cycles passed with 60 ms delay and 2% packet loss configured on one test interface inside Docker.
+
+One run failed while decoding a generated pairing QR image. The unchanged test passed on rerun, including expiry and revocation. A comparison of 5,850 synthetic images at 220, 360 and 480 pixels found the same 39 misses with both the 0.9.7 and 0.9.8 readers. A second set using version 4 UUIDs produced 42 identical misses in both versions. Camera performance remains unmeasured. If scanning fails, [paste the fresh code](docs/nearby-devices.md) and check the device identities before approving.
+
+### Public downloads and update checks
+
+GitHub marked 0.9.8 as the latest stable release. We downloaded all 16 files anonymously and verified the 15 packages against the [published manifest](https://github.com/A-K-6/time-left/releases/download/v0.9.8/SHA256SUMS.txt). The manifest itself matched the staged copy. Its SHA-256 is `8a61e6e4492b7343cbe29c5ffdc3f48046fcd951e62a1bc9b122af14deae9b43`. The tagged source archive matched all 340 files and executable modes. The 14 earlier releases retained all 146 asset IDs, names, sizes and digests.
+
+The update readers extracted from 0.9.6, 0.9.7 and 0.9.8 contacted GitHub over HTTPS. For the Android, Mac and Linux checks they offered 0.9.8 to older installations and offered no update for 0.9.8. The [live download page](https://a-k-6.github.io/time-left/#download) matched the [published site tree](https://github.com/A-K-6/time-left/commit/885a546add436276404ebd6bb93c759388008655) after [deployment](https://github.com/A-K-6/time-left/actions/runs/50802004091). All 33 public files matched the repository byte for byte and all 26 distinct external targets responded. The universal Android APK downloaded from the live link also verified against the pinned certificate.
+
+Installation uses direct downloads. The Mac app and helpers use ad hoc signatures. The installer packages are unsigned and unnotarized. See [upgrade guidance](RELEASE_0.9.8_NOTES.md#upgrade-guidance).
+
+## Development checks
 
 - The forced offline run in a private Xvfb and Openbox session passed 189 core and 154 desktop tests, with zero skipped. The 17 focused checks passed in four further runs. Eight SQL, eight workflow and 45 companion tests passed with no skips. The full local check also compiled Android instrumentation. Its default Android task ran no UI tests. Only the version changed on Android and in the browser companion.
 - The installed reader passed 20 checks. Thirteen use the actual SQLite CLI or file checks, including a missing file, symlink, denied access, invalid and incompatible files, an exclusive lock, an empty result, committed and uncommitted visits, the following day and two reads after a checkpoint. New York on 10 March and 3 November 2024 returned exactly 23 h and 25 h. The fixture checks the source and permits SQLite’s shared locking files.
@@ -76,7 +120,7 @@ python3 -B scripts/test_system_history.py
 python3 -B scripts/test_workflow.py
 ./gradlew --offline :desktop:installDist
 python3 -IB scripts/check-system-history.py
-# On a disposable Mac with the candidate installed
+# On a disposable Mac with the release installed
 python3 -IB scripts/check-system-history.py --mac-app "/Applications/Time Left.app"
 ```
 
