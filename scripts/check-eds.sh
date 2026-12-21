@@ -20,7 +20,7 @@ env -i HOME="$profile" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profil
   LANG=C.UTF-8 TZ=Asia/Tehran GSETTINGS_BACKEND=memory GI_TYPELIB_PATH="${GI_TYPELIB_PATH:-}" \
   timeout 45 dbus-run-session --config-file="$profile/bus.conf" -- /usr/bin/python3 -I - <<'PY'
 from datetime import datetime
-import gi, json, os, subprocess
+import gi, json, os, runpy, subprocess
 gi.require_version("ECal", "2.0")
 from gi.repository import ECal, EDataServer, ICalGLib
 
@@ -58,9 +58,22 @@ data = read(hidden)
 events = data["events"]
 assert len(events) == 4 and all(e["title"] != "Cancelled" for e in events)
 assert sorted(e["start"] for e in events if e["title"] == "جلسه · Design") == [time(d, 11, 30) for d in [20, 21]]
+assert {e["id"] for e in events if e["title"] == "جلسه · Design"} == {"design@tl.invalid"}
+assert len({(e["id"], e["start"]) for e in events}) == 4
+assert sorted((e["id"], e["start"]) for e in read(hidden)["events"]) == sorted((e["id"], e["start"]) for e in events)
 assert any(e["title"] == "Open" and e["busy"] is False for e in events)
 assert any(e["allDay"] and e["start"] == time(21) and e["end"] == time(22) for e in events)
 assert read(hidden + [local.get_uid()])["events"] == []
 assert data["color"] == color
-print("EDS passed · local read, recurrence, timezone, free, all-day, cancelled, visibility and color")
+# Local calendars often have no owner. Exercise the same parser with an explicit synthetic owner.
+declined = runpy.run_path("desktop/src/main/resources/calendars.py")["declined_by_owner"]
+invite = ICalGLib.Component.new_from_string(
+    "BEGIN:VEVENT\r\nUID:invite@tl.invalid\r\n"
+    "ATTENDEE;PARTSTAT=ACCEPTED:mailto:attending@tl.invalid\r\n"
+    "ATTENDEE;PARTSTAT=DECLINED:mailto:away@tl.invalid\r\nEND:VEVENT\r\n")
+assert declined(invite, "AWAY@tl.invalid")
+assert not declined(invite, "attending@tl.invalid")
+assert not declined(invite, "other@tl.invalid")
+assert not declined(invite, None)
+print("EDS passed · stable IDs, recurrence, timezone, free, all-day, cancelled, declined, visibility and color")
 PY

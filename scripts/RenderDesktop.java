@@ -87,6 +87,70 @@ public final class RenderDesktop {
         throw new AssertionError("Narrow timer did not expose a scrollable agenda");
     }
 
+    private static JComponent control(Container parent, String label) {
+        for (Component child : parent.getComponents()) {
+            if (!child.isShowing()) continue;
+            if (child instanceof JCheckBox box && label.equals(box.getText())) return box;
+            if (child instanceof JLabel l && label.equals(l.getText())
+                    && l.getLabelFor() instanceof JComponent input) return input;
+            if (child instanceof Container group) {
+                var match = control(group, label);
+                if (match != null) return match;
+            }
+        }
+        return null;
+    }
+
+    // Test the preview in its own modal dialog. Never touch a real calendar or send a system alert.
+    private static void reminders(TimerWindow window, Path out, String theme) throws Exception {
+        SwingUtilities.invokeLater(() -> button(window, "Settings").doClick(0));
+        for (int attempt = 0; attempt < 160; attempt++) {
+            var ready = new FutureTask<>(() -> {
+                for (var owned : window.getOwnedWindows()) {
+                    if (!(owned instanceof JDialog dialog) || !dialog.isShowing()) continue;
+                    dialog.validate();
+                    var enabled = (JCheckBox) control(dialog, "Event reminders");
+                    var timing = (JComboBox<?>) control(dialog, "Reminder time");
+                    var test = button(dialog, "Test reminder");
+                    if (enabled == null || timing == null || test == null || test.getHeight() == 0) continue;
+                    // Wrapped text is initially measured before the viewport has its final width.
+                    // Let the layout settle before judging the height or scrolling the group.
+                    var group = (JComponent) enabled.getParent();
+                    var last = group.getComponent(group.getComponentCount() - 1);
+                    if (group.getHeight() - last.getY() - last.getHeight() > enabled.getHeight()) continue;
+                    if (enabled.isSelected() || timing.isEnabled() || !"10 min before".equals(timing.getSelectedItem()))
+                        throw new AssertionError("Unexpected reminder defaults");
+                    enabled.doClick(0);
+                    if (!timing.isEnabled() || !test.isEnabled())
+                        throw new AssertionError("Cannot configure or test reminders");
+                    group.scrollRectToVisible(new Rectangle(group.getSize()));
+                    dialog.validate();
+                    for (var item : List.of(enabled, timing, test))
+                        if (!item.getVisibleRect().getSize().equals(item.getSize()))
+                            throw new AssertionError("Clipped reminder setting " + item);
+                    capture(dialog.getContentPane(), out.resolve(theme + "-settings.png"));
+                    test.doClick(0);
+                    dialog.validate();
+                    var done = button(dialog.getLayeredPane(), "Done");
+                    if (done == null || done.getHeight() < 32 || !done.isEnabled()
+                            || !done.getVisibleRect().getSize().equals(done.getSize()))
+                        throw new AssertionError("Test reminder has no usable Done action");
+                    capture(dialog.getLayeredPane(), out.resolve(theme + "-reminder.png"));
+                    done.doClick(0);
+                    if (button(dialog.getLayeredPane(), "Done") != null)
+                        throw new AssertionError("Done left the preview open");
+                    dialog.dispose();
+                    return true;
+                }
+                return false;
+            });
+            SwingUtilities.invokeAndWait(ready);
+            if (ready.get()) return;
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Cannot reach event reminders in Settings");
+    }
+
     private static void firstRunDevices(TimerWindow window, Path file) throws Exception {
         SwingUtilities.invokeLater(() -> button(window, "Devices").doClick(0));
         for (int attempt = 0; attempt < 160; attempt++) {
@@ -215,6 +279,7 @@ public final class RenderDesktop {
                     if (window.getWidth() > 520) throw new AssertionError("Window cannot narrow to 520");
                     paint(window, out.resolve(theme + "-narrow.png"));
                 });
+                reminders(window, out, theme);
                 firstRunDevices(window, out.resolve(theme + "-devices.png"));
                 systemHistory(window, model.getForeground(), out, theme);
             } finally {

@@ -19,7 +19,7 @@ internal enum class PanelMode(private val label: String) {
     override fun toString() = label
 }
 
-internal enum class PanelAction { NEXT, PLAN, PAUSE, RESUME, EXTEND, STOP, DONE, SHOW, MINI, OFF, QUIT }
+internal enum class PanelAction { NEXT, PLAN, PAUSE, RESUME, EXTEND, STOP, DONE, REMINDER_DONE, SHOW, MINI, OFF, QUIT }
 
 // A closed set of public labels. Never serialize a TimerState or a personal session title.
 internal data class PanelFrame(
@@ -28,7 +28,7 @@ internal data class PanelFrame(
     fun action(input: String): PanelAction? = actions.keys.find { input == "$token $it" }
 }
 
-internal fun DesktopState.panelFrame(now: Long, token: Long): PanelFrame? {
+internal fun DesktopState.panelFrame(now: Long, token: Long, singleReminder: Boolean = false): PanelFrame? {
     val timer = timers.active
     val done = timers.completed != null
     if (panelMode == PanelMode.OFF || panelMode == PanelMode.TIMERS && timer == null && !done) return null
@@ -54,6 +54,7 @@ internal fun DesktopState.panelFrame(now: Long, token: Long): PanelFrame? {
         else -> phase
     }
     val actions = buildMap {
+        if (singleReminder) put(PanelAction.REMINDER_DONE, "Done with reminder")
         if (timer == null) {
             val next = when (timers.nextSessionKind) {
                 TimerKind.LONG_BREAK -> "long break"
@@ -94,6 +95,10 @@ internal class TimerPanel(
     private var frame: PanelFrame? = null
     private var previous: TimerState? = null
     private var token = 0L
+    // Keep the occurrence key inside the app. A menu from an older occurrence is stale
+    // even if its action label and the running timer are unchanged.
+    var reminderKey: String? = null
+        private set
     private var helper: PanelHelper? = null
     private var tray: TrayIcon? = null
     private var trayOwner: SystemTray? = null
@@ -108,12 +113,13 @@ internal class TimerPanel(
     var available = false
         private set
 
-    fun display(state: DesktopState, now: Long) {
-        if (previous != state.timers) {
+    fun display(state: DesktopState, now: Long, singleReminderKey: String? = null) {
+        if (previous != state.timers || reminderKey != singleReminderKey) {
             previous = state.timers
+            reminderKey = singleReminderKey
             token++
         }
-        val next = state.panelFrame(now, token)
+        val next = state.panelFrame(now, token, singleReminder = reminderKey != null)
         if (frame == next) return
         val old = frame
         frame = next

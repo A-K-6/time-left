@@ -293,6 +293,14 @@ internal class CalendarPanel(
         }
     }
 
+    fun reveal(event: Appointment) {
+        navigate(local(event.start).toLocalDate(), 1)
+        // Wait for the newly mapped grid and its initial scroll-to-now pass.
+        SwingUtilities.invokeLater {
+            if (isShowing && event in model.events) select(event)
+        }
+    }
+
     fun updateAppearance() {
         sourceChecks.clear()
         monthView()

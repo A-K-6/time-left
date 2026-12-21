@@ -9,6 +9,7 @@ on:
       - 'desktop/**'
       - 'core/**'
       - 'scripts/check-linux-packages.sh'
+      - 'scripts/check-panel.sh'
       - 'scripts/check-desktop-upgrade.sh'
       - 'scripts/check-desktop-startup.py'
       - 'scripts/StartupFixture.java'
@@ -46,9 +47,10 @@ jobs:
           sudo -n apt-get update -qq
           sudo -n apt-get install -y --no-install-recommends binutils dpkg-dev fakeroot dbus-x11 \
             libasound2t64 libxi6 libxrender1 libxtst6 xauth x11-utils xvfb fonts-dejavu-core python3-gi \
-            xdotool desktop-file-utils
+            xdotool desktop-file-utils libnotify-bin gir1.2-dbusmenu-glib-0.4
           /usr/bin/python3 -IB scripts/test_bluetooth.py
           desktop/package.sh linux
+          xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-panel.sh
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-linux-packages.sh artifacts/desktop
           dpkg-deb -x artifacts/desktop/*.deb "$RUNNER_TEMP/installed"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \

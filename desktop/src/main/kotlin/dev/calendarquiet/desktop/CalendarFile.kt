@@ -43,7 +43,8 @@ internal fun fileEvents(input: InputStream, now: Long, until: Long): List<Appoin
                 if (time + duration <= now) continue
                 if (event.recurrenceId == null && (event.uid?.value to time) in overrides) continue
                 val title = event.summary?.value?.trim()?.takeIf { it.isNotEmpty() } ?: "Busy"
-                events += Appointment(FILE, title, time, time + duration, events.size.toString(),
+                val id = event.uid?.value?.takeIf { it.isNotBlank() } ?: missingEventId(title, time + duration)
+                events += Appointment(FILE, title, time, time + duration, id,
                     allDay, event.transparency?.isTransparent != true, editable = false)
             }
         }

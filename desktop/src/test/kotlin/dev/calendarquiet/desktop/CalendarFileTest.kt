@@ -80,4 +80,28 @@ class CalendarFileTest {
         assertThrows(IllegalArgumentException::class.java) { readCalendar("garbage".byteInputStream(), now) }
         assertTrue(read().isEmpty())
     }
+
+    @Test fun occurrenceKeysUseTheUidAndStartAcrossReorderingAndRenames() {
+        fun occurrences(first: String, second: String) = fileEvents(buildString {
+            appendLine("BEGIN:VCALENDAR")
+            appendLine("VERSION:2.0")
+            for (event in listOf(first, second)) {
+                appendLine("BEGIN:VEVENT")
+                appendLine(event)
+                appendLine("DTSTART:20261029T130000Z")
+                appendLine("DURATION:PT1H")
+                appendLine("RRULE:FREQ=DAILY;COUNT=2")
+                appendLine("END:VEVENT")
+            }
+            appendLine("END:VCALENDAR")
+        }.byteInputStream(), now, now + 2 * 24 * HOUR)
+        val first = "UID:foo@example.test\nSUMMARY:Meeting"
+        val second = "UID:bar@example.test\nSUMMARY:Meeting"
+        val rows = occurrences(first, second)
+        val renamed = occurrences(second, first.replace("Meeting", "New title"))
+        assertEquals(4, rows.map { it.reminderKey() }.distinct().size)
+        assertEquals(rows.map { it.reminderKey() }.toSet(), renamed.map { it.reminderKey() }.toSet())
+        val missing = "SUMMARY:Old export"
+        assertEquals(occurrences(first, missing).last().reminderKey(), occurrences(missing, first)[2].reminderKey())
+    }
 }

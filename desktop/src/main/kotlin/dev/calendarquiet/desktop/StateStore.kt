@@ -1,6 +1,7 @@
 package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.core.EventReminders
 import dev.calendarquiet.core.FocusProgress
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
@@ -87,8 +88,15 @@ internal class StateStore(val directory: Path) {
             focusMinutes = number("focus", 25, 1..180),
             breakMinutes = number("break", 5, 1..180),
         )
+        val lead = number("eventLead", EventReminders.DEFAULT_LEAD_MINUTES, 0..30)
+        if (lead !in EventReminders.leadOptions) throw IOException("Invalid eventLead")
+        val receipts = values.stringPropertyNames().filter { it.startsWith("receipt.event:") }.associate {
+            it.removePrefix("receipt.") to read(it).toLong()
+        }
         return DesktopState(timers, sound = flag("sound", true), calendarPath = read("calendar"),
             dark = flag("dark", false),
+            eventReminders = ReminderSettings(flag("eventReminders", false), lead, flag("eventSound", true)),
+            reminderReceipts = receipts,
             panelMode = read("panelMode")?.let(PanelMode::valueOf) ?: PanelMode.TIMERS)
     }
 
@@ -102,6 +110,10 @@ internal class StateStore(val directory: Path) {
             setProperty("focus", timers.focusMinutes.toString())
             setProperty("break", timers.breakMinutes.toString())
             setProperty("sound", state.sound.toString())
+            setProperty("eventReminders", state.eventReminders.enabled.toString())
+            setProperty("eventLead", state.eventReminders.leadMinutes.toString())
+            setProperty("eventSound", state.eventReminders.sound.toString())
+            state.reminderReceipts.forEach { (key, start) -> setProperty("receipt.$key", start.toString()) }
             setProperty("dark", state.dark.toString())
             setProperty("panelMode", state.panelMode.name)
             setProperty("history", timers.focusFinishedAt.joinToString(","))

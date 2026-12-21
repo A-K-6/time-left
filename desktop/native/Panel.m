@@ -47,7 +47,7 @@
     [_menu removeAllItems];
     [_menu addItem:_status];
     NSDictionary *actions = frame[@"actions"];
-    for (NSString *key in @[@"NEXT", @"PLAN", @"PAUSE", @"RESUME", @"EXTEND", @"STOP",
+    for (NSString *key in @[@"REMINDER_DONE", @"NEXT", @"PLAN", @"PAUSE", @"RESUME", @"EXTEND", @"STOP",
                             @"DONE", @"SHOW", @"MINI", @"OFF", @"QUIT"]) {
         NSString *title = actions[key];
         if (!title) continue;

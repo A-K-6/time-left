@@ -23,6 +23,8 @@ private data class SyncResult(
     val issue: String?,
     val device: DeviceData = DeviceData(),
     val deviceRead: Boolean = true,
+    val fileRead: Boolean = true,
+    val googleRead: Boolean = true,
 )
 
 internal class ScheduleModel(
@@ -50,6 +52,7 @@ internal class ScheduleModel(
     }
     private val debounce = Timer(180) { refresh() }.apply { isRepeats = false }
     private var lastRefresh = 0L
+    private var confirmedReadStart = 0L
     private var refreshPending = false
     private var watcher: AutoCloseable? = null
     private val deviceChanges = Timer(300) { refreshVisible(System.currentTimeMillis(), returning = true) }
@@ -88,6 +91,17 @@ internal class ScheduleModel(
     fun appointmentFor(row: dev.calendarquiet.core.CalendarEvent): Appointment? =
         if (timerEvents.any { it === row }) events.getOrNull(row.id.toInt()) else null
 
+    // The agenda can retain a failed provider's last result. Never alert from that copy.
+    fun currentForReminder(item: Appointment) = when {
+        item.calendar == LOCAL -> true
+        item.calendar == FILE -> sync.fileRead
+        item.calendar.startsWith(SYSTEM) -> sync.deviceRead && !awaitingDeviceRead
+        else -> sync.googleRead
+    }
+
+    fun checkedForReminder(at: Long, now: Long) =
+        confirmedReadStart in at..now && !deviceChanges.isRunning
+
     fun start() {
         changed()
         refresh()
@@ -114,7 +128,8 @@ internal class ScheduleModel(
         events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
         val now = System.currentTimeMillis()
         timerEvents = events.mapIndexedNotNull { i, item ->
-            if (item.end > now && item.start < now + 8 * 24 * HOUR) item.forTimer(i) else null
+            // A local-only calendar need not refresh for weeks.
+            if (item.end > now && (item.calendar == LOCAL || item.start < now + 8 * 24 * HOUR)) item.forTimer(i) else null
         }.sortedBy { it.start }
         onChange()
     }
@@ -170,13 +185,15 @@ internal class ScheduleModel(
             override fun doInBackground(): SyncResult {
                 var message: String? = null
                 var deviceRead = true
+                var fileRead = true
                 val imported = if (path == null) emptyList() else try {
                     val source = Path.of(path)
                     require(Files.isRegularFile(source) && Files.size(source) <= 16L * 1024 * 1024)
                     ranges.flatMap { span ->
                         Files.newInputStream(source).buffered().use { fileEvents(it, span.startMillis, span.endMillis) }
-                    }.distinctBy { Triple(it.start, it.end, it.title) }
+                    }.distinctBy { it.id to it.start }
                 } catch (_: Exception) {
+                    fileRead = false
                     message = "Couldn’t refresh the .ics file. Check its location and access."
                     previous.file
                 }
@@ -194,7 +211,7 @@ internal class ScheduleModel(
                     else DeviceData(previous.device.sources.map { it.copy(writable = false) },
                         previous.device.events.map { it.copy(editable = false) })
                 }
-                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local, deviceRead)
+                if (client == null) return SyncResult(emptyList(), emptyList(), imported, message, local, deviceRead, fileRead)
                 return try {
                     val calendars = client.calendars()
                     val requests = calendars.filter { choices[it.id] ?: it.selected }.map { source ->
@@ -203,14 +220,15 @@ internal class ScheduleModel(
                         }
                     }
                     val data = readers.invokeAll(requests).flatMap { it.get() }
-                        .distinctBy { it.calendar to it.id }
-                    SyncResult(calendars, data, imported, message, local, deviceRead)
+                        .distinctBy { Triple(it.calendar, it.id, it.start) }
+                    SyncResult(calendars, data, imported, message, local, deviceRead, fileRead)
                 } catch (e: Exception) {
                     val problem = (e.cause ?: e) as? CalendarProblem
                     val denied = problem?.accessDenied == true
                     SyncResult(if (denied) emptyList() else previous.sources.map { it.copy(writable = false) },
                         if (denied) emptyList() else previous.events.map { it.copy(editable = false) }, imported,
-                        message ?: problem?.message ?: "Google unavailable. Refresh to retry.", local, deviceRead)
+                        message ?: problem?.message ?: "Google unavailable. Refresh to retry.", local, deviceRead,
+                        fileRead, googleRead = false)
                 }
             }
 
@@ -219,6 +237,7 @@ internal class ScheduleModel(
                 loader = null
                 if (refreshPending) return refresh()
                 sync = get()
+                confirmedReadStart = lastRefresh
                 if (sync.deviceRead) awaitingDeviceRead = false
                 if (sync.issue == null) checkedAt = System.currentTimeMillis()
                 if ((watcher as? CalendarWatch)?.stopped == true) stopWatching()

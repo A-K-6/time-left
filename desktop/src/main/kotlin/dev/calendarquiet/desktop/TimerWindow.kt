@@ -23,6 +23,7 @@ import javax.swing.border.MatteBorder
 
 internal class TimerWindow @JvmOverloads constructor(
     private val model: DesktopModel, enablePanel: Boolean = false, background: Boolean = false,
+    systemReminder: ((Boolean) -> Unit)? = null,
 ) : JFrame("Time Left") {
     constructor(store: StateStore, initial: DesktopState) : this(DesktopModel(store, initial))
 
@@ -122,6 +123,10 @@ internal class TimerWindow @JvmOverloads constructor(
     private val smallTitle = label("", 12, muted, true)
     private val smallAction = button("") { primaryAction() }.primary().apply { font = face(14, true) }
     private val schedule = model.schedule
+    private val reminderPopup by lazy { EventReminderPopup(this, ::doneReminder, ::openReminder, systemReminder) }
+    private val reminders = DesktopReminders(schedule, model.initial, ::saveReminderReceipts) { items, inApp, sound ->
+        reminderPopup.update(items, inApp, showTitles = inApp, sound = sound)
+    }
     private var calendarVisible = false
     // Load the schedule immediately for Today. Build the editor and its grid on first use.
     private val editor = lazy(LazyThreadSafetyMode.NONE) {
@@ -153,6 +158,10 @@ internal class TimerWindow @JvmOverloads constructor(
 
     init {
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
+        addWindowFocusListener(object : WindowAdapter() {
+            override fun windowGainedFocus(e: WindowEvent) = updateReminders(System.currentTimeMillis())
+            override fun windowLostFocus(e: WindowEvent) = updateReminders(System.currentTimeMillis())
+        })
         addWindowListener(object : WindowAdapter() {
             override fun windowActivated(e: WindowEvent) = refreshVisible(activated = true)
             override fun windowClosing(e: WindowEvent) {
@@ -163,10 +172,16 @@ internal class TimerWindow @JvmOverloads constructor(
                         setCompact(true)
                         panelHint.isVisible = !smallNotice.isVisible
                     }
-                    state.timers.active == null && (model.foreground.log.monitoring || model.foreground.log.sitesEnabled) -> {
+                    state.timers.active == null && (state.eventReminders.enabled ||
+                        model.foreground.log.monitoring || model.foreground.log.sitesEnabled) -> {
+                        val activity = when {
+                            !state.eventReminders.enabled -> "recording screen time"
+                            !model.foreground.log.monitoring && !model.foreground.log.sitesEnabled -> "receiving event reminders"
+                            else -> "recording screen time and receiving event reminders"
+                        }
                         val choice = JOptionPane.showOptionDialog(this@TimerWindow,
-                            "Minimize to keep recording screen time.\nQuitting stops recording until you reopen Time Left.",
-                            "Keep recording screen time?", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
+                            "Minimize to keep $activity.\nQuitting stops this until you reopen Time Left.",
+                            "Keep Time Left running?", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
                             null, arrayOf("Minimize", "Quit", "Cancel"), "Minimize")
                         when (choice) {
                             0 -> extendedState = extendedState or ICONIFIED
@@ -198,13 +213,14 @@ internal class TimerWindow @JvmOverloads constructor(
         model.onUpdate = ::updateBadge
         model.onDevices = { devices.text = it }
         schedule.onChange = {
+            reminders.invalidate()
             agenda.invalidate()
             if (editor.isInitialized()) calendar.update()
             render()
         }
         updateBadge()
         model.background = background
-        if (!background) startCalendar()
+        if (!background || state.eventReminders.enabled) startCalendar()
         // Order startup before close and release of the single-instance lock.
         if (nearby.enabled) model.session.storage.execute { runCatching { nearby.start() } }
         tick()
@@ -216,14 +232,48 @@ internal class TimerWindow @JvmOverloads constructor(
     }
 
     private fun refreshVisible(activated: Boolean = false) {
-        if (!isShowing || extendedState and ICONIFIED != 0) return
+        val visible = isShowing && extendedState and ICONIFIED == 0
+        if (!visible && !state.eventReminders.enabled) return
         val now = System.currentTimeMillis()
         // Swing timers may resume late after suspend, even without a window activation.
         val returning = activated || now - lastVisible !in 0..30_000
         lastVisible = now
-        if (returning) tick()
-        if (!compact) schedule.refreshVisible(now, returning)
-        updates.refresh(now)
+        if (!compact || state.eventReminders.enabled) schedule.refreshVisible(now, returning)
+        if (returning) {
+            reminders.invalidate()
+            tick()
+        }
+        if (visible) updates.refresh(now)
+    }
+
+    private fun updateReminders(now: Long) {
+        if (closed) return
+        val inApp = isShowing && isFocused && extendedState and ICONIFIED == 0 && !compact && screen == null
+        reminders.update(state.eventReminders, now, inApp)
+    }
+
+    private fun saveReminderReceipts(receipts: Map<String, Long>) {
+        model.session.change { current, _ -> current.copy(reminderReceipts = receipts) }.whenComplete { _, error ->
+            if (error != null) SwingUtilities.invokeLater {
+                if (!closed) showNotice("Couldn’t save reminder history. An alert may repeat after restart.")
+            }
+        }
+    }
+
+    private fun doneReminder(key: String) {
+        if (!closed && reminders.dismiss(key) != null) render()
+    }
+
+    private fun openReminder(key: String) {
+        if (closed) return
+        val item = reminders.dismiss(key) ?: return
+        render()
+        if (item.end <= System.currentTimeMillis() || item !in schedule.events) return
+        screen?.dispose()
+        if (compact) setCompact(false)
+        showWindow()
+        switchCalendar(true)
+        calendar.reveal(item)
     }
 
     private fun fullView(): JPanel {
@@ -345,6 +395,7 @@ internal class TimerWindow @JvmOverloads constructor(
         if (isAlwaysOnTopSupported) isAlwaysOnTop = value
         rootPane.defaultButton = if (value) smallAction else start
         rootPane.defaultButton.requestFocusInWindow()
+        updateReminders(System.currentTimeMillis())
         revalidate()
         repaint()
     }
@@ -374,7 +425,7 @@ internal class TimerWindow @JvmOverloads constructor(
                 val desktop = Desktop.getDesktop()
                 if (desktop.isSupported(Desktop.Action.APP_REQUEST_FOREGROUND)) desktop.requestForeground(true)
             }
-            startCalendar()
+            if (!freshness.isRunning) startCalendar()
         }
         extendedState = extendedState and ICONIFIED.inv()
         toFront()
@@ -416,6 +467,7 @@ internal class TimerWindow @JvmOverloads constructor(
         pendingHint.stop()
         ticker.stop()
         freshness.stop()
+        reminders.update(ReminderSettings(), System.currentTimeMillis(), false)
         model.close()
         statusPanel?.close()
         super.dispose()
@@ -457,6 +509,7 @@ internal class TimerWindow @JvmOverloads constructor(
             PanelAction.SHOW, PanelAction.MINI -> showTimer(mini = command == PanelAction.MINI)
             PanelAction.QUIT -> quit()
             PanelAction.DONE -> if (state.timers.completed != null) reset.doClick(0)
+            PanelAction.REMINDER_DONE -> statusPanel?.reminderKey?.takeIf { it == reminders.singleKey }?.let(::doneReminder)
             PanelAction.OFF -> {
                 if (!isVisible) showTimer(mini = true)
                 change(targeted = false) { s, _ -> s.copy(panelMode = PanelMode.OFF) }
@@ -582,6 +635,7 @@ internal class TimerWindow @JvmOverloads constructor(
 
     private fun render() {
         val now = System.currentTimeMillis()
+        updateReminders(now)
         val timers = state.timers
         val active = timers.active
         val finished = timers.completed
@@ -644,7 +698,7 @@ internal class TimerWindow @JvmOverloads constructor(
         // A quiet Mac login needs a menu item before the first timer. Respect
         // an explicit Off and return to the saved policy when the user opens us.
         val idleMenu = mac && model.background && state.panelMode == PanelMode.TIMERS
-        statusPanel?.display(if (idleMenu) state.copy(panelMode = PanelMode.ALWAYS) else state, now)
+        statusPanel?.display(if (idleMenu) state.copy(panelMode = PanelMode.ALWAYS) else state, now, reminders.singleKey)
         smallTitle.text = when {
             finished != null -> "Next · " + modeName(mode)
             paused -> "Paused"
@@ -728,8 +782,9 @@ internal class TimerWindow @JvmOverloads constructor(
             compact -> smallAction
             else -> start
         }
-        ticker.initialDelay = if (active != null && !paused) nextCountdownUpdate(state.remaining(now)).coerceAtLeast(1).toInt()
-            else minOf(MINUTE - now.mod(MINUTE), agenda.delayUntilChange(now)).coerceAtLeast(1).toInt()
+        val delay = if (active != null && !paused) nextCountdownUpdate(state.remaining(now))
+            else minOf(MINUTE - now.mod(MINUTE), agenda.delayUntilChange(now))
+        ticker.initialDelay = minOf(delay, reminders.nextWake - now).coerceAtLeast(1).toInt()
         ticker.restart()
     }
 
@@ -760,53 +815,58 @@ internal class TimerWindow @JvmOverloads constructor(
         val longBreak = number(initialLong, 1, 180)
         val interval = number(initialInterval, 1, 12)
         val goal = number(initialGoal, 1, 12)
-        val sound = JCheckBox("Play a sound at completion", state.sound)
-        val appearance = JCheckBox("Dark appearance", state.dark)
+        val sound = JCheckBox("Play a sound at completion", state.sound).apply { isOpaque = false }
+        val reminderControls = ReminderControls(state.eventReminders)
+        val appearance = JCheckBox("Dark appearance", state.dark).apply { isOpaque = false }
         val initialPanelMode = state.panelMode
         val panelChoice = JComboBox(PanelMode.entries.toTypedArray()).apply { selectedItem = initialPanelMode }
-        val automatic = JCheckBox("Check GitHub daily while open", updates.checks.enabled)
-        val fields = column("insets 8 24 12 24, fillx, gap 12 9, wrap 2", "[grow,fill][110!,fill]").apply {
-            add(label("Session lengths", 16, strong = true), "split 2, span, growx")
-            add(label("1–180 minutes", 13, muted))
-            add(panel("insets 12, wrap 3, fillx, gap 14 6", "[grow,fill,sg]".repeat(3)).apply {
-                isOpaque = true
-                background = paper
-                putClientProperty(FlatClientProperties.STYLE, "arc: 22")
-                add(label("Focus", 13, accent, true).apply { labelFor = focus })
-                add(label("Break", 13, Tone.BREAK.color, true).apply { labelFor = rest })
-                add(label("Long break", 13, Tone.BREAK.color, true).apply { labelFor = longBreak })
-                for (field in listOf(focus, rest, longBreak)) add(field, "h 38!")
-            }, "span, growx")
-            add(label("Long break after (sessions)").apply { labelFor = interval })
-            add(interval, "h 34!")
-            add(label("Daily focus goal (sessions)").apply { labelFor = goal })
-            add(goal, "h 34!")
-            add(JSeparator(), "span, growx, gapy 6")
-            add(label("On this computer", 16, strong = true), "span, split 2, growx")
-            add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby, model.startup) }.quiet().withSymbol(Symbol.DEVICES))
-            add(sound, "span, split 2, growx")
-            add(appearance)
-            add(panel("insets 0, gap 12, fillx", "[grow,fill][]").apply {
+        val automatic = JCheckBox("Check GitHub daily while open", updates.checks.enabled).apply { isOpaque = false }
+        val fields = column("insets 4 24 12 24, fillx, gapy 12, wrap 1").apply {
+            add(settingsGroup("[grow,fill][110!,fill]") {
+                add(label("Session lengths", 16, strong = true), "split 2, span, growx")
+                add(label("1–180 minutes", 13, muted))
+                add(panel("insets 0, wrap 3, fillx, gap 14 4", "[grow,fill,sg]".repeat(3)).apply {
+                    add(label("Focus", 13, accent, true).apply { labelFor = focus })
+                    add(label("Break", 13, Tone.BREAK.color, true).apply { labelFor = rest })
+                    add(label("Long break", 13, Tone.BREAK.color, true).apply { labelFor = longBreak })
+                    for (field in listOf(focus, rest, longBreak)) add(field, "h 38!")
+                }, "span 2, growx")
+                add(label("Long break after (sessions)").apply { labelFor = interval })
+                add(interval, "h 34!")
+                add(label("Daily focus goal (sessions)").apply { labelFor = goal })
+                add(goal, "h 34!")
+                add(sound, "span 2, h 32!")
+            })
+            add(reminderControls.view)
+            add(settingsGroup {
+                add(label("On this computer", 16, strong = true))
+                add(button("Nearby devices…") { showDevices(this@TimerWindow, nearby, model.startup) }
+                    .quiet(canvas = Tone.PAPER).withSymbol(Symbol.DEVICES).apply { background = paper })
+                add(appearance, "span 2, h 32!")
                 add(label(if (mac) "Menu bar timer" else "Top panel timer").apply { labelFor = panelChoice })
-                add(panelChoice, "h 36!")
-            }, "span, growx")
-            add(paragraph("If unavailable, closing an active timer opens mini mode."), "span, growx")
-            add(JSeparator(), "span, growx, gapy 6")
-            add(label("Time Left " + updates.version, 16, strong = true), "span")
-            add(automatic, "span")
-            add(paragraph("GitHub sees your IP address. Timer data stays private. You choose when to download and install."), "span, growx")
-            val checks = updates.checks
-            if (checks.failed) add(label("Couldn’t check GitHub. We’ll retry later.", 13, muted), "span 2")
-            val offer = updates.offer
-            if (offer != null) {
-                add(externalButton("View " + offer.version + " on GitHub", offer.page) {
-                    openBrowser(java.net.URI(offer.page))
-                }, "span 2")
-            } else if (checks.enabled && !checks.failed) {
-                add(label(if (checks.latest == null) "Checking…" else "Up to date", 13, muted), "span 2")
-            }
+                add(panelChoice, "growx, h 36!")
+                add(paragraph("If unavailable, closing an active timer opens mini mode."), "span 2, growx, wmin 0")
+            })
+            add(settingsGroup {
+                add(label("Time Left " + updates.version, 16, strong = true), "span 2")
+                add(automatic, "span 2, h 32!")
+                add(paragraph("GitHub sees your IP address. Timer data stays private. You choose when to download and install."),
+                    "span 2, growx, wmin 0")
+                val checks = updates.checks
+                if (checks.failed) add(label("Couldn’t check GitHub. We’ll retry later.", 13, muted), "span 2")
+                val offer = updates.offer
+                if (offer != null) {
+                    add(externalButton("View " + offer.version + " on GitHub", offer.page) {
+                        openBrowser(java.net.URI(offer.page))
+                    }, "span 2")
+                } else if (checks.enabled && !checks.failed) {
+                    add(label(if (checks.latest == null) "Checking…" else "Up to date", 13, muted), "span 2")
+                }
+            })
         }
-        if (!confirm("Settings", fields, focus, rest, longBreak, interval, goal, settings = true)) return
+        try {
+            if (!confirm("Settings", fields, focus, rest, longBreak, interval, goal, settings = true)) return
+        } finally { reminderControls.closePreview() }
         updates.setEnabled(automatic.isSelected).whenComplete { _, failure ->
             if (!closed) {
                 settingsButton.isEnabled = !saving
@@ -820,6 +880,7 @@ internal class TimerWindow @JvmOverloads constructor(
         val selectedInterval = (interval.value as Int).takeUnless { it == initialInterval }
         val selectedGoal = (goal.value as Int).takeUnless { it == initialGoal }
         val soundEnabled = sound.isSelected
+        val eventReminders = reminderControls.selection
         val dark = appearance.isSelected
         // The panel menu can turn itself off while this dialog is open.
         val selectedPanelMode = (panelChoice.selectedItem as PanelMode).takeUnless { it == initialPanelMode }
@@ -828,7 +889,8 @@ internal class TimerWindow @JvmOverloads constructor(
             val progress = if (selectedGoal == null) timers.progress else
                 (timers.progress ?: FocusProgress.importHistory(timers.focusFinishedAt, now, java.time.ZoneId.systemDefault()))
                     .copy(dailyGoal = selectedGoal)
-            s.copy(timers = timers.copy(progress = progress), sound = soundEnabled, dark = dark, panelMode = selectedPanelMode ?: s.panelMode)
+            s.copy(timers = timers.copy(progress = progress), sound = soundEnabled, dark = dark,
+                panelMode = selectedPanelMode ?: s.panelMode, eventReminders = eventReminders)
         }
     }
 
@@ -895,7 +957,7 @@ internal class TimerWindow @JvmOverloads constructor(
         dialog.rootPane.registerKeyboardAction({ dialog.dispose() }, KeyStroke.getKeyStroke("ESCAPE"),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
         dialog.pack()
-        if (settings) dialog.fit(536, 690, 480, 380) else dialog.isResizable = false
+        if (settings) dialog.fit(560, 900, 480, 380) else dialog.isResizable = false
         dialog.setLocationRelativeTo(this)
         dialog.isVisible = true
         return accepted

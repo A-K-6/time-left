@@ -1,6 +1,7 @@
 package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.CalendarEvent
+import dev.calendarquiet.core.EventReminders
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,9 +25,15 @@ internal data class Appointment(
 
     val deletable get() = editable && !calendar.startsWith(SYSTEM)
 
+    fun reminderKey() = EventReminders.key(calendar, id, start)
+
     fun forTimer(index: Int) = CalendarEvent(index.toLong(), calendar.hashCode().toLong(),
         title, "", start, end, allDay = allDay, busy = busy)
 }
+
+// Older read-only helpers and incomplete .ics exports may omit UID. The occurrence
+// key already includes calendar and start, so distinguish simultaneous entries too.
+internal fun missingEventId(title: String, end: Long) = "missing:" + EventReminders.key("", title, end)
 
 internal fun LocalDate.midnight(zone: ZoneId = ZoneId.systemDefault()) = atStartOfDay(zone).toInstant().toEpochMilli()
 

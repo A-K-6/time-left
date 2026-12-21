@@ -116,21 +116,19 @@ internal fun parseDeviceCalendars(json: String): DeviceData {
             val value = item.asJsonObject
             val start = value["start"].asLong
             val end = value["end"].asLong
-            if (end <= start) continue
+            if (end <= start || value["declined"]?.asBoolean == true) continue
             val eventId = value.string("id")?.takeIf { it.isNotBlank() }
             val version = value.string("version")?.takeIf { it.isNotBlank() }
             val editable = writable && eventId != null && version != null && value["editable"]?.asBoolean == true
-            events.add(Appointment(id, value["title"].asString.ifBlank { "Busy" }, start, end,
+            val title = value["title"].asString.ifBlank { "Busy" }
+            events.add(Appointment(id, title, start, end,
                 allDay = value["allDay"].asBoolean, busy = value["busy"].asBoolean, editable = editable,
-                id = eventId ?: java.util.UUID.randomUUID().toString(), etag = version))
+                id = eventId ?: missingEventId(title, end), etag = version))
         }
         val color = row["color"]?.takeIf { it.isJsonPrimitive }?.asString
             ?.takeIf { it.length == 7 && it.startsWith('#') }
             ?.drop(1)?.toIntOrNull(16)?.takeIf { it in 0..0xffffff }
         CalendarSource(id, row["name"].asString, color ?: 0x346DB0, writable)
     }
-    return DeviceData(sources, events.distinctBy { event ->
-        listOf(event.calendar, if (event.etag != null) event.id else null, event.title,
-            event.start, event.end, event.busy, event.allDay)
-    })
+    return DeviceData(sources, events.distinctBy { Triple(it.calendar, it.id, it.start) })
 }

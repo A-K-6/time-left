@@ -47,6 +47,19 @@ class DeviceDataTest {
         assertEquals(2, parseDeviceCalendars(two).events.size)
     }
 
+    @Test fun readOnlyOccurrencesKeepProviderIdentityWithoutAnEditVersion() {
+        val row = """{"title":"Test","start":100,"end":200,"busy":true,"allDay":false}"""
+        fun entry(id: String) = row.replace("{", """{"id":"$id",""")
+        val first = entry("first")
+        val second = entry("second")
+        val declined = entry("declined").replace("{", """{"declined":true,""")
+        fun keys(events: String) = parseDeviceCalendars("""[{"id":"test","name":"Work","events":[$events]}]""")
+            .events.map { it.reminderKey() }.toSet()
+        val expected = keys("$first,$second,$row,$declined,$first")
+        assertEquals(3, expected.size)
+        assertEquals(expected, keys("$row,$second,${first.replace("Test", "Renamed")}"))
+    }
+
     @Test fun gnomeHistoryCountsOnlyActiveTimeInsideDay() {
         val data = """[{"wallTimeSecs":1,"oldState":0,"newState":1},
             {"wallTimeSecs":30,"oldState":1,"newState":0},

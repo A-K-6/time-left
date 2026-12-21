@@ -1,10 +1,17 @@
 package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.core.EventReminders
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
 import java.time.Instant
 import java.time.ZoneId
+
+internal data class ReminderSettings(
+    val enabled: Boolean = false,
+    val leadMinutes: Int = EventReminders.DEFAULT_LEAD_MINUTES,
+    val sound: Boolean = true,
+)
 
 internal data class DesktopState(
     val timers: TimerState = TimerState(),
@@ -12,6 +19,8 @@ internal data class DesktopState(
     val calendarPath: String? = null,
     val dark: Boolean = false,
     val panelMode: PanelMode = PanelMode.TIMERS,
+    val eventReminders: ReminderSettings = ReminderSettings(),
+    val reminderReceipts: Map<String, Long> = emptyMap(),
 ) {
     val pausedMillis get() = timers.active?.pausedRemaining
     val canPause get() = timers.active?.canPause == true

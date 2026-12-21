@@ -11,6 +11,8 @@ import java.awt.Component
 import java.awt.Container
 import java.awt.GraphicsEnvironment
 import javax.swing.JButton
+import javax.swing.JCheckBox
+import javax.swing.JComboBox
 import javax.swing.SwingUtilities
 
 class TimerWindowTest {
@@ -469,6 +471,51 @@ class TimerWindowTest {
                     .any { it.isShowing && it.text.orEmpty().contains("Panel unavailable") })
                 assertEquals(initial.timers.active, store.load().timers.active)
             } finally { window.dispose() }
+        }
+    }
+
+    @Test fun eventRemindersAreOptInAndKeepTheSelectedTimeAfterRestart() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        fun settings(edit: (JCheckBox, JComboBox<*>) -> Unit) {
+            val model = DesktopModel(StateStore(folder.root.toPath()))
+            withMappedWindow(model) { window ->
+                // Open the modal dialog on Swing's queue. Its nested event loop runs the next step.
+                val dismissed = java.util.concurrent.FutureTask<Unit> {
+                    window.contentPane.children().filterIsInstance<JButton>()
+                        .single { it.isShowing && it.text == "Settings" }.doClick(0)
+                }
+                SwingUtilities.invokeLater(dismissed)
+                windowStep {
+                    val dialog = window.ownedWindows.filterIsInstance<javax.swing.JDialog>().single { it.isShowing }
+                    val controls = dialog.contentPane.children().filter { it.isShowing }
+                    val enabled = controls.filterIsInstance<JCheckBox>()
+                        .singleOrNull { it.accessibleContext.accessibleName == "Event reminders" }
+                    assertNotNull("Settings needs an accessible Event reminders checkbox", enabled)
+                    val timing = controls.filterIsInstance<JComboBox<*>>()
+                        .single { it.accessibleContext.accessibleName == "Reminder time" }
+                    edit(enabled!!, timing)
+                    assertTrue("A reminder can be tested from Settings", controls.filterIsInstance<JButton>()
+                        .any { it.accessibleContext.accessibleName == "Test reminder" && it.isEnabled })
+                    dialog.rootPane.defaultButton.doClick(0)
+                }
+                dismissed.get(4, java.util.concurrent.TimeUnit.SECONDS)
+                model.session.change { state, _ -> state }.get(3, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
+        settings { enabled, timing ->
+            assertFalse(enabled.isSelected)
+            assertFalse(timing.isEnabled)
+            assertEquals("10 min before", timing.selectedItem.toString())
+            enabled.doClick(0)
+            assertTrue(timing.isEnabled)
+            assertEquals(listOf("At start", "5 min before", "10 min before", "15 min before", "30 min before"),
+                (0 until timing.itemCount).map { timing.getItemAt(it).toString() })
+            timing.selectedIndex = 0
+        }
+        settings { enabled, timing ->
+            assertTrue(enabled.isSelected)
+            assertTrue(timing.isEnabled)
+            assertEquals("At start", timing.selectedItem.toString())
         }
     }
 

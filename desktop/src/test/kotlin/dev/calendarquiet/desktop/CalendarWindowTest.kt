@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.UsageItem
 import org.junit.Assert.*
 import org.junit.Assume.assumeFalse
@@ -43,6 +44,166 @@ class CalendarWindowTest {
 
     private fun Container.button(text: String) = descendants().filterIsInstance<AbstractButton>()
         .single { it.isShowing && it.text == text }
+
+    private fun Container.reminderCard() = descendants().filterIsInstance<JPanel>()
+        .singleOrNull { it.accessibleContext.accessibleName == "Calendar reminder" }
+
+    @Test fun reminderSettingsFitShortAndWideDialogsInBothAppearances() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val store = StateStore(folder.root.toPath())
+        val model = DesktopModel(store)
+        val window = edt {
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installBasic()
+            com.formdev.flatlaf.fonts.inter.FlatInterFont.installSemiBold()
+            installAppearance(false)
+            TimerWindow(model).apply { showWindow() }
+        }
+        fun settings() = window.ownedWindows.filterIsInstance<JDialog>().firstOrNull { it.isShowing && it.title == "Settings" }
+        try {
+            for (dark in listOf(false, true)) {
+                model.session.change { state, _ -> state.copy(dark = dark) }.get(3, TimeUnit.SECONDS)
+                SwingUtilities.invokeLater { window.button("Settings").doClick(0) }
+                await { settings() != null }
+                val dialog = edt { requireNotNull(settings()) }
+                val section = edt { dialog.button("Event reminders").parent as JPanel }
+                for ((width, height) in listOf(560 to 900, 480 to 380, 720 to 880)) {
+                    edt {
+                        dialog.fit(width, height, 480, 380)
+                        dialog.setLocationRelativeTo(null)
+                        dialog.validate()
+                    }
+                    await { dialog.width == minOf(ui(width), dialog.usableBounds().width) }
+                    edt {
+                        dialog.validate()
+                        section.scrollRectToVisible(java.awt.Rectangle(0, 0, section.width, section.height))
+                        val controls = section.components.filterIsInstance<JComponent>()
+                            .filter { it is AbstractButton || it is JComboBox<*> }
+                        for (control in controls) {
+                            val name = control.accessibleContext.accessibleName
+                            assertTrue("$name clipped at $width: ${control.visibleRect} of ${control.bounds}",
+                                control.visibleRect.width == control.width && control.width >= control.preferredSize.width)
+                            assertTrue("$name is too short", control.height >= ui(32))
+                        }
+                        assertTrue(dialog.button("Test reminder").isEnabled)
+                        assertTrue(dialog.button("OK").isShowing)
+                    }
+                    edt {
+                        if (width == 560) dialog.button("Play sound for reminders and tests").doClick(0)
+                        dialog.button("Test reminder").doClick(0)
+                    }
+                    await { dialog.reminderCard()?.isShowing == true && dialog.button("Done").width > 0 }
+                    edt {
+                        val card = requireNotNull(dialog.reminderCard())
+                        assertTrue(card.descendants().filterIsInstance<JLabel>().any { it.text == "Test reminder" })
+                        assertFalse(card.descendants().filterIsInstance<JButton>().any { it.text == "Open calendar" })
+                        val save = dialog.rootPane.defaultButton
+                        assertFalse(card.bounds.intersects(SwingUtilities.convertRectangle(save.parent, save.bounds, card.parent)))
+                        card.button("Done").doClick(0)
+                        assertNull(dialog.reminderCard())
+                        assertTrue(dialog.isShowing)
+                        if (width == 560) {
+                            assertFalse(dialog.button("Event reminders").isSelected)
+                            dialog.button("Event reminders").doClick(0)
+                        }
+                    }
+                }
+                edt { dialog.button("Cancel").doClick(0) }
+                await { settings() == null }
+                assertEquals(ReminderSettings(), store.load().eventReminders)
+                assertTrue(store.load().reminderReceipts.isEmpty())
+            }
+        } finally { edt { settings()?.dispose(); window.dispose(); installAppearance(false) } }
+    }
+
+    @Test fun openingARealReminderDismissesItAndSelectsTheOccurrenceInDayView() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val now = System.currentTimeMillis()
+        val event = Appointment(LOCAL, "Synthetic planning", now + 9 * MINUTE, now + 30 * MINUTE)
+        val store = StateStore(folder.root.toPath())
+        savePrivate(store.directory.resolve("calendar.json"),
+            com.google.gson.Gson().toJson(mapOf("appointments" to listOf(event))))
+        val model = DesktopModel(store)
+        val window = edt { TimerWindow(model).apply { showWindow() } }
+        try {
+            await { window.isFocused }
+            model.session.change { state, _ ->
+                state.copy(eventReminders = ReminderSettings(enabled = true, sound = false))
+            }.get(3, TimeUnit.SECONDS)
+            await { window.reminderCard()?.isShowing == true }
+            edt {
+                val reminder = requireNotNull(window.reminderCard())
+                assertTrue(reminder.descendants().filterIsInstance<JLabel>().any { it.text == event.title })
+                reminder.button("Open calendar").doClick(0)
+            }
+            await { window.contentPane is CalendarPanel && window.descendants().filterIsInstance<Timeline>().single().selected == event }
+            edt {
+                assertNull(window.reminderCard())
+                assertTrue(window.button("Day").isSelected)
+                assertTrue(window.button("Edit").isShowing)
+            }
+            model.session.change { state, _ -> state }.get(3, TimeUnit.SECONDS)
+            assertEquals(setOf(event.reminderKey()), store.load().reminderReceipts.keys)
+        } finally { edt { window.dispose() } }
+    }
+
+    @Test fun optedInLoginAlertsOnceWhileHiddenAndRestoresTheCardOnlyInTheFullWindow() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val file = folder.newFile("future.ics")
+        // Let the idle timer wake for the actual reminder boundary while still hidden.
+        val future = java.time.Instant.now().plusSeconds(10 * 60 + 2)
+        val stamp = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC)
+        file.writeText("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:future
+            SUMMARY:Upcoming
+            DTSTART:${stamp.format(future)}
+            DURATION:PT1H
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent())
+        val store = StateStore(folder.root.toPath())
+        store.save(DesktopState(calendarPath = file.path, eventReminders = ReminderSettings(enabled = true)))
+        val model = DesktopModel(store)
+        val cues = mutableListOf<Boolean>()
+        val window = edt { TimerWindow(model, background = true, systemReminder = { cues += it }).apply { addNotify() } }
+        try {
+            await { !model.schedule.loading && cues.isNotEmpty() }
+            edt {
+                assertFalse(window.isVisible)
+                assertEquals("Upcoming", model.schedule.events.single().title)
+                assertEquals(listOf(true), cues)
+                assertNull(window.reminderCard())
+                model.schedule.refresh()
+            }
+            await { !model.schedule.loading }
+            edt { window.showWindow() }
+            await { window.isFocused && window.reminderCard()?.isShowing == true }
+            edt {
+                window.button("Mini timer").doClick(0)
+                assertNull("A mini timer cannot show calendar details", window.reminderCard())
+                window.button("Expand").doClick(0)
+            }
+            await { window.reminderCard()?.isShowing == true }
+            edt {
+                requireNotNull(window.reminderCard()).button("Done").doClick(0)
+                assertNull(window.reminderCard())
+                assertEquals(listOf(true), cues)
+            }
+            model.session.change { state, _ -> state }.get(3, TimeUnit.SECONDS)
+            assertEquals(1, store.load().reminderReceipts.size)
+        } finally { edt { window.dispose() } }
+        val restarted = DesktopModel(store)
+        val hidden = edt { TimerWindow(restarted, background = true, systemReminder = { cues += it }).apply { addNotify() } }
+        try {
+            await { !restarted.schedule.loading && restarted.schedule.checkedAt != null }
+            edt {
+                assertFalse(hidden.isShowing)
+                assertEquals(listOf(true), cues)
+            }
+        } finally { edt { hidden.dispose() } }
+    }
 
     @Test fun keyboardSwitchesAgendaMiniAndFullScreenWithoutReplacingTheTimer() {
         assumeFalse(GraphicsEnvironment.isHeadless())
@@ -303,6 +464,106 @@ class CalendarWindowTest {
                 model.refresh()
             }
             await { !model.loading && model.issue == null && model.events == listOf(event) }
+        } finally { edt { model.close() } }
+    }
+
+    @Test fun onlyCurrentVisibleRemindersSurviveProviderFailureRecoveryRevocationAndHiding() {
+        val now = System.currentTimeMillis()
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val local = Appointment(LOCAL, "Local", now + 9 * MINUTE, now + 30 * MINUTE)
+        val remote = local.copy(calendar = source.id, title = "Remote", editable = false)
+        val path = folder.root.toPath()
+        savePrivate(path.resolve("calendar.json"), com.google.gson.Gson().toJson(mapOf(
+            "appointments" to listOf(local), "useDevice" to true)))
+        val error = java.util.concurrent.atomic.AtomicReference<Exception?>()
+        val model = ScheduleModel(path, null, { _, _ ->
+            error.get()?.let { throw it }
+            DeviceData(listOf(source), listOf(remote))
+        }, watchDevice = { null }) { true }
+        var options = ReminderSettings()
+        var active = emptySet<String>()
+        var deliveries = 0
+        val reminders = DesktopReminders(model, DesktopState(), { deliveries++ }) { items, _, _ ->
+            active = items.map { it.key }.toSet()
+        }
+        try {
+            edt {
+                model.onChange = {
+                    reminders.invalidate()
+                    reminders.update(options, System.currentTimeMillis(), false)
+                }
+                model.start()
+            }
+            await { !model.loading && remote in model.events }
+            error.set(java.io.IOException())
+            edt { model.refresh() }
+            await { !model.loading && model.issue != null }
+            edt {
+                assertTrue("The agenda still has the stale row", remote in model.events)
+                options = ReminderSettings(enabled = true)
+                reminders.update(options, System.currentTimeMillis(), false)
+                assertEquals(setOf(local.reminderKey()), active)
+                error.set(null)
+                model.refresh()
+            }
+            await { !model.loading && model.issue == null }
+            edt {
+                assertEquals(setOf(local.reminderKey(), remote.reminderKey()), active)
+                error.set(SecurityException())
+                model.refresh()
+            }
+            await { !model.loading && model.deviceSources.isEmpty() }
+            edt {
+                assertEquals(setOf(local.reminderKey()), active)
+                model.showAll(false) {}
+                assertTrue("Hide removes the alert on the same click", active.isEmpty())
+            }
+            await { !model.working && !model.loading }
+            edt { error.set(null); model.showAll(true) {} }
+            await { !model.working && !model.loading && model.events.size == 2 }
+            edt {
+                assertTrue(active.isEmpty())
+                assertEquals(2, deliveries)
+            }
+        } finally { edt { model.close() } }
+    }
+
+    @Test fun aDueExternalReminderChecksForDeletionBeforeDelivery() {
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val now = System.currentTimeMillis()
+        val later = now + MINUTE
+        val event = Appointment(source.id, "Canceled", later + 10 * MINUTE, later + 30 * MINUTE)
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
+            DeviceData(listOf(source), if (reads.incrementAndGet() == 1) listOf(event) else emptyList())
+        }, watchDevice = { null }) { true }
+        val options = ReminderSettings(enabled = true)
+        var clock = now
+        var alerts = 0
+        val reminders = DesktopReminders(model, DesktopState(), {}) { _, _, _ -> alerts++ }
+        try {
+            edt {
+                model.onChange = {
+                    reminders.invalidate()
+                    reminders.update(options, clock, true)
+                }
+                model.start()
+                model.useDevice(true) {}
+            }
+            await { !model.working && !model.loading && event in model.events }
+            edt {
+                assertEquals(later, reminders.nextWake)
+                clock = later
+                reminders.update(options, clock, true)
+                assertTrue(model.loading)
+                assertEquals(0, alerts)
+            }
+            await { !model.loading && model.events.isEmpty() }
+            edt {
+                assertEquals(2, reads.get())
+                assertEquals(0, alerts)
+                assertEquals(Long.MAX_VALUE, reminders.nextWake)
+            }
         } finally { edt { model.close() } }
     }
 
@@ -876,10 +1137,10 @@ class CalendarWindowTest {
         fun open() = Updates(path, java.util.concurrent.ForkJoinPool.commonPool()) {}
         val updates = open()
         assertFalse(updates.checks.enabled)
-        assertEquals("0.9.8", updates.version)
+        assertEquals("0.9.9", updates.version)
         edt { updates.setEnabled(true) }.get(2, TimeUnit.SECONDS)
         assertTrue(open().checks.enabled)
-        for (patch in 0..8) {
+        for (patch in 0..9) {
             Files.writeString(path.resolve("updates.json"),
                 """{"updates":"true","releaseTag":"v0.9.$patch","releaseVersion":"0.9.$patch"}""")
             assertNull(open().offer)
