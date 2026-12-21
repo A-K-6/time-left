@@ -1,18 +1,18 @@
 # Android guide
 
-This guide covers the Android app. [0.9.7 candidate](../RELEASE_0.9.7_NOTES.md) · [0.9.6 release notes](../RELEASE_0.9.6_NOTES.md) · [Stable downloads](../README.md#download)
+[0.9.7 release notes](../RELEASE_0.9.7_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86.apk)
 
 ## After a restart
 
-On a paired phone or tablet, turn on **Devices → Start sync after restart**. This new option in 0.9.6 is off by default on each device. Time Left can then resume sync after the first unlock following a restart or an app update. Look for the **Time Left · Device sync** notification. No timer screen opens.
+On a paired phone or tablet, turn on **Devices → Start sync after restart**. This option starts off on new installs. Upgrading keeps your choice. Time Left can then resume sync after the first unlock following a restart or an app update. Look for the **Time Left · Device sync** notification. No timer screen opens.
 
 Allow notifications, including the **Nearby devices** channel, for automatic startup. If Android restricts background activity, open Time Left to reconnect. Turning off startup leaves the current session running. **Turn off sync** also stops the connection and keeps your trusted devices. [Startup checks and recovery](nearby-devices.md#start-automatically)
 
@@ -26,7 +26,7 @@ Tap your daily goal for focus history, or open **Progress → Screen time → Re
 
 In 0.9.7, **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 
-![Phone review showing screen time and separate marked app and site totals with synthetic data](images/0.9.7/phone-review.png)
+![Phone review showing screen time and separate marked app and site totals with synthetic data](../site/screenshots/0.9.7/phone-review.png)
 
 **Devices** opens [nearby pairing and sync](nearby-devices.md). Existing devices stay paired. To catch up with a nearby computer on Wi-Fi while your phone uses mobile data, enable [Bluetooth sync](nearby-devices.md#catch-up-over-bluetooth) on both. Sharing screen time is a separate choice.
 

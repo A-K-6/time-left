@@ -18,38 +18,38 @@
 
 ## Download
 
-This checkout contains the [0.9.7 screen time candidate](RELEASE_0.9.7_NOTES.md). See the [local verification report](VERIFICATION_0.9.7.md) for coverage and remaining device checks. The downloads below are for the published version.
+See time spent in each app or website by day and device. [Set up screen time](docs/screen-time.md) · [What changed](RELEASE_0.9.7_NOTES.md) · [Verification and device limits](VERIFICATION_0.9.7.md)
 
-The current stable [v0.9.6 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.6) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.6/SHA256SUMS.txt) before installing.
+The current stable [v0.9.7 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.7) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.7/SHA256SUMS.txt) before installing.
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6.apk) |
-| macOS 12+ | [Apple silicon · 51.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos-arm64.pkg) · [Intel · 46.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos-x86_64.pkg) · [Universal · 89.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu · 33.7 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left_0.9.6-1_amd64.deb) · [Portable archive · 45.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu · 33.3 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left_0.9.6-1_arm64.deb) · [Portable archive · 45.6 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-linux-aarch64.tar.gz) |
-| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-0.9.6.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.6/browser-extension/README.md) |
-| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-browser-firefox-android-0.9.6.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.6/browser-extension/README.md#firefox-for-android--experimental) |
-| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-gnome-0.9.6.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.6/desktop/gnome/README.md) |
+| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7.apk) |
+| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left_0.9.7-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left_0.9.7-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-linux-aarch64.tar.gz) |
+| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-browser-0.9.7.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.7/browser-extension/README.md) |
+| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-browser-firefox-android-0.9.7.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.7/browser-extension/README.md#firefox-for-android--experimental) |
+| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-gnome-0.9.7.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.7/desktop/gnome/README.md) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
 <details>
 <summary>Android APKs by processor</summary>
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.6/time-left-0.9.6-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.7/time-left-0.9.7-x86.apk)
 
 Each is a signed, standalone APK. Choose one only if you know your device’s processor. The universal APK works across all four.
 
 </details>
 
-**Upgrading** — On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
+**Upgrading** — Update Time Left before the [browser companion](browser-extension/README.md). On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
 
 Optional daily GitHub checks offer stable releases while the app is open. Enable them in **Setup** on Android or **Settings** on desktop. You choose when to download and install.
 
 ## Getting started
 
-Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.6](https://github.com/A-K-6/time-left/releases/tag/v0.9.6)
+Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.7](https://github.com/A-K-6/time-left/releases/tag/v0.9.7)
 
 ![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.5/today.png)
 
@@ -72,7 +72,7 @@ If your Mac and tablet are each paired with your phone, turn on **Automatic link
   <a href="site/screenshots/0.9.5/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.5/tablet.png" width="48%"></a>
 </p>
 
-[Day review with example data](site/screenshots/0.9.5/review.png) · [Phone with large text](site/screenshots/0.9.5/phone.png) · [Tablet calendar](site/screenshots/0.9.5/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.5/focus.png)
+[App time on desktop](site/screenshots/0.9.7/day-review.png) · [App time on Android](site/screenshots/0.9.7/phone-review.png) · [Phone with large text](site/screenshots/0.9.5/phone.png) · [Tablet calendar](site/screenshots/0.9.5/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.5/focus.png)
 
 ## Offline and private
 
@@ -104,16 +104,16 @@ See the [module map](AGENTS.md) for fast checks and the [release guide](docs/rel
 
 ### Reproduce the published release
 
-Use JDK 17. To run 0.9.6 on Linux, start from a fresh clone.
+Use JDK 17. To run 0.9.7 on Linux, start from a fresh clone.
 
 ```sh
-git clone --branch v0.9.6 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.7 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.6 verification report](VERIFICATION_0.9.6.md) for JVM tests, network checks, installer upgrades and device limits.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See the [0.9.7 verification report](VERIFICATION_0.9.7.md) for JVM tests, network checks, installer upgrades and device limits.
 
 [0.9.1 development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [0.9.1 performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 

@@ -115,6 +115,10 @@ jobs:
             digest: 5e03d822b0d91c195264c5fef9545435ccbe4c88193b46c089a61bd33f797f1a
             version: 0.9.5
           - runner: macos-15
+            previous: v0.9.6
+            digest: 2c3dd74963be5ecd9ac9836f70318df7311669c3dd2cf34c1c60ea94599978dd
+            version: 0.9.6
+          - runner: macos-15
             previous: universal
             cpu: arm64
           - runner: macos-15-intel

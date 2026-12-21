@@ -1,6 +1,6 @@
 # Time Left 0.9.7 verification
 
-**Local candidate, 21 December 2026.** The published version remains [0.9.6](https://github.com/A-K-6/time-left/releases/tag/v0.9.6). Source work began at [GitHub main `1bc5c49`](https://github.com/A-K-6/time-left/commit/1bc5c49d2edce8725f4760f28cbe031f7d989bcf), checked against the public ref. The 0.9.6 tag resolves to [`6f83715`](https://github.com/A-K-6/time-left/commit/6f837154462c2e072164a996fea39f885ccff2fc). Candidate versions are Android 24, desktop 0.9.7, Mac build 16 and Debian 0.9.7-1.
+**Pre-release checks, 21 December 2026.** Source work began at [GitHub main `1bc5c49`](https://github.com/A-K-6/time-left/commit/1bc5c49d2edce8725f4760f28cbe031f7d989bcf), checked against the public ref. The 0.9.6 tag resolves to [`6f83715`](https://github.com/A-K-6/time-left/commit/6f837154462c2e072164a996fea39f885ccff2fc). Release versions are Android code 24, desktop 0.9.7, Mac build 16 and Debian 0.9.7-1.
 
 All usage, identities, browser domains and permissions in these checks belonged to disposable fixtures. The tests used private displays, isolated profiles and synthetic peers. No personal usage history or system permission changes were needed.
 
@@ -68,7 +68,7 @@ A simulated process exit between date writes left a peer with 11 s on both days.
 
 In Chromium, measured foreground intervals of 2,317 and 1,446 ms saved 2,313 and 1,444 ms. The private window did not change normal-site totals. Two sealed packets survived an offline interval. Opening another window and restarting the receiver preserved the local mark. After a full browser restart, 2,363 ms measured externally yielded 2,356 ms. Browser events and the external clock are asynchronous. Firefox’s final 7,974 ms contained only the test domain. No test found a saved full URL, page title or private domain.
 
-The [phone](docs/images/0.9.7/phone-review.png) and [desktop](docs/images/0.9.7/day-review.png) examples use synthetic data. Inspected phone widths included 320, 360 and 392 dp, the tablet was 1,120 × 780 dp, and a narrow desktop review was 540 × 520. Additional views used 170% Android text and 150% desktop scale.
+The [phone](site/screenshots/0.9.7/phone-review.png) and [desktop](site/screenshots/0.9.7/day-review.png) examples use synthetic data. Inspected phone widths included 320, 360 and 392 dp, the tablet was 1,120 × 780 dp, and a narrow desktop review was 540 × 520. Additional views used 170% Android text and 150% desktop scale.
 
 ## Upgrade and network checks
 
@@ -125,5 +125,5 @@ The full and branch-specific offline selections passed. Clean release preparatio
 
 - Physical Android phone and tablet acceptance remains open. This host could not open a disposable emulator through the device service. On an authorized build, run instrumentation and verify the 0.9.6 upgrade, Usage Access, split-screen event ordering, unlock, scheduled work, restart, widgets, alarms, calendar and Firefox for Android.
 - Exercise real Bluetooth radios, consumer LAN roaming, sleep, wake, idle and lock on devices. Verify GNOME Wayland and X11 on a normal desktop and the packaged Mac helpers, privacy prompts, system history, menu bar and login on both Mac architectures. Other Wayland compositors remain unsupported for app attribution.
-- Finalize candidate wording and links in the release notes, then rerun preparation and the approved Linux and Mac source workflows on the same reviewed commit, including Linux arm64 and native Mac packages. Check version, signing identity, install and upgrade on each target before release.
-- No remote CI, signing, push, tag, publication, deployment or store work was performed. Follow the [release gates](docs/releasing.md) for separate approvals. Upgrade Time Left before the companion and use the [compatibility guidance](RELEASE_0.9.7_NOTES.md#upgrade-guidance).
+
+See the [publication report on main](https://github.com/A-K-6/time-left/blob/main/VERIFICATION_0.9.7.md) for final package checks. Upgrade Time Left before the companion and use the [compatibility guidance](RELEASE_0.9.7_NOTES.md#upgrade-guidance).
