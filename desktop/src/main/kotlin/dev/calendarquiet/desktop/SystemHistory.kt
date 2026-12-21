@@ -122,21 +122,33 @@ private fun readMacDatabase(db: Path, query: (String) -> String): String {
         error
     }
 
+    return readClosedDatabase(db, failure, query)
+}
+
+// Browser stores can be held exclusively, even when no journal is visible.
+// Only read a stable checkpoint. Never copy a profile or create SQLite files in it.
+@Synchronized
+internal fun readClosedDatabase(db: Path, macFailure: HistoryFailure? = null, query: (String) -> String): String {
+    if (Thread.currentThread().isInterrupted) throw InterruptedException()
     fun attributes() = Files.readAttributes(db, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
     fun noSidecars() = listOf("-wal", "-shm", "-journal").all {
-        Files.notExists(db.resolveSibling("${db.fileName}$it"), NOFOLLOW_LINKS)
+        val file = db.resolveSibling("${db.fileName}$it")
+        Files.notExists(file, NOFOLLOW_LINKS) || (macFailure == null &&
+            Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) == 0L)
     }
     val before = attributes()
-    if (!before.isRegularFile || before.fileKey() == null) throw failure
+    val format = macFailure ?: HistoryFailure(HistoryIssue.FORMAT)
+    if (!before.isRegularFile || before.fileKey() == null || Files.isSymbolicLink(db.parent)) throw format
     FileChannel.open(db, NOFOLLOW_LINKS).use { channel ->
         // SQLite's SHARED range prevents a writer from removing its WAL while
         // we check. A new writer can still start, so verify again before display.
         val lock = channel.tryLock(0x40000002L, 510L, true) ?: throw HistoryFailure(HistoryIssue.BUSY)
         lock.use {
             val header = ByteBuffer.allocate(20)
-            if (!noSidecars() || channel.read(header) != header.capacity() ||
+            if (!noSidecars()) throw macFailure ?: HistoryFailure(HistoryIssue.BUSY)
+            if (channel.read(header) != header.capacity() ||
                 !header.array().copyOf(16).contentEquals("SQLite format 3\u0000".toByteArray()) ||
-                header.getShort(18).toInt() != 0x0202) throw failure
+                (macFailure != null && header.getShort(18).toInt() != 0x0202)) throw format
             try {
                 return query(db.toUri().toASCIIString() + "?mode=ro&immutable=1")
             } finally {

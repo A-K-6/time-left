@@ -323,15 +323,18 @@ private fun ReportDetails(day: ScreenDay, data: Review, busy: Boolean, view: Usa
     val items = remember(day, sites) { (if (sites) day.sites else day.apps).sortedByDescending { it.ms } }
     val marked = if (sites) data.markedSites else data.markedApps
     if (sites && day.local) {
-        UsageHint(when {
-            !options.sites -> "Site collection is off. Android Usage Access can’t see URLs."
-            options.listening -> "Listening for the browser companion on this device."
-            else -> "Browser companion unavailable. Check site settings."
-        })
-        TextButton(onClick = onSites) { Text("Browser companion settings") }
+        if (options.sites) {
+            UsageHint(if (options.listening) "Listening for the Firefox extension on this device."
+                else "Site listener unavailable. Check site settings.")
+            TextButton(onClick = onSites) { Text("Firefox extension settings") }
+        } else {
+            ChromeUsage(androidx.compose.ui.platform.LocalContext.current)
+        }
     }
     if (items.isEmpty()) {
-        UsageHint(if (sites) "No site data for this day." else "No app data for this day.")
+        if (!sites || !day.local || options.sites) {
+            UsageHint(if (sites) "No site data for this day." else "No app data for this day.")
+        }
         return
     }
     val duplicates = remember(items) { items.groupingBy { it.name }.eachCount().filterValues { it > 1 }.keys }

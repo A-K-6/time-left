@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 private val domainLabel = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 private val numericSuffix = Regex("[0-9]+|0x[0-9a-f]*")
 
-internal fun validSiteHost(host: String): Boolean =
+fun validSiteHost(host: String): Boolean =
     host.length in 3..253 && '.' in host &&
         !numericSuffix.matches(host.substringAfterLast('.')) && host.split('.').all(domainLabel::matches)
 

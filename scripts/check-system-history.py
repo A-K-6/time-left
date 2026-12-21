@@ -176,6 +176,44 @@ print("[]")
     race_db.replace(db)
     verify("usage")
     assert db.read_bytes() == checkpointed
+
+    # Test the bundled JVM and platform reader against a complete local day.
+    # Use a fixed UTC midday on the preceding day, even around midnight or DST.
+    yesterday = datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=1)
+    noon = ((yesterday - datetime.date(1970, 1, 1)).days * 86400 + 43200) * 1000
+    root = home / ("Library/Application Support" if app else ".config")
+    chrome = root / ("Google/Chrome" if app else "google-chrome") / "Default/History"
+    firefox = root / ("Firefox/Profiles" if app else "mozilla/firefox") / "sample.default/places.sqlite"
+    for path in (chrome, firefox):
+        path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(chrome)
+    conn.executescript("""
+        CREATE TABLE visits(id, url, visit_time, visit_duration, originator_cache_guid);
+        CREATE TABLE urls(id, url);
+        CREATE TABLE context_annotations(visit_id, total_foreground_duration);
+        CREATE TABLE visit_source(id, source);
+        INSERT INTO urls VALUES(1, 'https://work.example/private?query=hidden');
+        INSERT INTO context_annotations VALUES(1, 7000000);
+    """)
+    conn.execute("INSERT INTO visits VALUES(1, 1, ?, 12000000, '')", ((noon + 11644473600000) * 1000,))
+    conn.commit()
+    conn.close()
+    conn = sqlite3.connect(firefox)
+    conn.executescript("""
+        CREATE TABLE moz_places_metadata(place_id, created_at, updated_at, total_view_time);
+        CREATE TABLE moz_places(id, origin_id);
+        CREATE TABLE moz_origins(id, prefix, host);
+        INSERT INTO moz_places VALUES(1, 1);
+        INSERT INTO moz_origins VALUES(1, 'https://', 'research.example');
+    """)
+    conn.execute("INSERT INTO moz_places_metadata VALUES(1, ?, ?, 7000)", (noon, noon + 12000))
+    conn.commit()
+    conn.close()
+    originals = {path: path.read_bytes() for path in (chrome, firefox)}
+    verify("browser", yesterday)
+    for path, data in originals.items():
+        assert path.read_bytes() == data and set(path.parent.iterdir()) == {path}
+
     if app and env.get("RUNNER_ENVIRONMENT") == "github-hosted":
         # Exercise the actual shortcut only in the disposable GUI session.
         # Never toggle a setting, request access or inspect the contents of the pane.

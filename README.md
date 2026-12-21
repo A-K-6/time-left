@@ -18,40 +18,52 @@
 
 ## Download
 
-**New in 0.9.9** · Get a reminder before a meeting and choose **Done** to dismiss it without changing your calendar or timer. Turn on **Event reminders** in [Setup on Android](docs/android.md#event-reminders) or [Settings on Mac and Linux](desktop/README.md#event-reminders).
+**New in 0.9.10** · Review website time on Mac and Linux without installing an extension. Open **History → Sites → Choose browser…** and select a local profile. On Android, see app totals in Time Left and open Chrome’s website report in Digital Wellbeing where available.
 
-[Set up screen time](docs/screen-time.md) · [What changed](RELEASE_0.9.9_NOTES.md) · [Verification and device limits](VERIFICATION_0.9.9.md)
+**Event reminders** · Choose **Done** to dismiss one alert without changing your calendar or timer. [Android setup](docs/android.md#event-reminders) · [Mac and Linux settings](desktop/README.md#event-reminders)
 
-The current stable [v0.9.9 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.9) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.9/SHA256SUMS.txt) before installing.
+[Set up screen time](docs/screen-time.md) · [What changed](RELEASE_0.9.10_NOTES.md) · [Verification and device limits](VERIFICATION_0.9.10.md)
+
+The current stable [v0.9.10 release](https://github.com/A-K-6/time-left/releases/tag/v0.9.10) includes these builds. [Verify the checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.10/SHA256SUMS.txt) before installing.
 
 | Platform | Downloads |
 | --- | --- |
-| Android 13+ | [Universal APK · 3.4 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9.apk) |
-| macOS 12+ | [Apple silicon · 52.0 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-arm64.pkg) · [Intel · 46.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos-x86_64.pkg) · [Universal · 89.9 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-macos.pkg) |
-| Linux x86-64 | [Debian / Ubuntu · 33.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_amd64.deb) · [Portable archive · 46.1 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-x86_64.tar.gz) |
-| Linux ARM64 | [Debian / Ubuntu · 33.5 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left_0.9.9-1_arm64.deb) · [Portable archive · 45.8 MB](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-linux-aarch64.tar.gz) |
-| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-browser-0.9.9.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.9/browser-extension/README.md) |
-| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-browser-firefox-android-0.9.9.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.9/browser-extension/README.md#firefox-for-android--experimental) |
-| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-gnome-0.9.9.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.9/desktop/gnome/README.md) |
+| Android 13+ | [Universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10.apk) |
+| macOS 12+ | [Apple silicon](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-arm64.pkg) · [Intel](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos-x86_64.pkg) · [Universal](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-macos.pkg) |
+| Linux x86-64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_amd64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-x86_64.tar.gz) |
+| Linux ARM64 | [Debian / Ubuntu](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left_0.9.10-1_arm64.deb) · [Portable archive](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-linux-aarch64.tar.gz) |
 
 On Mac, check **About This Mac** for an Apple chip or Intel processor. Universal works on both. On Linux, run `uname -m` and choose x86-64 for `x86_64` or ARM64 for `aarch64`. Both Linux builds need X11 or XWayland.
 
 <details>
 <summary>Android APKs by processor</summary>
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86.apk)
 
 Each is a signed, standalone APK. Choose one only if you know your device’s processor. The universal APK works across all four.
 
 </details>
 
-**Upgrading** — Update Time Left before the [browser companion](browser-extension/README.md). On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
+<details>
+<summary>Optional extensions for live site time and GNOME</summary>
+
+Start with the [built-in options](docs/screen-time.md). If you already use an extension, update Time Left first.
+
+| Companion | Download |
+| --- | --- |
+| Chromium companion | [Browser extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-browser-0.9.10.zip) · [Setup and Firefox development build](https://github.com/A-K-6/time-left/blob/v0.9.10/browser-extension/README.md) |
+| Firefox Android · experimental | [Development ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-browser-firefox-android-0.9.10.zip) · [Instructions](https://github.com/A-K-6/time-left/blob/v0.9.10/browser-extension/README.md#firefox-for-android--experimental) |
+| GNOME Wayland | [Shell extension ZIP](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-gnome-0.9.10.zip) · [Setup and permissions](https://github.com/A-K-6/time-left/blob/v0.9.10/desktop/gnome/README.md) |
+
+</details>
+
+**Upgrading** — On Android, choose **Update** to keep your data. Quit Time Left before replacing a desktop install. On Mac, move the older separate menu bar app out of Applications first if it also uses the name `Time Left.app`. Mac installers are unsigned and unnotarized. macOS can block them. Read [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open one.
 
 Optional daily GitHub checks offer stable releases while the app is open. Enable them in **Setup** on Android or **Settings** on desktop. You choose when to download and install.
 
 ## Getting started
 
-Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.9](https://github.com/A-K-6/time-left/releases/tag/v0.9.9)
+Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.10](https://github.com/A-K-6/time-left/releases/tag/v0.9.10)
 
 ![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.5/today.png)
 
@@ -74,7 +86,7 @@ If your Mac and tablet are each paired with your phone, turn on **Automatic link
   <a href="site/screenshots/0.9.5/tablet.png"><img alt="Tablet showing focus beside the agenda" src="site/screenshots/0.9.5/tablet.png" width="48%"></a>
 </p>
 
-[Desktop reminder](site/screenshots/0.9.9/reminder.png) · [Desktop settings](site/screenshots/0.9.9/settings.png) · [Phone setup](site/screenshots/0.9.9/phone-setup.png) · [Tablet setup](site/screenshots/0.9.9/tablet-setup.png)
+[Website time](site/screenshots/0.9.10/site-time.png) · [Recording controls](site/screenshots/0.9.10/recording.png) · [Desktop reminder](site/screenshots/0.9.9/reminder.png) · [Desktop settings](site/screenshots/0.9.9/settings.png) · [Phone setup](site/screenshots/0.9.9/phone-setup.png) · [Tablet setup](site/screenshots/0.9.9/tablet-setup.png)
 
 [App time on desktop](site/screenshots/0.9.7/day-review.png) · [Mac history setup](site/screenshots/0.9.8/mac-history.png) · [App time on Android](site/screenshots/0.9.7/phone-review.png) · [Phone with large text](site/screenshots/0.9.5/phone.png) · [Tablet calendar](site/screenshots/0.9.5/tablet-calendar.png) · [Ubuntu panel controls](site/screenshots/0.9.1/panel.png) · [Full-screen focus](site/screenshots/0.9.5/focus.png)
 
@@ -82,11 +94,11 @@ If your Mac and tablet are each paired with your phone, turn on **Automatic link
 
 Time Left has no accounts or hosted sync. The timer, local history and local desktop events work offline. Local sync and GitHub checks start off. Approved devices can share the timer, presets, daily goal and recent focus completions. Calendar contents, personal labels and notification contents stay out of sync. Calendar providers handle their own synchronization.
 
-**App monitoring is off by default.** Android reads existing system records when you grant Usage Access. On Mac and Linux, Time Left tracks the foreground app only while Time Left is running. Linux tracking needs X11 or the optional GNOME extension.
+**App monitoring is off by default.** Android reads existing system records when you grant Usage Access. On Mac and Linux, Time Left tracks the foreground app only while Time Left is running. Linux supports X11 and participating GNOME Wayland apps. Some windows cannot be identified.
 
-**Site tracking is a separate choice.** The desktop browser companion records the active site’s domain locally when enabled and skips private windows. Android Usage Access doesn’t provide browsing URLs.
+**Website time is a separate choice.** Desktop can read recent domain totals from a supported Chrome, Chromium, Edge, Brave or Firefox profile. Some browsers require you to quit before the report can update. These totals stay on this computer. Android Usage Access provides app time only. [Setup and limits](docs/screen-time.md#website-time-without-an-extension)
 
-Time Left keeps 30 days of saved screen time locally. The separate **System history** preview on Mac and GNOME is never saved or shared. Only if both paired devices separately enable screen time sharing do they exchange seven days of per-device summaries, including app names and website hostnames.
+Time Left keeps 30 days of saved screen time locally. The separate **System history** preview on Mac and GNOME is never saved or shared. Only if both paired devices separately enable screen time sharing do they exchange seven days of per-device summaries, including app names and domains from the optional extension.
 
 [Android guide](docs/android.md) · [Privacy policy](app/src/main/res/raw/privacy_policy.txt) · [Desktop storage](desktop/README.md#local-data-and-privacy) · [Sync architecture](SYNC_ARCHITECTURE.md)
 
@@ -108,16 +120,16 @@ See the [module map](AGENTS.md) for fast checks and the [release guide](docs/rel
 
 ### Reproduce the published release
 
-Use JDK 17. To run 0.9.9 on Linux, start from a fresh clone.
+Use JDK 17. To run 0.9.10 on Linux, start from a fresh clone.
 
 ```sh
-git clone --branch v0.9.9 https://github.com/A-K-6/time-left.git
+git clone --branch v0.9.10 https://github.com/A-K-6/time-left.git
 cd time-left
 TIME_LEFT_GESTURE_TESTS=1 xvfb-run -a -s '-screen 0 1600x1000x24' ./gradlew --rerun-tasks :core:test :desktop:test
 ./gradlew :desktop:run
 ```
 
-Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See [0.9.9 verification](VERIFICATION_0.9.9.md) for test results and device limits, and [0.9.7 integration checks](VERIFICATION_0.9.7.md#reproduce) for the network probes.
+Android requires SDK platform 36, Build Tools 35.0.0 and `ANDROID_HOME`. Run `./gradlew :app:assembleDebug`. See [0.9.10 verification](VERIFICATION_0.9.10.md) for test results and device limits, and [0.9.7 integration checks](VERIFICATION_0.9.7.md#reproduce) for the network probes.
 
 [0.9.1 development plan](PLAN_0.9.1.md) · [Design](DESIGN_SYSTEM.md) · [0.9.1 performance](VERIFICATION_0.9.1.md#desktop-timing) · [Roadmap](ROADMAP.md) · [Issues](https://github.com/A-K-6/time-left/issues) · [MIT license](LICENSE)
 

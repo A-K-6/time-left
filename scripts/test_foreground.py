@@ -13,6 +13,23 @@ ACTIVE = b"_NET_ACTIVE_WINDOW(WINDOW): window id # 0x400000"
 
 
 class ForegroundTest(unittest.TestCase):
+    def test_native_wayland_does_not_need_an_extension_or_read_the_title(self):
+        requests = []
+        def fake_query(bus, name, path, interface, method, params=None):
+            requests.append(method)
+            if method == 'GetIdletime':
+                return 420
+            if method == 'Get' and params.unpack()[1] == 'OverviewActive':
+                return False
+            raise AssertionError(method)
+
+        app = {'id': 'example.desktop', 'name': 'Example'}
+        with patch.object(foreground, 'query', fake_query), patch.object(foreground, 'unlocked', return_value=True), \
+                patch.object(foreground, 'active_application', return_value=app, create=True):
+            self.assertEqual(foreground.wayland(native=True), app)
+        self.assertIn('GetIdletime', requests)
+        self.assertNotIn('FocusedApp', requests)
+
     def test_a_reported_lock_vetoes_an_unlocked_session(self):
         state = {"Active": True, "LockedHint": False,
                  "org.gnome.ScreenSaver": False, "org.freedesktop.ScreenSaver": False}
@@ -25,6 +42,33 @@ class ForegroundTest(unittest.TestCase):
             for key, value in state.copy().items():
                 with self.subTest(key=key), patch.dict(state, {key: not value}):
                     self.assertFalse(foreground.unlocked())
+
+    def test_active_owner_rejects_an_incomplete_or_ambiguous_window_list(self):
+        root = '/org/a11y/atspi/accessible/root'
+        owners = [(':1.1', root), (':1.2', root)]
+        state = (1 << 1) | (1 << 25) | (1 << 30)
+
+        def call(bus, path, method):
+            if bus == 'org.a11y.atspi.Registry':
+                return owners
+            if method == 'GetChildren':
+                return [(bus, '/window')]
+            if method == 'GetState':
+                if bus == ':1.2' and missing:
+                    raise foreground.GLib.Error("App closed")
+                return [state, 0]
+            if method == 'GetRole':
+                return 23
+            raise AssertionError(method)
+
+        missing = False
+        self.assertIsNone(foreground.active_owner(call))
+        missing = True
+        self.assertIsNone(foreground.active_owner(call))
+        owners.pop()
+        self.assertEqual(':1.1', foreground.active_owner(call))
+        state |= 1 << 15
+        self.assertIsNone(foreground.active_owner(call))
 
     def test_missing_lock_information_and_revoked_extension_are_unavailable(self):
         with patch.object(foreground, "query", side_effect=foreground.GLib.Error("Access denied")):

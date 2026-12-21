@@ -1,14 +1,14 @@
 # Android guide
 
-[0.9.9 release notes](../RELEASE_0.9.9_NOTES.md) · [Stable downloads](../README.md#download)
+[0.9.10 release notes](../RELEASE_0.9.10_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.10/time-left-0.9.10-x86.apk)
 
 ## After a restart
 
@@ -22,7 +22,7 @@ The timer opens on **Today**. Pick a duration under **Start focus**. Pause and r
 
 If you have 45 minutes until a meeting, choose **45 min** for one continuous focus. Or choose **25 min → 15 min rest** to leave five minutes free. **Later** leaves the break choice until you finish. The timeline shows how much fits, including any time over.
 
-Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. [Screen time and browser setup](screen-time.md)
+Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. For Chrome, choose **Open Chrome usage** and then **Show sites** if your device offers it. Website times stay in Digital Wellbeing. Android Usage Access supplies app time only. [Screen time and browser setup](screen-time.md)
 
 **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 

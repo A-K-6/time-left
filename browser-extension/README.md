@@ -1,6 +1,8 @@
 # Time Left · Site time
 
-This companion counts active time by domain. Both the app and extension start with collection off. Use **Time Left 0.9.7 or later on the same device** as the browser. Update the app first if you already use an older companion. If 0.9.6 showed **Paused**, choose **Resume site time** when you want to restart collection.
+**Mac and Linux** · For website time without an extension, try **History → Sites → Choose browser…**. [Supported browsers and limits](../docs/screen-time.md#website-time-without-an-extension)
+
+This optional companion counts active time by domain as you browse. Both the app and extension start with collection off. Use **Time Left 0.9.7 or later on the same device** as the browser. Update the app first if you already use an older companion. If 0.9.6 showed **Paused**, choose **Resume site time** when you want to restart collection.
 
 ## Install on desktop
 
@@ -9,7 +11,7 @@ This companion counts active time by domain. Both the app and extension start wi
 
 ## Connect or pause
 
-1. In Time Left, open **History → Recording & privacy → Record sites from the browser extension** on desktop or **Screen time → Review → Manage → Save sites** on Android. Copy the private code. Keep it private.
+1. In Time Left, open **History → Recording & privacy → Optional browser extension → Receive visits from the extension** on desktop or **Screen time → Review → Manage → Optional Firefox extension → Save sites from Firefox** on Android. If you have a desktop profile selected, use **Stop & clear** first. Copy the private code. Keep it private.
 2. Open **Time Left · Site time** in the browser’s extensions menu. Paste the token and choose **Enable site time**. The options page offers the same controls.
 3. Keep a regular web tab focused and active for at least ten seconds. Check **Sites** in Time Left. **On** means collection is enabled. Delivery is first tested when the extension has time to send.
 

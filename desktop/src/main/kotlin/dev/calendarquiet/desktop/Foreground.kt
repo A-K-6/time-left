@@ -2,6 +2,9 @@ package dev.calendarquiet.desktop
 
 import com.google.gson.JsonParser
 import dev.calendarquiet.core.ScreenTime
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.attribute.BasicFileAttributes
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.concurrent.CompletableFuture
@@ -66,9 +69,10 @@ private val linuxProbe by lazy {
 internal val wayland get() = !mac && (System.getenv("XDG_SESSION_TYPE") == "wayland" ||
     !System.getenv("WAYLAND_DISPLAY").isNullOrEmpty())
 
-private fun foreground(): AppIdentity? {
+private fun foreground(windowState: Boolean): AppIdentity? {
+    val session = if (!wayland) "x11" else if (windowState) "gnome" else "wayland"
     val command = if (mac) listOf(requireNotNull(System.getProperty("timeleft.calendars")), "--foreground")
-        else listOf("/usr/bin/python3", "-I", "-c", linuxProbe, if (wayland) "wayland" else "x11")
+        else listOf("/usr/bin/python3", "-I", "-c", linuxProbe, session)
     return parseForeground(localOutput(command, "", 3))
 }
 
@@ -76,33 +80,95 @@ private fun foreground(): AppIdentity? {
 // No timer, helper process or desktop query runs until recording is enabled.
 internal class ForegroundRecorder(
     val log: ScreenTime,
-    private val probe: () -> AppIdentity? = ::foreground,
+    val history: BrowserHistory = BrowserHistory(),
+    private val probe: () -> AppIdentity? = { foreground(log.windowState) },
 ) : AutoCloseable {
     private val io = ScheduledThreadPoolExecutor(1) { Thread(it, "Time Left screen time").apply { isDaemon = true } }
         .apply { setExecuteExistingDelayedTasksAfterShutdownPolicy(false) }
     private var pending: ScheduledFuture<*>? = null
+    // A busy history database must not delay app samples or a request to stop.
+    private val browsers = ScheduledThreadPoolExecutor(1) { Thread(it, "Time Left site time").apply { isDaemon = true } }
+        .apply { removeOnCancelPolicy = true }
+    private var browserTask: ScheduledFuture<*>? = null
+    @Volatile private var generation = 0L
+    @Volatile var browserStatus = ""
+        private set
+    private var lastRead: List<Any?>? = null
     private val counter = ForegroundCounter { day, app, duration -> log.addApp(day, app.id, app.name, duration) }
     @Volatile var status = "App recording off"
         private set
     // Swing also receives Quit from outside the modal recording dialog.
     var savingSettings = false
 
-    init { if (log.monitoring) schedule(0) }
+    init {
+        if (log.monitoring) schedule(0)
+        if (log.browserProfile != null) scheduleBrowser()
+    }
 
     fun reports(day: LocalDate) = CompletableFuture.supplyAsync({ log.review(day) }, io)
 
     fun edit(work: ScreenTime.() -> Unit): CompletableFuture<Void> = CompletableFuture.runAsync({
         val before = log.monitoring
+        val windowState = log.windowState
+        val profile = log.browserProfile
         try {
             log.work()
         } finally {
-            if (before != log.monitoring) {
+            if (profile != log.browserProfile) scheduleBrowser()
+            if (before != log.monitoring || windowState != log.windowState) {
                 counter.reset()
                 pending?.cancel(false)
                 if (log.monitoring) schedule(0) else status = "App recording off"
             }
         }
     }, io)
+
+    private fun scheduleBrowser() {
+        val request = ++generation
+        browserTask?.cancel(true)
+        browserStatus = ""
+        if (log.browserProfile == null) return
+        browserStatus = "Checking browser…"
+        browserTask = browsers.scheduleWithFixedDelay({ readBrowser(request, false) }, 0, 60, TimeUnit.SECONDS)
+    }
+
+    fun refreshBrowser(): CompletableFuture<Void> {
+        val request = generation
+        return CompletableFuture.runAsync({ readBrowser(request, true) }, browsers)
+    }
+
+    private fun readBrowser(request: Long, force: Boolean) {
+        if (request != generation) return
+        val key = log.browserProfile ?: return
+        var name = "browser"
+        val message = runCatching {
+            log.pruneBrowserDays()
+            val profile = history.find(key) ?: throw HistoryFailure(HistoryIssue.MISSING)
+            name = profile.browser
+            val file = Files.readAttributes(profile.file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            val stamp = listOf(request, file.fileKey(), file.lastModifiedTime(), file.size(), LocalDate.now())
+            if (!force && stamp == lastRead) {
+                // The main file can stay unchanged while a live browser owns its WAL.
+                readClosedDatabase(profile.file) { "" }
+            } else {
+                val days = history.read(profile)
+                if (request != generation || Thread.currentThread().isInterrupted) return
+                log.saveBrowserDays(key, days)
+                lastRead = stamp
+            }
+            "$name site time"
+        }.getOrElse { error ->
+            lastRead = null
+            when (historyIssue(error)) {
+                HistoryIssue.MISSING -> "Browser profile unavailable"
+                HistoryIssue.BUSY -> "Quit $name to update"
+                HistoryIssue.ACCESS -> "Can’t access $name history"
+                HistoryIssue.FORMAT -> "$name has no supported timing data"
+                HistoryIssue.FAILED -> "Couldn’t update site time"
+            }
+        }
+        if (request == generation) browserStatus = message
+    }
 
     private fun schedule(delay: Long) {
         if (delay == 0L) status = "Checking app access…"
@@ -130,6 +196,8 @@ internal class ForegroundRecorder(
     override fun close() {
         io.shutdown()
         io.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
+        browsers.shutdownNow()
+        browsers.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
         log.close()
     }
 }

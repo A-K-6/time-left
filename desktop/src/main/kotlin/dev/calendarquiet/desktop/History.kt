@@ -117,6 +117,18 @@ private class DayReview(
         date.requestFocusInWindow()
     }
 
+    private fun selectBrowser() {
+        val source = recorder ?: return
+        val chosen = chooseBrowser(this, source) ?: return
+        source.edit { chooseBrowser(chosen.key) }.whenComplete { _, failure ->
+            SwingUtilities.invokeLater {
+                if (!isDisplayable) return@invokeLater
+                if (failure != null) JOptionPane.showMessageDialog(this, "Couldn’t save this browser choice.")
+                loadReports()
+            }
+        }
+    }
+
     fun open() {
         updateDates()
         val header = panel("insets 0, fillx, gap 8, wrap 2, hidemode 3", "[grow,fill][]").apply {
@@ -301,7 +313,9 @@ private class DayReview(
     private fun updateGuidance() {
         guidance.text = when (tabs.selectedIndex) {
             2 -> "Totals above exclude this preview. Time Left never saves or shares it."
-            1 -> "Site time can overlap browser time. Marked sites have a separate total."
+            1 -> if (deviceId == null && recorder?.log?.browserProfile != null) {
+                recorder.log.browserReadTime() + " · Browser totals stay local and can overlap app time."
+            } else "Site time can overlap browser time. Marked sites have a separate total."
             else -> "When apps share the screen, their total can exceed screen time."
         }
     }
@@ -314,11 +328,14 @@ private class DayReview(
             day == null -> "Report unavailable. Choose a device."
             !source.log.settingsAvailable -> "Recording settings unavailable"
             day.unreadable -> "Report unavailable"
-            here -> source.status + "  ·  " + siteStatus(source.log)
+            here -> source.status + "  ·  " + source.siteStatus()
             day.updatedAt == 0L -> "No saved report for this date"
             else -> "Device report · Updated " + local(day.updatedAt).format(DateTimeFormatter.ofPattern("d MMM, HH:mm"))
         }
-        if (live && current == day && status.text == message) return
+        if (live && current == day && status.text == message) {
+            if (here && tabs.selectedIndex == 1 && source.log.browserProfile != null) updateGuidance()
+            return
+        }
         val sameDay = day != null && current?.deviceId == day.deviceId && current?.date == day.date
         if (live && sameDay && listOf(apps, sites).any { (it.viewport.view as? UsageTable)?.isEditing == true }) return
         current = day
@@ -372,24 +389,36 @@ private class DayReview(
             !log.settingsAvailable -> EmptyReport("Couldn’t read recording settings")
             else -> {
                 val hint = when {
-                    !day.local || day.date != today -> null
-                    site && !log.sitesListening -> "Connect your browser to see daily time by domain."
+                    !day.local -> null
+                    site && log.browserProfile != null -> null
+                    site && !log.sitesEnabled -> "Use the time your browser recorded for each site."
+                    day.date != today -> null
+                    site && !log.sitesListening -> "Check the extension connection in Recording & privacy."
                     !site && !log.monitoring -> "Record time by app while Time Left is running."
                     else -> null
                 }
-                EmptyReport("No $kind time for this day", hint)
+                val title = when {
+                    day.local && site && log.browserProfile != null -> "No measured site time for this day"
+                    day.local && site && !log.sitesEnabled -> "Website time without an extension"
+                    else -> "No $kind time for this day"
+                }
+                EmptyReport(title, hint)
             }
         }
         // A sample on the other tab must not replace the focused setup button.
         if (emptyReports.put(scroll, empty) == empty) return
-        val view = column("insets 10, wrap, gapy 6, fill, aligny center", "[grow,center]")
+        val view = column("insets 10, wrap, gapy 6, fillx, aligny center", "[grow,center]")
         view.add(label(empty.title, 16, strong = true))
         empty.latest?.let { latest ->
             view.add(button("View latest · " + latest.format(shortDate)) { date.selectedIndex = dates.indexOf(latest) })
         }
         empty.setupHint?.let {
             view.add(label(it, 13, muted))
-            view.add(button("Set up $kind recording") { settings() })
+            if (site && !log.sitesEnabled) {
+                view.add(button("Choose browser…") { selectBrowser() }.primary(), "h 38!")
+            } else {
+                view.add(button("Set up $kind recording") { settings() })
+            }
         }
         scroll.setColumnHeaderView(null)
         scroll.setViewportView(view)

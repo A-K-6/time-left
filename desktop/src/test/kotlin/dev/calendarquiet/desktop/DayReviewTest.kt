@@ -307,13 +307,27 @@ class DayReviewTest {
         }
     }
 
+    @Test fun sitesOfferLocalBrowserTimeWithoutConnectingAnExtension() = review { review, recorder ->
+        edt { review.showing<JTabbedPane>().single().selectedIndex = 1 }
+        await("Sites needs a direct way to use this computer's browser") {
+            review.showing<JButton>().any { it.text == "Choose browser…" }
+        }
+        val settings = review.settings()
+        edt {
+            assertTrue(settings.showing<JButton>().any { it.text == "Choose browser…" })
+            assertFalse(settings.showing<JButton>().any { it.text == "Show private code" })
+            assertFalse(recorder.log.sitesEnabled || recorder.log.sharing || recorder.log.monitoring)
+            settings.dispose()
+        }
+    }
+
     @Test fun refreshingAppsLeavesTheSiteSetupButtonFocused() = review({
         enableMonitoring(true)
         addApp(today, "example.editor", "Editor", 5_000)
     }) { review, recorder ->
         val setup = edt {
             review.showing<JTabbedPane>().single().selectedIndex = 1
-            review.showing<JButton>().single { it.text == "Set up site recording" }.apply { requestFocusInWindow() }
+            review.showing<JButton>().single { it.text == "Choose browser…" }.apply { requestFocusInWindow() }
         }
         await("Site setup did not receive focus") { setup.isFocusOwner }
         recorder.edit { addApp(today, "example.editor", "Editor", 5_000) }.get(3, TimeUnit.SECONDS)

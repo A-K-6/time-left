@@ -311,6 +311,23 @@ class ScreenReviewTest {
         assertTrue(log.localDay(today.minusDays(1)).apps.isEmpty())
     }
 
+    @Test fun localSitesLinkToAndroidsReportWithoutTurningOnAnExtension() {
+        save()
+        open()
+        find("Sites").performScrollTo().performClick()
+        find("Open Chrome usage").performScrollTo().performClick()
+        val intent = shadowOf(ui.activity).nextStartedActivity
+        assertEquals(android.provider.Settings.ACTION_APP_USAGE_SETTINGS, intent.action)
+        assertEquals("com.android.chrome", intent.getStringExtra(android.content.Intent.EXTRA_PACKAGE_NAME))
+        assertFalse(log.sitesEnabled || log.sharing || log.monitoring)
+        find("Manage").performScrollTo().performClick()
+        find("Optional Firefox extension").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Save sites from Firefox").assertDoesNotExist()
+        find("Optional Firefox extension").performClick()
+        find("Save sites from Firefox").assertIsOff()
+        ui.onNodeWithText("Reveal private token").assertDoesNotExist()
+    }
+
     @Test fun retryingABusyListenerKeepsTheBrowserCodeAndDoesNotEnableAppSavingOrSharing() {
         val port = ServerSocket(46271, 1, InetAddress.getByName("127.0.0.1"))
         try {

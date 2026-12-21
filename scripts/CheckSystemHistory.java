@@ -1,4 +1,5 @@
 import dev.calendarquiet.core.UsageItem;
+import dev.calendarquiet.desktop.BrowserHistory;
 import dev.calendarquiet.desktop.SystemHistory;
 import dev.calendarquiet.desktop.SystemHistoryKt;
 import java.nio.file.Files;
@@ -18,6 +19,18 @@ final class CheckSystemHistory {
         String expected = args[2];
         List<UsageItem> rows;
         boolean mac = args[3].equals("mac");
+        if (expected.equals("browser")) {
+            var history = new BrowserHistory(home, home.resolve(".config"), mac);
+            var profiles = history.profiles();
+            if (profiles.size() != 2) throw new AssertionError("Expected two disposable profiles");
+            for (var profile : profiles) {
+                String host = profile.getFirefox() ? "research.example" : "work.example";
+                var totals = Map.of(day, List.of(new UsageItem(host, host, 7_000)));
+                if (!totals.equals(history.read(profile)))
+                    throw new AssertionError("Incorrect measured time for " + profile.getBrowser());
+            }
+            return;
+        }
         try {
             if (mac) {
                 var history = new SystemHistory();

@@ -34,6 +34,90 @@ class ScreenTimeTest {
     }
     @get:org.junit.Rule val tmp = org.junit.rules.TemporaryFolder()
 
+    @Test fun browserTimeIsAnOptInLocalSnapshotAndNeverAddedToExtensionTime() {
+        val dir = tmp.newFolder()
+        val date = LocalDate.now()
+        val log = ScreenTime(dir)
+        val profile = "chrome:Default"
+        val site = UsageItem("alpha.example", "alpha.example", 6_000)
+        val days = mapOf(date to listOf(site))
+        log.enableMonitoring(true)
+        log.addApp(date, "browser", "Browser", 15_000)
+        log.enableSharing(true)
+        log.enableSites(true)
+        log.addSite(date, "alpha.example", 2_000)
+        log.enableSites(false)
+        log.mark(site.id, true, true)
+        val original = log.outgoing()!!
+        assertNull(log.browserProfile)
+        log.saveBrowserDays(profile, days)
+        assertEquals(2_000L, log.localDay(date).distractingSiteMs)
+        log.chooseBrowser(profile)
+        assertFalse(log.sitesListening || log.sitesEnabled)
+        assertTrue(log.localDay(date).sites.isEmpty())
+        log.saveBrowserDays(profile, days)
+        log.saveBrowserDays(profile, days)
+        assertArrayEquals(original, log.outgoing())
+        val reopened = ScreenTime(dir)
+        assertEquals(profile, reopened.browserProfile)
+        assertEquals(6_000L, reopened.localDay(date).distractingSiteMs)
+        assertEquals(15_000L, reopened.localDay(date).screenMs)
+        assertArrayEquals(original, reopened.outgoing())
+        reopened.chooseBrowser("firefox:example.default")
+        reopened.saveBrowserDays(profile, days) // A read from a previous profile finishes late.
+        assertTrue(reopened.localDay(date).sites.isEmpty())
+        reopened.chooseBrowser(null)
+        assertEquals(2_000L, reopened.localDay(date).distractingSiteMs)
+        reopened.clear()
+        assertNull(ScreenTime(dir).browserProfile)
+    }
+
+    @Test fun browserChangesAndDeletionCannotLeavePrivateRowsBehind() {
+        val dir = tmp.newFolder()
+        var date = LocalDate.now()
+        val log = ScreenTime(dir) { date }
+        val profile = "chrome:Default"
+        val site = UsageItem("alpha.example", "alpha.example", 6_000)
+        log.chooseBrowser(profile)
+        log.saveBrowserDays(profile, mapOf(date to listOf(site)))
+        assertThrows(IllegalArgumentException::class.java) {
+            log.saveBrowserDays(profile, mapOf(date to listOf(site.copy(id = "alpha.example/secret"))))
+        }
+        assertEquals(listOf(site), log.localDay(date).sites)
+        val old = date
+        date = date.plusDays(30)
+        log.saveBrowserDays(profile, mapOf(date to listOf(site)))
+        assertFalse(dir.resolve("screen-time/browser.$old").exists())
+        assertTrue(log.localDay(old).sites.isEmpty())
+        log.saveBrowserDays(profile, mapOf(date to listOf(site)))
+        log.saveBrowserDays(profile, emptyMap())
+        assertTrue(log.localDay(date).sites.isEmpty())
+        log.saveBrowserDays(profile, mapOf(date to listOf(site)))
+        log.enableWindowState(true)
+        assertTrue(log.windowState && log.monitoring)
+        log.clear()
+        log.saveBrowserDays(profile, mapOf(date to listOf(site)))
+        assertTrue(dir.resolve("screen-time").listFiles()!!.isEmpty())
+        assertFalse(log.windowState)
+    }
+
+    @Test fun failedBrowserCleanupStillStopsNewReadsAndClearsOtherDays() {
+        val dir = tmp.newFolder()
+        val date = LocalDate.now()
+        val log = ScreenTime(dir)
+        val profile = "chrome:Default"
+        log.chooseBrowser(profile)
+        val blocked = dir.resolve("screen-time/browser.$date")
+        val old = dir.resolve("screen-time/browser.${date.minusDays(1)}")
+        assertTrue(blocked.mkdir())
+        blocked.resolve("other").writeText("fixture")
+        old.writeText("cache")
+        assertThrows(java.io.IOException::class.java) { log.chooseBrowser(null) }
+        assertNull(log.browserProfile)
+        assertFalse(old.exists())
+        assertNull(ScreenTime(dir).browserProfile)
+    }
+
     @Test fun anOfflinePeerKeepsTheDaysStillInsideTheWindow() {
         var date = LocalDate.of(2026, 12, 10)
         val a = ScreenTime(tmp.newFolder()) { date }

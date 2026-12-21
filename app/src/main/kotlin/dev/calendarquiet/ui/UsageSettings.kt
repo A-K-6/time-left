@@ -43,10 +43,26 @@ internal fun UsageAccess(context: Context, monitoring: Boolean) {
 }
 
 @Composable
+internal fun ChromeUsage(context: Context) {
+    var unavailable by remember { mutableStateOf(false) }
+    UsageHint("On supported devices, choose Show sites under Chrome in Digital Wellbeing. Website times stay in Android’s report.")
+    if (unavailable) {
+        UsageHint("Open Settings → Digital Wellbeing → Dashboard → Chrome. Some devices don’t offer site time.")
+    } else {
+        TextButton(onClick = {
+            val intent = Intent(Settings.ACTION_APP_USAGE_SETTINGS)
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, "com.android.chrome")
+            unavailable = runCatching { context.startActivity(intent) }.isFailure
+        }) { Text("Open Chrome usage") }
+    }
+}
+
+@Composable
 internal fun UsageSettings(context: Context, options: UsageOptions, busy: Boolean, failed: Boolean,
                            onClose: () -> Unit, onChange: (ScreenTime.() -> Unit) -> Unit, onDelete: () -> Unit) {
     var delete by remember { mutableStateOf(false) }
     var reveal by remember { mutableStateOf(false) }
+    var showExtension by remember { mutableStateOf(options.sites) }
     val app = context.quietApp
     val editable = !busy && options.settingsAvailable
     SettingsPanel("Screen time on this device", onClose) {
@@ -68,8 +84,14 @@ internal fun UsageSettings(context: Context, options: UsageOptions, busy: Boolea
             UsageHint("Imports today and yesterday, including time while paused. Changing time zones can move saved visits to an earlier date. Turn off to pause updates and keep saved days.")
             if (!options.status.allowed && options.settingsAvailable) UsageAccess(context, options.monitoring)
             HorizontalDivider()
-            Setting("Save sites", options.sites, editable) { onChange { enableSites(it) } }
-            UsageHint("The browser companion sends the domain, active duration and end time. Keep Time Left running to receive visits. To stop timing, pause the companion in each browser profile.")
+            Text("Website time", style = MaterialTheme.typography.titleMedium)
+            ChromeUsage(context)
+            if (!showExtension && !options.sites) {
+                TextButton(onClick = { showExtension = true }) { Text("Optional Firefox extension") }
+            } else {
+                Setting("Save sites from Firefox", options.sites, editable) { onChange { enableSites(it) } }
+                UsageHint("Requires the experimental Firefox extension. It sends domains, durations and end times while Time Left is running. Pause it in each profile to stop timing.")
+            }
             if (options.sites) {
                 if (options.listening) UsageHint("Listening on this device. Paste the private token into the companion.")
                 else {

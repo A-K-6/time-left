@@ -61,6 +61,7 @@ def run(tasks, *, plan=False, offline=False, release=False):
             compile(path.read_bytes(), str(path), "exec")
         if not plan:
             subprocess.run([sys.executable, "-B", "scripts/test_system_history.py"], cwd=ROOT, check=True)
+            subprocess.run([sys.executable, "-B", "scripts/test_browser_history.py"], cwd=ROOT, check=True)
     if ":app:testDebugUnitTest" in tasks:
         print("Android instrumentation compiles only. Run Compose checks separately with -PtimeLeftUiTests=true.")
     if ":core:test" in tasks:
