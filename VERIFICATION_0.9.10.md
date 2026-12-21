@@ -23,6 +23,12 @@ These checks used disposable browser profiles, isolated desktop sessions and And
 - Tested the SQLite readers with synthetic databases in an isolated home, including paths containing spaces, non-ASCII text and URI punctuation. Checked that reads preserve source bytes. Chrome and Firefox use different units and epochs.
 - Ran 114 Android UI tests and 33 device checks. Checked the Chrome settings intent and the fallback for devices without a handler. Usage Access provides app events. Digital Wellbeing retains its own site report.
 
+## Public downloads and upgrades
+
+- Checked GitHub Latest, release notes, package names, sizes and digests. Downloaded all 16 release files without authentication and verified the 15 packages against the [SHA-256 checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.10/SHA256SUMS.txt). The public source archive matched all 369 files and executable modes at the tag. All 16 earlier releases retained their notes and 178 assets.
+- [GitHub Pages deployment](https://github.com/A-K-6/time-left/actions/runs/50834031251) served [the download site](https://a-k-6.github.io/time-left/#download) from [`e9d0a5e7f`](https://github.com/A-K-6/time-left/commit/e9d0a5e7fa8c6658dcf8f48e8147176932487203). All 41 public files matched the committed site byte for byte. All 27 external links responded, including the 16 download links. Checked the page at widths of 320, 392, 768 and 1,350 pixels and at 360 pixels with JavaScript off.
+- The packaged update checks from 0.9.8, 0.9.9 and 0.9.10 recognized 0.9.10 for Android, Mac and Linux. The Linux apps for 0.9.9 and 0.9.10 both read the live feed. On Android, the signed 0.9.9 app offered 0.9.10. Installing the APK from the public site over 0.9.9 preserved the package UID and first-install time. The installed APK matched the download byte for byte and 0.9.10 showed **Up to date**.
+
 ## Reproduce
 
 From the repository root with the [build prerequisites](README.md#build-and-test), run the following in a private test session.
