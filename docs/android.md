@@ -1,14 +1,14 @@
 # Android guide
 
-[0.9.8 release notes](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download)
+[0.9.9 release notes](../RELEASE_0.9.9_NOTES.md) · [Stable downloads](../README.md#download)
 
 ## Install or update
 
-For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8.apk) and choose **Install** or **Update**.
+For Android 13 and later, open the signed [universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9.apk) and choose **Install** or **Update**.
 
 If you know your device’s ABI, you can choose a smaller standalone APK. Install one file. All use the same release certificate.
 
-[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.8/time-left-0.9.8-x86.apk)
+[arm64-v8a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-arm64-v8a.apk) · [armeabi-v7a](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-armeabi-v7a.apk) · [x86_64](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86_64.apk) · [x86](https://github.com/A-K-6/time-left/releases/download/v0.9.9/time-left-0.9.9-x86.apk)
 
 ## After a restart
 
@@ -67,9 +67,21 @@ Tap **+ Event** or an empty spot in the day for a 30-minute draft. A tap uses th
 
 A calendar change refreshes suggestions while Today is open. Running countdowns keep their original deadline. Calendar sync freshness depends on the phone’s account. A duration timer recovered after a reboot uses its last saved wall-clock deadline.
 
-Open **Calendar → Change → Use Google calendars** to use your Google calendars for both the calendar views and Timer suggestions. The source picker shows each account and its provider, including calendars hidden in the phone's calendar display. Explicit selections read those calendars' stored events regardless of phone visibility. The default **Use all visible calendars** follows the phone's visibility and sync flags. A sync-disabled calendar can show cached events when explicitly selected, but its account must resume syncing to receive updates. Empty or unavailable selections never fall back to another account. Quiet rules retain their independent selections.
+Open **Calendar → Change → Use Google calendars** to use your Google calendars for calendar views, timer suggestions and event reminders. The source picker shows each account and its provider, including calendars hidden in the phone's calendar display. Explicit selections read those calendars' stored events regardless of phone visibility. The default **Use all visible calendars** follows the phone's visibility and sync flags. A sync-disabled calendar can show cached events when explicitly selected, but its account must resume syncing to receive updates. Empty or unavailable selections never fall back to another account. Quiet rules retain their independent selections.
 
 **Refresh** reloads Android's stored calendar events. It does not fetch directly from Google. **Account sync settings** opens Android's calendar-account settings; enable Calendar sync for the correct Google account there. Source lists and events reload on return and when Android reports calendar changes. Google Calendar, Xiaomi Calendar and other apps can share the same Android Calendar Provider; account names and provider labels identify which calendar owns each event. If Google calendars are absent from the picker, check their device sync first. Data held only inside another app or on the web cannot be read through the provider.
+
+## Event reminders
+
+[See phone setup](../site/screenshots/0.9.9/phone-setup.png) · [See tablet setup](../site/screenshots/0.9.9/tablet-setup.png)
+
+1. Use **Setup → Choose calendars** to select the calendars you want.
+2. Open **Setup → Event reminders**. Allow calendar access and notifications. Choose **At start** or 5, 10, 15 or 30 minutes before the event. The initial choice is 10 minutes.
+3. Tap **Test reminder**. Expand the notification and tap **Done**. Tap a meeting notification to open Calendar at the meeting time. If you were editing a rule, return to Rules or use Back to resume the draft.
+
+The switch starts off, including after an upgrade. It covers busy, timed events without a marker and skips declined events. You can leave quiet rules and notification snoozing off. **Done** clears just that alert on this device. It leaves the event, later occurrences and running timers alone.
+
+**Sound & vibration** opens the Android channel shared with custom calendar reminders. Android controls lock screen visibility and may delay background delivery without precise timing. The redacted view hides the event name and message. Turning off event reminders leaves custom rules available. If a custom rule matches the same occurrence at the same time, Time Left skips the general alert. Each matching rule keeps its own message.
 
 ## Progress
 
@@ -134,7 +146,7 @@ Version 0.6.2 retires automatic Silent and Vibrate. Earlier previews relied on a
 - Android handles timed notification return. Notifications cancelled by the originating app may not return. Already snoozed notifications keep their scheduled return time after pausing, editing a rule or upgrading. If you extend an event and notifications return while its capped window is still open, they may be snoozed for the time remaining.
 - Notifications in a separate work profile may be inaccessible. Device policy and OEM behavior can impose further restrictions.
 - A force-stop prevents automation until the app is opened again. Permission revocation can also prevent actions; Setup and status messages expose missing access.
-- If a reminder is more than five minutes late, it is skipped rather than producing an old alert on the next refresh.
+- Time Left skips event reminders that arrive five minutes late or after the event ends.
 - This build has not yet been validated on physical Samsung/Xiaomi devices. Battery consumption and background reliability need device measurement; no battery-use figure is claimed.
 
 ## Device verification

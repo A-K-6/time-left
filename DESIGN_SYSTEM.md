@@ -48,6 +48,10 @@ The [shared plan](core/src/main/kotlin/dev/calendarquiet/core/Today.kt) uses who
 
 Keep the timer usable before calendar setup. Hide gap estimates during a read failure or when there is no reliable gap. Refresh at event boundaries and when the displayed minutes change. Keep the user’s place while moving between Timer and Calendar. **Today** or **Now** returns to the current time. Offer a visible event action as well as an empty-slot gesture. Give local desktop moves an undo path. Use the calendar’s own editor for Android saves.
 
+## Event reminders
+
+Keep opt-in, timing, a test action and sound settings together. Use the same five timing choices across devices. A reminder names the event once and shows the time range. Give **Done** the most prominent action. It dismisses one occurrence on this device and leaves the calendar and timer alone. If several reminders overlap, show which one is selected before offering dismissal. Keep the main window in place and preserve keyboard focus.
+
 ## Outside the main window
 
 Use generic phase names in widgets, desktop status items, mini mode, window titles and redacted notification content. Keep event names, labels and accounts out of those surfaces. A running timer shows time remaining. A paused timer freezes and offers Resume. Completion offers the next session and a way to finish. Idle visibility is an independent choice.

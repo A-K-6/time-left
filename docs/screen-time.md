@@ -1,6 +1,6 @@
 # Review screen time in Time Left
 
-[Time Left 0.9.8](../RELEASE_0.9.8_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
+[Time Left 0.9.9](../RELEASE_0.9.9_NOTES.md) · [Stable downloads](../README.md#download) · [Guide for 0.9.7](https://github.com/A-K-6/time-left/blob/v0.9.7/docs/screen-time.md)
 
 On a phone or tablet, open **Progress → Screen time → Review**. On a computer, open **History**. Choose the date and device, then **Apps** or **Sites**. Check any row to mark it distracting. Your marks apply to the same app ID or domain across the reports you view here. You can uncheck them at any time.
 
@@ -43,7 +43,7 @@ Time Left samples about every five seconds and credits the preceding app between
 
 **Want to see your apps?** Choose **History → Apps**. The number beside Apps is the number of app rows for that day and device. An error on **System history** does not erase those rows. Apple’s Screen Time can stay off if you only want Time Left’s report.
 
-To compare with Apple’s own report, open **History**. If there is a device menu, select **This device**. In 0.9.8, choose **System history → Open Screen Time**. You can also use the Apple menu and open **System Settings → Screen Time** yourself. If activity reporting is off, use the control for your Mac.
+To compare with Apple’s own report, open **History**. If there is a device menu, select **This device**. Choose **System history → Open Screen Time**. You can also use the Apple menu and open **System Settings → Screen Time** yourself. If activity reporting is off, use the control for your Mac.
 
 | macOS | Where to enable Apple’s report |
 | --- | --- |
