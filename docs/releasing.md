@@ -4,6 +4,8 @@
 
 Use the [development setup](../README.md#build-and-test) on Linux with Xvfb. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep published tags and assets intact. This workflow creates a **new** stable release.
 
+Before freezing the release commit, finalize the candidate wording in the versioned release notes and replace repository-relative links there with full links to that release tag. The publication command uses the file verbatim. Repeat preparation and approved source checks on the final commit.
+
 ```sh
 scripts/release.py                  # local plan only, no network or writes
 scripts/release.py prepare          # add --offline with a warm release cache
