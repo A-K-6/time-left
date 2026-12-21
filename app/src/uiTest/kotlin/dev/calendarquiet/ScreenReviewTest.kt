@@ -348,9 +348,11 @@ class ScreenReviewTest {
         find("Sites").performScrollTo().performClick()
         find("Set up Chrome time").performScrollTo().performClick()
         find("Use Accessibility for Chrome?").assertExists()
-        for (detail in listOf("background", "domain totals", "30 days", "Incognito", "in Manage")) {
+        for (detail in listOf("background", "domain totals", "30 days", "Incognito", "in Manage",
+            "regular tab", "Edit shortcut", "Share this page", "your language")) {
             ui.onNodeWithText(detail, substring = true).assertExists()
         }
+        ui.onNodeWithText("English", substring = true).assertDoesNotExist()
         assertNull(shadowOf(ui.activity).nextStartedActivity)
         find("Cancel").performClick()
         assertNull(log.siteTimingSession)

@@ -131,6 +131,10 @@ jobs:
             digest: 8d15bfc83b3639ea4f6c0825a1e2552f2e870704e3a2a49cca3bdc384c8e1057
             version: 0.9.9
           - runner: macos-26
+            previous: v0.9.10
+            digest: 1d842800b3d10abb86479d874864eee6368fd911a4049965cfbbe1db459e4711
+            version: 0.9.10
+          - runner: macos-26
             previous: universal
             cpu: arm64
           - runner: macos-15-intel
@@ -190,7 +194,13 @@ jobs:
             scripts/check-desktop-upgrade.sh seed "$state"
           fi
           # Seed with the previously installed code, then read the same day after launch.
-          if [[ "$SOURCE_TAG" == source && ( "$PREVIOUS" == v0.9.7 || "$PREVIOUS" == v0.9.8 || "$PREVIOUS" == v0.9.9 || "$PREVIOUS" == universal ) ]]; then
+          check_usage=false
+          if [[ "$SOURCE_TAG" == source ]]; then
+            case "$PREVIOUS" in
+              v0.9.7|v0.9.8|v0.9.9|v0.9.10|universal) check_usage=true ;;
+            esac
+          fi
+          if [[ "$check_usage" == true ]]; then
             export PATH="$(/usr/libexec/java_home -v 17)/bin:$PATH"
             java -cp "$app/Contents/app/*" scripts/CheckUsageUpgrade.java seed "$state"
           fi
@@ -315,7 +325,7 @@ jobs:
           if [[ -n "$ARM_SHA256" && "$PREVIOUS" != fresh ]]; then
             scripts/check-desktop-upgrade.sh check "$state"
           fi
-          if [[ "$SOURCE_TAG" == source && ( "$PREVIOUS" == v0.9.7 || "$PREVIOUS" == v0.9.8 || "$PREVIOUS" == v0.9.9 || "$PREVIOUS" == universal ) ]]; then
+          if [[ "$check_usage" == true ]]; then
             java -cp "$app/Contents/app/*" scripts/CheckUsageUpgrade.java check "$state"
           fi
       - name: Render the installed timer, reminder settings and preview, Devices and System history in both themes

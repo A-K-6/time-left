@@ -25,13 +25,16 @@ import java.time.ZonedDateTime
 private val chromeSigner = "f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83"
     .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-internal fun Context.supportedChrome(): Boolean = runCatching {
+internal fun Context.supportedChrome() = supportedChromeVersion() != null
+
+private fun Context.supportedChromeVersion(): Int? = runCatching {
     val info = packageManager.getPackageInfo(CHROME, PackageManager.PackageInfoFlags.of(0))
-    val version = info.versionName?.substringBefore('.')?.toIntOrNull() ?: return false
-    // Review the shortcut providers and their Incognito guard before widening this range.
-    version in 133..160 && info.applicationInfo?.enabled == true &&
-        packageManager.hasSigningCertificate(CHROME, chromeSigner, PackageManager.CERT_INPUT_SHA256)
-}.getOrDefault(false)
+    // Review the shortcut providers, translations and tablet controls before widening this range.
+    info.versionName?.substringBefore('.')?.toIntOrNull()?.takeIf {
+        it in 133..160 && info.applicationInfo?.enabled == true &&
+            packageManager.hasSigningCertificate(CHROME, chromeSigner, PackageManager.CERT_INPUT_SHA256)
+    }
+}.getOrNull()
 
 internal fun chromeWindow(windows: List<AccessibilityWindowInfo>, id: Int, previous: Int? = null) =
     windows.singleOrNull { it.isActive || it.isFocused }?.takeIf {
@@ -90,7 +93,8 @@ class ChromeSiteService : AccessibilityService() {
         observing = quietApp.scope.launch(AndroidUsage.dispatcher) {
             delay(500) // Allow tab switches and focus animations to settle.
             val log = quietApp.timers.nearby.screenTime
-            if (log.siteTimingSession != consent || !supportedChrome()) return@launch
+            if (log.siteTimingSession != consent) return@launch
+            val version = supportedChromeVersion() ?: return@launch
             val samples = SiteSamples { day, host, duration ->
                 saveFailed = runCatching { log.addTimedSite(consent, day, host, duration) }.isFailure
             }
@@ -98,7 +102,7 @@ class ChromeSiteService : AccessibilityService() {
                 val target = focusedWindow(id, previous)?.id ?: return@launch
                 withContext(Dispatchers.Main) { candidate = target }
                 while (isActive && log.siteTimingSession == consent) {
-                    val host = readToolbar(focusedWindow(target) ?: break)
+                    val host = readToolbar(focusedWindow(target) ?: break, version)
                     if (!isActive || focusedWindow(target) == null) break
                     samples.observe(host, SystemClock.elapsedRealtime(), ZonedDateTime.now())
                     delay(2_000)
@@ -118,11 +122,13 @@ class ChromeSiteService : AccessibilityService() {
         return chromeWindow(windows, id, previous)
     }
 
-    private fun readToolbar(window: AccessibilityWindowInfo): String? {
+    private fun readToolbar(window: AccessibilityWindowInfo, version: Int): String? {
         if (windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) return null
         val root = window.getRoot(0) ?: return null
         if (root.packageName != CHROME || root.windowId != window.id) return null
-        return chromeHost(window.id, root::findAccessibilityNodeInfosByViewId)
+        return chromeHost(window.id, version) { within, id ->
+            (within ?: root).findAccessibilityNodeInfosByViewId(id)
+        }
     }
 
     override fun onInterrupt() {

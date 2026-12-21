@@ -24,7 +24,7 @@ If you have 45 minutes until a meeting, choose **45 min** for one continuous foc
 
 Tap your daily goal for focus history, or open **Progress → Screen time → Review** to compare apps and sites. Choose **Manage** to change what you save or share. Usage Access provides app time. **Open Chrome usage** opens Digital Wellbeing, where you may be able to choose **Show sites**. Those figures stay in Android. [0.9.10 phone settings](../site/screenshots/0.9.10/phone-usage.png) · [0.9.10 tablet settings](../site/screenshots/0.9.10/tablet-usage.png)
 
-In the **0.9.11 candidate**, choose **Manage → Set up Chrome time** for future estimates inside **Review → Sites**. This optional Accessibility service needs separate consent and a supported regular Chrome tab with a visible English toolbar shortcut. It starts off. Chrome totals stay on this device. You can stop or delete them in **Manage**. [Setup, limits and Firefox options](screen-time.md#android)
+In **0.9.11**, choose **Manage → Set up Chrome time** for future estimates inside **Review → Sites**. This optional Accessibility service starts off and needs separate consent. Keep Chrome in your preferred language. Time Left counts only when the visible toolbar confirms a regular tab. If sites are missing, pin **Share** beside Chrome’s address bar. Chrome totals stay on this device. You can stop or delete them in **Manage**. [Setup, limits and Firefox options](screen-time.md#android)
 
 **Preview Android history** lets you compare the available system events with a saved day. **Refresh** retries a missing import. After a time zone change, check both sides of midnight. The device picker keeps linked-device dates separate from your local focus calendar.
 

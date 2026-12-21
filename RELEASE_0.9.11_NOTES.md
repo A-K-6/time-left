@@ -1,17 +1,21 @@
 ## Chrome time on Android phones and tablets
 
-**Local candidate.** [0.9.10](https://github.com/A-K-6/time-left/releases/tag/v0.9.10) remains the published version.
+[Android universal APK](https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11.apk) · [All downloads](https://github.com/A-K-6/time-left/releases/tag/v0.9.11) · [SHA-256 checksums](https://github.com/A-K-6/time-left/releases/download/v0.9.11/SHA256SUMS.txt)
 
-Open **Progress → Screen time → Review → Manage → Set up Chrome time**. Read the disclosure and decide whether to enable **Time Left · Chrome time** in Android Accessibility. The feature starts off and needs no extension, Usage Access or linked device.
+See how much time you spend on each website in **Progress → Screen time → Review → Sites**. Check any domain to mark it distracting. Chrome time starts off and needs no extension, Usage Access or linked device.
 
-Keep **Share**, **Voice search** or **Translate** visible on the English toolbar of Google Chrome 133–160. To choose a shortcut, hold it and select **Edit shortcut → Share this page**. You don’t need to share a page. After browsing in a regular tab, open **Review → Sites** to see estimated time per domain and mark distractions.
+1. Choose **Review → Manage → Set up Chrome time**. Read the disclosure about Android Accessibility. If you agree, enable **Time Left · Chrome time** in Android Settings.
+2. Browse in a regular tab in Google Chrome 133–160. Keep Chrome in your preferred language and leave the address bar visible for a few seconds.
+3. Return to **Sites**. If sites are missing, press and hold Chrome’s toolbar shortcut and choose **Edit shortcut → Share this page**. You never need to share a page.
 
-Time Left counts intervals it can confirm from the visible toolbar. It skips Incognito, editing and unrecognized states. Short visits, hidden controls and browser changes can leave gaps. An open page can count while idle. There is no import of past visits. Digital Wellbeing keeps its own figures.
+Time Left counts intervals when it can confirm a regular tab. It recognizes several translated shortcuts. Some tablets work with the shortcut off. **New tab** alone is ambiguous because Chrome can also show it in Incognito. Timing pauses for Incognito, address editing and unrecognized toolbars. Short visits and hidden controls can leave gaps. An open page can count while idle. There is no import of past visits or Digital Wellbeing data.
 
 ### Privacy and upgrades
 
-Android Accessibility gives broad screen access. Time Left checks specific Chrome controls and the displayed address. Domains can be sensitive. Daily Chrome totals stay on this device for up to 30 days, even if you share screen time. Revoke access in Android Settings or choose **Stop Chrome time** in **Manage**. **Delete Chrome time** also removes the totals and keeps your marks, other reports and browser history.
+Android Accessibility gives broad screen access. Time Left checks specific Chrome controls and the displayed address. Domains can be sensitive. Daily Chrome totals stay on this device for up to 30 days, even if you share screen time. Revoke access in Android Settings or choose **Stop Chrome time** in **Manage**. **Delete Chrome time** also removes the totals and keeps your marks, other reports and Chrome history.
 
-Upgrades keep your app reports and previous choices. The Firefox companion is still optional. Choose one website source at a time. If both have saved figures for a date, switch between the Chrome and Firefox reports in **Sites**. Desktop recording and linked-device behavior are unchanged.
+Upgrades keep your previous settings and app reports. If you already use the optional Firefox companion, pause it and turn off **Save sites from Firefox** before starting Chrome time. You can switch between existing Chrome and Firefox reports in **Sites**. Desktop recording and linked-device behavior are unchanged.
 
-[Setup and limits](docs/screen-time.md#android) · [Privacy](app/src/main/res/raw/privacy_policy.txt) · [Verification](VERIFICATION_0.9.11.md)
+On Android 13 or later, install the signed APK and choose **Update**. On desktop, quit Time Left before installing. The Mac installers lack Developer ID signing and notarization. macOS can block installation or request calendar access again.
+
+[Setup and limits](https://github.com/A-K-6/time-left/blob/v0.9.11/docs/screen-time.md#android) · [Privacy](https://github.com/A-K-6/time-left/blob/v0.9.11/app/src/main/res/raw/privacy_policy.txt) · [Verification](https://github.com/A-K-6/time-left/blob/v0.9.11/VERIFICATION_0.9.11.md)

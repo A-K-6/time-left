@@ -17,3 +17,7 @@ Gson: https://github.com/google/gson
 ZXing Core: https://github.com/zxing/zxing
 OkHttp and OkHttp TLS: https://github.com/square/okhttp
 Okio: https://github.com/square/okio
+
+Chrome toolbar shortcut labels come from Chromium's Android translations.
+Chromium: https://chromium.googlesource.com/chromium/src/
+See Chromium.txt for the copyright notice and license.

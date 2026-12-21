@@ -68,8 +68,9 @@ internal fun openAccessibility(context: Context) = runCatching {
     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 }.isSuccess
 
-private const val SHORTCUT = "To recognize regular tabs, Time Left needs Share, Voice search or Translate " +
-    "on Chrome’s English toolbar."
+private const val CHROME_TABS = "Keep Chrome in your language. Time Left counts only when it can confirm a regular tab. " +
+    "If sites are missing, hold the shortcut beside Chrome’s address bar and choose Edit shortcut → Share this page. " +
+    "You never need to share a page."
 
 @Composable
 internal fun ChromeSetup(options: UsageOptions, busy: Boolean, setup: () -> Unit) {
@@ -78,12 +79,12 @@ internal fun ChromeSetup(options: UsageOptions, busy: Boolean, setup: () -> Unit
         chrome.stopPending -> UsageHint("Chrome time stopped. Choose Stop Chrome time again in Manage to save this change.")
         !chrome.supported -> {
             UsageHint("Chrome time is unavailable on this device.")
-            UsageHint("Requires Google Chrome 133–160 with a supported English toolbar.")
+            UsageHint("Requires Google Chrome 133–160.")
         }
         options.sites -> UsageHint("Turn off Firefox recording here before setting up Chrome time.")
         chrome.enabled && chrome.connected -> {
-            UsageHint("Chrome access is on. $SHORTCUT")
-            UsageHint("Hold the shortcut → Edit shortcut → Share this page. You don’t need to share a page.")
+            UsageHint("Chrome access is on. $CHROME_TABS")
+            UsageHint("Hold the shortcut → Edit shortcut → Share this page. You don’t need to share anything.")
             if (chrome.writeFailed) UsageHint("Couldn’t save the latest Chrome time. Check available storage.")
         }
         else -> {
@@ -103,7 +104,7 @@ internal fun ChromeDisclosure(onCancel: () -> Unit, agree: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Accessibility can let Time Left read your screen and interact with apps. To estimate site time, it checks Chrome’s toolbar and displayed address in the background. It never acts on your behalf.")
                 Text("Domains can reveal private interests. Daily domain totals stay on this device for up to 30 days, even with sharing on. Time Left skips Incognito and address editing. It never saves full addresses, searches or page text.")
-                Text(SHORTCUT)
+                Text(CHROME_TABS)
                 Text("In Android Accessibility, turn on Time Left · Chrome time. You can turn it off there or stop and delete totals in Manage.")
             }
         }, confirmButton = { TextButton(onClick = agree) { Text("Agree and open Settings") } },
