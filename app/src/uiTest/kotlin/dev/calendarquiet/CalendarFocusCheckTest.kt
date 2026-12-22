@@ -159,7 +159,11 @@ class CalendarFocusCheckTest {
     @Test fun revokedPermissionAndInvalidationDuringReadFailClosed() = runBlocking {
         shadowOf(app).denyPermissions(Manifest.permission.READ_CALENDAR)
         reject()
+        assertTrue(cache.generation() > token)
         shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
+        // Start the second attempt against a fresh snapshot so it reaches the provider.
+        selected = selected.copy(source = cache.sources().first())
+        token = cache.generation()
         provider.onRead = { cache.invalidate() }
         reject()
         assertTrue(cache.generation() > token)

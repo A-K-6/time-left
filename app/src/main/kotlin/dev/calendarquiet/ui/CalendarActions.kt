@@ -11,6 +11,7 @@ import dev.calendarquiet.core.EventFocus
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.selectCalendarSources
 import dev.calendarquiet.data.Occurrence
+import dev.calendarquiet.data.sameIdentity
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.*
 import java.time.ZoneId
@@ -41,7 +42,7 @@ internal class CalendarActions : ViewModel() {
         val original = selected ?: return
         val source = selectCalendarSources(sources, original.selectedIds).singleOrNull { it.id == original.event.calendarId }
         if (source == original.source) return
-        if (source == null || original.source.copy(visible = source.visible, syncEnabled = source.syncEnabled) != source) {
+        if (source == null || !original.source.sameIdentity(source)) {
             select(null)
         } else selected = original.copy(source = source)
     }
