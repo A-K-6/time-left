@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlarmManager
@@ -84,6 +85,41 @@ class CalendarReadingTest : CalendarActivityFixture() {
             ui.waitUntil(5_000) { ui.onAllNodes(hasText("Start focus", substring = true) and dialog)
                 .fetchSemanticsNodes().isNotEmpty() }
         }
+    }
+
+    @Test fun denseDayKeepsBothOverscanEdgesAndTheSpanningEventDuringPans() {
+        val midnight = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val spanning = selected.copy(title = "Spanning appointment", start = midnight, end = end)
+        val slots = (midnight until end step 10 * MINUTE).mapIndexed { index, at ->
+            selected.copy(id = 100L + index, title = "Slot #${100 + index}", start = at, end = at + 30 * MINUTE)
+        }
+        val noon = slots[72]
+        open(noon, slots - noon + spanning, select = false)
+        val grid = ui.onNode(hasScrollAction() and hasAnyDescendant(block(spanning.title)))
+        fun checkVisible(): Float {
+            val viewport = grid.fetchSemanticsNode()
+            val offset = viewport.config[SemanticsProperties.VerticalScrollAxisRange].value()
+            val px = with(ui.density) { 1.75.dp.toPx() }
+            val first = offset / px - 60
+            val last = (offset + viewport.boundsInRoot.height) / px + 60
+            val expected = slots.filter {
+                (it.end - midnight) / MINUTE >= first && (it.start - midnight) / MINUTE <= last
+            }.map { it.title }.toSet()
+            val actual = ui.onAllNodes(block("Slot #")).fetchSemanticsNodes().map {
+                it.config[SemanticsProperties.ContentDescription].single().substringBefore(",")
+            }.toSet()
+            assertEquals("Slots in the viewport plus one hour on either side", expected, actual)
+            ui.onNode(block(spanning.title)).assertIsDisplayed()
+            return offset
+        }
+        val before = checkVisible()
+        grid.performTouchInput { swipe(center, center - Offset(0f, 180.dp.toPx()), 600) }
+        val after = checkVisible()
+        assertTrue(after > before)
+        render("dense-pan")
+        grid.performTouchInput { swipe(center, center + Offset(0f, 120.dp.toPx()), 600) }
+        assertTrue(checkVisible() < after)
     }
 
     private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
@@ -384,27 +420,58 @@ class CalendarReadingTest : CalendarActivityFixture() {
 
     @Test fun theVisibleSelectionSettlesFocusOnceWithoutAnExactAlarmOrLeavingCalendar() {
         val timers = startSelectedFocus()
+        render("active")
+        assertSettledOnce(timers, "past-deadline")
+        ui.onNode(hasText(selected.title) and dialog).assertIsDisplayed()
+    }
+
+    @Test fun anOpenCopyDraftSettlesFocusWithoutLeavingOrResettingTheDraft() {
+        val timers = startSelectedFocus()
+        ui.onNodeWithText("Copy to…").performScrollTo().performTouchInput { click() }
+        val draft = ui.onNodeWithText("Copy ${selected.title}").assertIsDisplayed()
+        val time = ui.onNodeWithContentDescription("Change copy start time")
+        val before = time.fetchSemanticsNode().config[SemanticsProperties.Text]
+        render("copy-before-expiry")
+        assertSettledOnce(timers, "copy-after-expiry")
+        draft.assertIsDisplayed()
+        assertEquals(before, time.fetchSemanticsNode().config[SemanticsProperties.Text])
+        ui.onNodeWithText("Review in calendar").assertIsEnabled()
+        assertNull(shadowOf(ui.activity).nextStartedActivity)
+    }
+
+    @Test fun browsingAfterClosingDetailsSettlesFocusWithoutAnAlarm() {
+        val timers = startSelectedFocus()
+        ui.onNodeWithText("Close").performScrollTo().performTouchInput { click() }
+        ui.onNodeWithText("View timer").assertDoesNotExist()
+        ui.onNode(block(selected.title)).assertIsDisplayed()
+        assertSettledOnce(timers, "day-after-expiry")
+        ui.onNode(block(selected.title)).assertIsDisplayed()
+        ui.onNode(hasText(selected.title) and dialog).assertDoesNotExist()
+    }
+
+    private fun assertSettledOnce(timers: TimerCoordinator, name: String) {
         val before = timers.state.value
         val active = checkNotNull(before.active)
         assertTrue("Expected an elapsed timer, boot ${timers.bootCount()}", active.usesElapsedClock(timers.bootCount()))
-        render("active")
         val left = active.elapsedDeadline!! - SystemClock.elapsedRealtime()
         ShadowSystemClock.advanceBy(Duration.ofMillis(left + 1_200))
         ui.mainClock.advanceTimeBy(2_000)
         runBlocking { withTimeoutOrNull(1_000) { timers.state.first { it.active == null } } }
-        render("past-deadline")
+        render(name)
         val after = timers.state.value
+        val saved = timers.store.read()
         val zero = ui.onNodeWithText("Focus · 00:00").isDisplayed()
         val view = ui.onNodeWithText("View timer").isDisplayed()
         assertTrue("Past deadline with Focus · 00:00=$zero, View timer=$view, active=${after.active != null}, " +
+            "persisted active=${saved.active != null}, persisted credits=${saved.focusFinishedAt.size - before.focusFinishedAt.size}, " +
             "credits=${after.focusFinishedAt.size - before.focusFinishedAt.size}", !zero && !view && after.active == null)
         assertEquals(active.id, after.completed?.id)
         assertEquals(before.focusFinishedAt.size + 1, after.focusFinishedAt.size)
-        runBlocking { timers.refresh() } // The late platform refresh must not credit this focus again.
-        assertEquals(after.focusFinishedAt, timers.state.value.focusFinishedAt)
-        val saved = timers.store.read()
+        assertNull(saved.active)
         assertEquals(active.id, saved.completed?.id)
         assertEquals(after.focusFinishedAt, saved.focusFinishedAt)
-        ui.onNode(hasText(selected.title) and dialog).assertIsDisplayed()
+        runBlocking { timers.refresh() } // The late platform refresh must not credit this focus again.
+        assertEquals(after.focusFinishedAt, timers.state.value.focusFinishedAt)
+        assertEquals(saved.focusFinishedAt, timers.store.read().focusFinishedAt)
     }
 }

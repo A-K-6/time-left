@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import dev.calendarquiet.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
@@ -42,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
@@ -60,6 +64,7 @@ import dev.calendarquiet.quietApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -121,8 +126,21 @@ internal fun CalendarPage(
     }
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
-    val timerState by context.quietApp.timers.state.collectAsState()
-    val selectedCalendars by context.quietApp.timers.calendarSelection.collectAsState()
+    val timers = context.quietApp.timers
+    val timerState = timers.state.collectAsState().value
+    val selectedCalendars by timers.calendarSelection.collectAsState()
+    // Calendar stays visible while details are closed or replaced by a draft.
+    // Keep one deadline observer here. Only the summary reads its ticking value.
+    var timerError by remember(timerState.active) { mutableStateOf<String?>(null) }
+    val remaining = timerState.active?.let { timer ->
+        rememberRemaining(timer, timers.bootCount(), lifecycle, visible = true) {
+            scope.launch {
+                try { withContext(Dispatchers.IO) { timers.refresh() } }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { timerError = "Couldn’t update the timer. Open Timer to retry." }
+            }
+        }
+    }
     val zone = ZoneId.systemDefault()
     val selected = actions.selected?.takeIf { hasAccess && it.selectedIds == selectedCalendars && it.zone == zone }
     val planned = actions.planned?.takeIf { hasAccess && it.selectedIds == selectedCalendars && it.zone == zone }
@@ -131,24 +149,33 @@ internal fun CalendarPage(
     }
     val target = selected?.let { actions.target }
     val span = selected?.let { target?.resolve(it.event, zone) }
-    val date = target?.date ?: LocalDate.parse(selectedDay)
+    val date = target?.date ?: remember(selectedDay) { LocalDate.parse(selectedDay) }
     val dayView = view == "day" || target != null
-    val month = YearMonth.from(date)
+    val month = remember(date) { YearMonth.from(date) }
     val locale = Locale.getDefault()
     val calendarCache = context.quietApp.uiCalendars
     val editableIds by calendarCache.editableIds.collectAsState()
-    val calendarWindow = remember(month, zone, selectedCalendars) { CalendarWindow(
+    // Keep the widest successful read while moving within a month. Extend only through
+    // the last occupied day, bounded to one extra month even for multi-year events.
+    var loadedThrough by remember(month, zone, selectedCalendars, revision, calendarRevision, hasAccess) {
+        mutableStateOf(month.plusMonths(1).atDay(1))
+    }
+    val through = remember(loadedThrough, span, zone) {
+        span?.lastDay(zone)?.coerceIn(loadedThrough, month.plusMonths(1).atEndOfMonth()) ?: loadedThrough
+    }
+    val calendarWindow = remember(month, through, zone, selectedCalendars) { CalendarWindow(
         month.atDay(1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
-        month.plusMonths(1).atDay(1).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars?.toSet()) }
+        through.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars?.toSet()) }
     var monthEvents by remember(calendarWindow, hasAccess) { mutableStateOf(emptyList<CalendarEvent>()) }
     var generation by remember(calendarWindow, hasAccess) { mutableLongStateOf(-1L) }
-    var eventsByDay by remember(calendarWindow, hasAccess) {
+    var eventsByDay by remember(calendarWindow, hasAccess, revision, calendarRevision) {
         mutableStateOf(emptyMap<LocalDate, List<CalendarEvent>>())
     }
     var loading by remember(calendarWindow, hasAccess, revision, calendarRevision) { mutableStateOf(hasAccess) }
     androidx.activity.compose.ReportDrawnWhen { !loading }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val todayDate by remember(zone) { derivedStateOf { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() } }
 
     LaunchedEffect(lifecycle) {
         lifecycle.withVisibleUi {
@@ -163,9 +190,11 @@ internal fun CalendarPage(
             try {
                 if (calendarCache.peekEvents(calendarWindow) == null) withFrameNanos { }
                 val token = calendarCache.generation()
+                if (actions.selected != null) actions.refreshSources(calendarCache.sources())
                 val events = calendarCache.events(calendarWindow)
                 eventsByDay = withContext(Dispatchers.Default) { calendarMonth(events, month, zone) }
                 monthEvents = events
+                loadedThrough = through
                 generation = token
             } catch (exception: CancellationException) {
                 throw exception
@@ -193,7 +222,7 @@ internal fun CalendarPage(
     }
     fun goToNow() {
         now = System.currentTimeMillis()
-        openDay(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), null)
+        openDay(todayDate, null)
     }
     val ready = !loading && error == null && calendarCache.isCurrent(generation)
     val originalScroll = rememberDayScroll()
@@ -236,7 +265,7 @@ internal fun CalendarPage(
             if (now >= calendarWindow.from && now + 4 * HOUR <= calendarWindow.until) monthEvents
             else {
                 // A future month says nothing about commitments during a focus starting now.
-                val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                val today = todayDate
                 val near by produceState<List<CalendarEvent>?>(null, today, selected, displayedGeneration) {
                     val window = CalendarWindow(today.atStartOfDay(zone).toInstant().toEpochMilli(),
                         today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars)
@@ -248,7 +277,7 @@ internal fun CalendarPage(
             }
         } else null
         key(selected) {
-            EventDetails(selected, timerState, available, current, selected.event.calendarId in editableIds,
+            EventDetails(selected, timerState, remaining, timerError, available, current, selected.event.calendarId in editableIds,
                 loading, actions.pending, actions.error, wide,
                 onClose = actions::back, onCopy = { actions.place(CopyTarget.nextDay(selected.event, zone)) },
                 onEdit = { perform(Action.EDIT) }, onStart = { perform(Action.FOCUS, it) },
@@ -260,10 +289,14 @@ internal fun CalendarPage(
     }
     @Composable fun copyPanel(modifier: Modifier, grid: Boolean) {
         if (selected == null || target == null) return
-        val conflicts = remember(ready, monthEvents, span, zone) {
-            if (ready) span?.conflicts(monthEvents, zone) else null
+        val event = selected.event
+        val changed = ready && event.start < calendarWindow.until && event.end > calendarWindow.from &&
+            !event.isUniqueIn(monthEvents)
+        val conflicts = remember(ready, monthEvents, span, zone, through) {
+            if (ready) span?.conflicts(monthEvents, zone, through) else null
         }
-        CopyPanel(selected, target, span, conflicts, ready && !actions.pending, actions.error ?: error, grid, modifier,
+        val message = if (changed) "This event changed or is unavailable. Reopen it from the calendar." else actions.error ?: error
+        CopyPanel(selected, target, span, conflicts, ready && !changed && !actions.pending, message, grid, modifier,
             onChange = actions::place, onCancel = actions::back, onReview = { perform(Action.REVIEW) }, onRefresh = ::refresh)
     }
     BackHandler(enabled = selected != null || planned != null, onBack = actions::back)
@@ -312,7 +345,7 @@ internal fun CalendarPage(
             @Composable fun today() {
                 TextButton(onClick = ::goToNow, modifier = Modifier.heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(if (view == "day" && date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Now" else "Today")
+                    Text(if (view == "day" && date == todayDate) "Now" else "Today")
                 }
             }
             @Composable fun refreshButton() {
@@ -380,6 +413,9 @@ internal fun CalendarPage(
     }
     calendarLayout {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (selected == null || target != null) timerError?.let {
+            Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+        }
         if (target == null) error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         if (!hasAccess) {
             Column(Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 480.dp)
@@ -413,7 +449,7 @@ internal fun CalendarPage(
                                     item {
                                         Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)),
                                             style = MaterialTheme.typography.titleLarge)
-                                        MonthGrid(month, date, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString() }
+                                        MonthGrid(month, date, todayDate, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString() }
                                     }
                                     if (dayEvents.isNotEmpty()) item {
                                         Text("Agenda", style = MaterialTheme.typography.titleMedium)
@@ -446,7 +482,7 @@ internal fun CalendarPage(
         } else {
             LazyColumn(Modifier.align(Alignment.CenterHorizontally).weight(1f).widthIn(max = 720.dp), state = monthScroll,
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { MonthGrid(month, date, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString(); view = "day" } }
+                item { MonthGrid(month, date, todayDate, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString(); view = "day" } }
                 if (!enabled) item { Text("Quiet automation is paused", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (enabled) item { Text(status.message, style = MaterialTheme.typography.bodySmall) }
                 item {
@@ -495,6 +531,17 @@ private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
     // the provider reloads and the scrollable body changes height after rotation.
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val dark = isSystemInDarkTheme()
+        SideEffect {
+            val window = (view.parent as DialogWindowProvider).window
+            window.setDimAmount(0f)
+            window.isNavigationBarContrastEnforced = false
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         Box(Modifier.fillMaxSize().onPreviewKeyEvent {
             if (it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE && it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                 onClose()
@@ -504,7 +551,9 @@ private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
             Box(Modifier.matchParentSize().semantics {
                 contentDescription = "Close event details"
                 traversalIndex = 1f
-            }.clickable(interactionSource = null, indication = null, onClick = onClose))
+            }.clickable(interactionSource = null, indication = null, onClick = onClose)
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)))
             var drag by remember { mutableFloatStateOf(0f) }
             val threshold = with(LocalDensity.current) { 56.dp.toPx() }
             Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }
@@ -527,10 +576,11 @@ private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MonthGrid(month: YearMonth, selected: LocalDate,
+private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate,
     events: Map<LocalDate, List<CalendarEvent>>, locale: Locale, onSelect: (LocalDate) -> Unit) {
-    val firstWeekday = WeekFields.of(locale).firstDayOfWeek
-    val offset = (month.atDay(1).dayOfWeek.value - firstWeekday.value + 7) % 7
+    val dates = remember(month) { List(month.lengthOfMonth()) { month.atDay(it + 1) } }
+    val firstWeekday = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
+    val offset = (dates.first().dayOfWeek.value - firstWeekday.value + 7) % 7
     Column {
         Row {
             repeat(7) { index ->
@@ -540,32 +590,32 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate,
                 }
             }
         }
-        repeat((offset + month.lengthOfMonth() + 6) / 7) { week ->
+        repeat((offset + dates.size + 6) / 7) { week ->
             Row {
                 repeat(7) { weekday ->
-                    val day = week * 7 + weekday - offset + 1
-                    if (day !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f).height(52.dp))
-                    else {
-                        val date = month.atDay(day)
-                        val count = events[date].orEmpty().size
-                        val chosen = date == selected
-                        Surface(onClick = { onSelect(date) }, modifier = Modifier.weight(1f).height(52.dp)
-                            .semantics { contentDescription = "$date, $count ${if (count == 1) "event" else "events"}" },
-                            color = if (chosen) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
-                            contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            shape = MaterialTheme.shapes.medium) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                Text(day.toString(), maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
-                                    12.sp, 16.sp),
-                                    fontWeight = if (date == LocalDate.now() || chosen) FontWeight.Bold else FontWeight.Normal)
-                                Box(Modifier.height(6.dp).width(6.dp).background(
-                                    if (count == 0) androidx.compose.ui.graphics.Color.Transparent else if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                    androidx.compose.foundation.shape.CircleShape))
-                            }
-                        }
-                    }
+                    val date = dates.getOrNull(week * 7 + weekday - offset)
+                    if (date == null) Spacer(Modifier.weight(1f).height(52.dp))
+                    else MonthDay(date, events[date].orEmpty().size, date == selected, date == today, onSelect)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.MonthDay(date: LocalDate, count: Int, chosen: Boolean, today: Boolean, onSelect: (LocalDate) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = { onSelect(date) }, modifier = Modifier.weight(1f).height(52.dp)
+        .semantics { contentDescription = "$date, $count ${if (count == 1) "event" else "events"}" },
+        color = if (chosen) colors.primary else androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = if (chosen) colors.onPrimary else colors.onSurface, shape = MaterialTheme.shapes.medium) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text(date.dayOfMonth.toString(), maxLines = 1,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(12.sp, 16.sp),
+                fontWeight = if (today || chosen) FontWeight.Bold else FontWeight.Normal)
+            Box(Modifier.size(6.dp).background(
+                if (count == 0) androidx.compose.ui.graphics.Color.Transparent else if (chosen) colors.onPrimary else colors.primary,
+                androidx.compose.foundation.shape.CircleShape))
         }
     }
 }

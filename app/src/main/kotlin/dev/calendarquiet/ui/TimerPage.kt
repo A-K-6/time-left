@@ -406,19 +406,24 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     }
 
     val displayedGeneration = calendarCache.generation()
+    val displayedRevision = state.revision
+    fun current(event: CalendarEvent) = calendarCache.isCurrent(displayedGeneration) && zone == java.time.ZoneId.systemDefault() &&
+        timers.calendarSelection.value == calendarWindow.selectedIds && calendarCache.peekEvents(calendarWindow)?.contains(event) == true
+
+    suspend fun verify(event: CalendarEvent, requireEdit: Boolean) {
+        check(current(event))
+        val source = calendars.single { it.id == event.calendarId }
+        val original = Occurrence(event, source, calendarWindow.selectedIds, zone)
+        calendarCache.verify(original, displayedGeneration, requireEdit = requireEdit)
+    }
+
     fun edit(event: CalendarEvent) {
         if (busy) return
-        val source = calendars.singleOrNull { it.id == event.calendarId }
-        fun current() = calendarCache.isCurrent(displayedGeneration) && zone == java.time.ZoneId.systemDefault() &&
-            timers.calendarSelection.value == calendarWindow.selectedIds &&
-            calendarCache.peekEvents(calendarWindow)?.contains(event) == true
         busy = true
         scope.launch {
             try {
-                check(current())
-                val original = Occurrence(event, checkNotNull(source), calendarWindow.selectedIds, zone)
-                calendarCache.verify(original, displayedGeneration, requireEdit = true)
-                check(current())
+                verify(event, requireEdit = true)
+                check(current(event))
                 context.launchCalendarEditor(date, event)
             } catch (e: CancellationException) {
                 throw e
@@ -445,7 +450,17 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             onEvent = { event ->
                 calendarAction { fresh ->
                     check(event in fresh.current) { "This event is no longer in progress." }
-                    timers.startUntil(TimerKind.EVENT, event.title.ifBlank { "Event" }, event.end)
+                    try {
+                        verify(event, requireEdit = false)
+                        timers.startUntil(TimerKind.EVENT, event.title.ifBlank { "Event" }, event.end) {
+                            current(event) && timers.state.value.revision == displayedRevision &&
+                                System.currentTimeMillis() in event.start until event.end
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error("Calendar or timer changed. Refresh and try again.")
+                    }
                 }
             },
             onFree = { deadline ->

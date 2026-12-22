@@ -23,6 +23,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -54,10 +55,12 @@ internal val ZoneOffset.gmtLabel get() = if (this == ZoneOffset.UTC) "GMT+00:00"
 
 internal val LocalCalendarTime = compositionLocalOf { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
 
-internal fun DateTimeFormatter.calendarClock(at: Long, zone: ZoneId, gutter: Boolean = false): String {
-    val instant = Instant.ofEpochMilli(at).atZone(zone)
+internal fun DateTimeFormatter.calendarClock(at: Long, zone: ZoneId, gutter: Boolean = false): String =
+    calendarClock(Instant.ofEpochMilli(at).atZone(zone), gutter)
+
+private fun DateTimeFormatter.calendarClock(instant: ZonedDateTime, gutter: Boolean = false): String {
     val time = instant.format(this)
-    val offsets = zone.rules.getValidOffsets(instant.toLocalDateTime())
+    val offsets = instant.zone.rules.getValidOffsets(instant.toLocalDateTime())
     if (offsets.size < 2) return time
     if (gutter) return if (instant.offset == offsets.first()) "$time\nFirst" else "$time\nSecond"
     return "$time ${instant.offset.gmtLabel}"
@@ -71,26 +74,20 @@ private fun String.clocksBeside(label: String?): String =
 
 internal fun DateTimeFormatter.calendarPeriod(start: Long, end: Long, allDay: Boolean, zone: ZoneId, day: LocalDate? = null): String {
     val local = if (allDay) ZoneOffset.UTC else zone
-    val from = Instant.ofEpochMilli(start).atZone(local).toLocalDate()
-    val to = Instant.ofEpochMilli(if (allDay) end - 1 else end).atZone(local).toLocalDate()
+    val startAt = Instant.ofEpochMilli(start).atZone(local)
+    val endAt = Instant.ofEpochMilli(if (allDay) end - 1 else end).atZone(local)
+    val from = startAt.toLocalDate()
+    val to = endAt.toLocalDate()
+    if (from == day && to == day) return if (allDay) "All day" else "${calendarClock(startAt)} – ${calendarClock(endAt)}"
     val date = DateTimeFormatter.ofPattern(if (from.year != to.year) "MMM d, yyyy" else "EEE, MMM d", locale)
-    if (allDay) return when {
-        from != to -> "All day · ${from.format(date)} – ${to.format(date)}"
-        from != day -> "All day · ${from.format(date)}"
-        else -> "All day"
-    }
-    val first = calendarClock(start, zone)
-    val last = calendarClock(end, zone)
-    return when {
-        from != to -> "${from.format(date)}, $first – ${to.format(date)}, $last"
-        from != day -> {
-            val label = from.format(date)
-            // A wrapped heading should keep each clock and its day period on the same line.
-            val range = "${first.replace(' ', '\u00a0')} – ${last.replace(' ', '\u00a0')}"
-            "$label · ${range.clocksBeside(label)}"
-        }
-        else -> "$first – $last"
-    }
+    val label = from.format(date)
+    if (allDay) return if (from == to) "All day · $label" else "All day · $label – ${to.format(date)}"
+    val first = calendarClock(startAt)
+    val last = calendarClock(endAt)
+    if (from != to) return "$label, $first – ${to.format(date)}, $last"
+    // A wrapped heading should keep each clock and its day period on the same line.
+    val range = "${first.replace(' ', '\u00a0')} – ${last.replace(' ', '\u00a0')}"
+    return "$label · ${range.clocksBeside(label)}"
 }
 
 @Composable
