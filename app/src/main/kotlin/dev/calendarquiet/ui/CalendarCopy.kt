@@ -1,0 +1,51 @@
+package dev.calendarquiet.ui
+
+import android.content.Intent
+import android.provider.CalendarContract
+import dev.calendarquiet.core.CalendarEvent
+import java.time.*
+
+// Keep an unresolved wall time editable. ZonedDateTime.of would silently move a missing hour.
+internal data class CopyTarget(val date: LocalDate, val time: LocalTime?, val offset: ZoneOffset? = null) {
+    fun offsets(zone: ZoneId): List<ZoneOffset> =
+        if (time == null) listOf(ZoneOffset.UTC) else zone.rules.getValidOffsets(date.atTime(time))
+
+    fun resolve(event: CalendarEvent, zone: ZoneId): CopySpan? {
+        if (event.end <= event.start || event.allDay != (time == null)) return null
+        val valid = offsets(zone)
+        val chosen = valid.singleOrNull() ?: offset?.takeIf { it in valid } ?: return null
+        val start = date.atTime(time ?: LocalTime.MIDNIGHT).toInstant(chosen).toEpochMilli()
+        val end = try { Math.addExact(start, Math.subtractExact(event.end, event.start)) }
+            catch (_: ArithmeticException) { return null }
+        return CopySpan(start, end, event.allDay)
+    }
+
+    companion object {
+        fun nextDay(event: CalendarEvent, zone: ZoneId): CopyTarget {
+            val local = Instant.ofEpochMilli(event.start).atZone(if (event.allDay) ZoneOffset.UTC else zone)
+            return CopyTarget(local.toLocalDate().plusDays(1), if (event.allDay) null else local.toLocalTime())
+        }
+
+        fun atSlot(at: Long, zone: ZoneId): CopyTarget {
+            val local = Instant.ofEpochMilli(at).atZone(zone)
+            return CopyTarget(local.toLocalDate(), local.toLocalTime(), local.offset)
+        }
+    }
+}
+
+internal data class CopySpan(val start: Long, val end: Long, val allDay: Boolean) {
+    fun conflicts(other: CalendarEvent, zone: ZoneId): Boolean {
+        if (other.declined || !other.busy || other.end <= other.start) return false
+        fun boundary(at: Long, wholeDay: Boolean) = if (!wholeDay) at else Instant.ofEpochMilli(at)
+            .atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        return boundary(start, allDay) < boundary(other.end, other.allDay) &&
+            boundary(end, allDay) > boundary(other.start, other.allDay)
+    }
+
+    // Only the system editor chooses a calendar and saves. Never forward provider metadata or guests.
+    fun reviewIntent(title: String): Intent = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, title)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+        .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
+}
