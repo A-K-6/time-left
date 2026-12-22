@@ -48,6 +48,12 @@ The [shared plan](core/src/main/kotlin/dev/calendarquiet/core/Today.kt) uses who
 
 Keep the timer usable before calendar setup. Hide gap estimates during a read failure or when there is no reliable gap. Refresh at event boundaries and when the displayed minutes change. Keep the user’s place while moving between Timer and Calendar. **Today** or **Now** returns to the current time. Offer a visible event action as well as an empty-slot gesture. Give local desktop moves an undo path. Use the calendar’s own editor for Android saves.
 
+Select one occurrence by source, event and start time. Show its title, calendar and full time range together. Keep the schedule in view when space allows. For short or crowded events, shorten the title before the time. Omit a time range that cannot fit in full. Offer a list with full details when individual blocks would be too small to select. Keep the current-time marker clear of the text.
+
+Show **Start focus** with its duration. Focus starts now, even for a future event. Explain when it fits before the event, when another commitment shortens it and when something else is already happening. Keep the existing timer visible if one is active or paused. A focus started here keeps its own deadline and never takes the event title. Keep the existing event countdown distinct.
+
+Make **Copy** visible without a keyboard. Preview the destination date and time, let people change both and make cancellation easy. Keep the original in place and leave guests off the copy. A handoff to another editor is a draft. Only report a save after the responsible calendar confirms it.
+
 ## Event reminders
 
 Keep opt-in, timing, a test action and sound settings together. Use the same five timing choices across devices. A reminder names the event once and shows the time range. Give **Done** the most prominent action. It dismisses one occurrence on this device and leaves the calendar and timer alone. If several reminders overlap, show which one is selected before offering dismissal. Keep the main window in place and preserve keyboard focus.
