@@ -1,12 +1,15 @@
 package dev.calendarquiet.desktop
 
 import com.google.gson.Gson
+import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.MINUTE
+import dev.calendarquiet.core.TimerState
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
 import java.util.concurrent.Executors
+import javax.swing.SwingUtilities
 import javax.swing.SwingWorker
 import javax.swing.Timer
 
@@ -33,6 +36,7 @@ internal class ScheduleModel(
     private val deviceReader: (List<DateRange>, List<String>) -> DeviceData = ::readDeviceCalendars,
     private val deviceWriter: (Appointment?, Appointment) -> Unit = ::saveDeviceEvent,
     private val watchDevice: (() -> Unit) -> AutoCloseable? = ::watchDeviceCalendars,
+    initialGoogle: GoogleCalendar? = null,
     private val setFile: (String?) -> Boolean,
 ) {
     private val json = Gson()
@@ -40,7 +44,7 @@ internal class ScheduleModel(
     private val account = directory.resolve("google-account.json")
     private var book = if (Files.notExists(storage)) LocalBook()
         else requireNotNull(json.fromJson(Files.readString(storage), LocalBook::class.java))
-    private var google = GoogleLogin.restore(account)?.let { GoogleCalendar(it::token) }
+    private var google = initialGoogle ?: GoogleLogin.restore(account)?.let { GoogleCalendar(it::token) }
     private var file = initialFile
     private var sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
     private var current = LocalDate.now()
@@ -55,6 +59,7 @@ internal class ScheduleModel(
     private var confirmedReadStart = 0L
     private var refreshPending = false
     private var watcher: AutoCloseable? = null
+    @Volatile private var deviceDirty = false
     private val deviceChanges = Timer(300) { refreshVisible(System.currentTimeMillis(), returning = true) }
         .apply { isRepeats = false }
     var checkedAt: Long? = null
@@ -67,6 +72,10 @@ internal class ScheduleModel(
     val loading get() = loader != null
     var awaitingDeviceRead = false
         private set
+    // A provider can accept an edit before its response is lost. Wait for its read-back,
+    // and let the submitting editor retire that draft even if the next read succeeds.
+    private val unconfirmedProviders = mutableSetOf<String>()
+    fun unconfirmed(calendar: String) = calendar in unconfirmedProviders
     val usingDevice get() = book.useDevice
     val connected get() = google != null
     val hasFile get() = file != null
@@ -84,20 +93,41 @@ internal class ScheduleModel(
     fun visible(source: CalendarSource) = (pendingChoices ?: book.choices)[source.id] ?: source.selected
     var events = emptyList<Appointment>()
         private set
-    var timerEvents = emptyList<dev.calendarquiet.core.CalendarEvent>()
+    var timerEvents = emptyList<CalendarEvent>()
         private set
+    @Volatile private var focusRows: List<CalendarEvent>? = null
+
+    fun focusFor(item: Appointment, timers: TimerState, now: Long): CalendarFocus? {
+        val rows = focusRows ?: return null
+        val readsDevice = usingDevice
+        // The native observer invalidates the snapshot before queuing any work for Swing.
+        fun current() = (!readsDevice || !deviceDirty) && focusRows === rows
+        if (timers.active != null || debounce.isRunning || !current()) return null
+        val index = events.indexOfFirst { it === item }
+        val row = rows.getOrNull(index) ?: return null
+        val expires = if (hasExternalCalendar) confirmedReadStart + MINUTE else Long.MAX_VALUE
+        if (now < confirmedReadStart || now >= expires) return null
+        return CalendarFocus(item, row, rows, timers, now, expires, ::current)
+    }
 
     // Resolve only the exact row from the current snapshot, including repeated titles and occurrences.
-    fun appointmentFor(row: dev.calendarquiet.core.CalendarEvent): Appointment? =
+    fun appointmentFor(row: CalendarEvent): Appointment? =
         if (timerEvents.any { it === row }) events.getOrNull(row.id.toInt()) else null
 
     // The agenda can retain a failed provider's last result. Never alert from that copy.
-    fun currentForReminder(item: Appointment) = when {
-        item.calendar == LOCAL -> true
-        item.calendar == FILE -> sync.fileRead
-        item.calendar.startsWith(SYSTEM) -> sync.deviceRead && !awaitingDeviceRead
+    fun currentForReminder(item: Appointment) = currentSource(item.calendar)
+
+    private fun currentSource(calendar: String) = when {
+        calendar == LOCAL -> true
+        unconfirmed(calendar) -> false
+        calendar == FILE -> sync.fileRead
+        calendar.startsWith(SYSTEM) -> sync.deviceRead && !deviceDirty && !awaitingDeviceRead
         else -> sync.googleRead
     }
+
+    // A copy can leave the provider. Check the source and destination again after any modal review.
+    fun canCopy(calendar: String) = calendar == LOCAL || currentSource(calendar) &&
+        !loading && !working && !debounce.isRunning && System.currentTimeMillis() - confirmedReadStart in 0 until MINUTE
 
     fun checkedForReminder(at: Long, now: Long) =
         confirmedReadStart in at..now && !deviceChanges.isRunning
@@ -114,6 +144,7 @@ internal class ScheduleModel(
     }
 
     fun close() {
+        focusRows = null
         stopWatching()
         debounce.stop()
         loader?.cancel(true)
@@ -124,13 +155,19 @@ internal class ScheduleModel(
     }
 
     private fun changed() {
+        focusRows = null
         val visible = sources.filter(::visible).map { it.id }.toSet()
         events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
+        // Keep the row number in the full, authorized snapshot even when the agenda omits an event.
+        val rows = events.mapIndexed { i, item -> item.forTimer(i) }
         val now = System.currentTimeMillis()
-        timerEvents = events.mapIndexedNotNull { i, item ->
+        timerEvents = rows.filterIndexed { i, _ ->
+            val item = events[i]
             // A local-only calendar need not refresh for weeks.
-            if (item.end > now && (item.calendar == LOCAL || item.start < now + 8 * 24 * HOUR)) item.forTimer(i) else null
+            item.end > now && (item.calendar == LOCAL || item.start < now + 8 * 24 * HOUR)
         }.sortedBy { it.start }
+        if (!loading && !working && !choosing && !awaitingDeviceRead && unconfirmedProviders.isEmpty() && issue == null &&
+            !deviceChanges.isRunning && (!hasExternalCalendar || confirmedReadStart > 0)) focusRows = rows
         onChange()
     }
 
@@ -156,6 +193,8 @@ internal class ScheduleModel(
 
     fun refresh() {
         if (working) return
+        focusRows = null
+        deviceDirty = false
         refreshPending = false
         deviceChanges.stop()
         lastRefresh = System.currentTimeMillis()
@@ -176,6 +215,7 @@ internal class ScheduleModel(
         val previous = sync
         if (client == null && path == null && !device) {
             loader = null
+            unconfirmedProviders.clear()
             sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
             checkedAt = null
             changed()
@@ -237,13 +277,20 @@ internal class ScheduleModel(
                 loader = null
                 if (refreshPending) return refresh()
                 sync = get()
+                unconfirmedProviders.removeIf { if (it.startsWith(SYSTEM)) sync.deviceRead else sync.googleRead }
                 confirmedReadStart = lastRefresh
                 if (sync.deviceRead) awaitingDeviceRead = false
                 if (sync.issue == null) checkedAt = System.currentTimeMillis()
                 if ((watcher as? CalendarWatch)?.stopped == true) stopWatching()
                 if (usingDevice && watcher == null && sync.deviceRead) {
                     watcher = watchDevice {
-                        if (watcher != null && usingDevice) deviceChanges.restart()
+                        deviceDirty = true
+                        SwingUtilities.invokeLater {
+                            if (watcher != null && usingDevice && deviceDirty) {
+                                deviceChanges.restart()
+                                onChange()
+                            }
+                        }
                     }
                 }
                 cached = range.takeIf { sync.issue == null }
@@ -256,8 +303,9 @@ internal class ScheduleModel(
     }
 
     // One edit at a time. Discard in-flight reads so a response cannot roll back a completed save.
-    private fun <T> write(work: () -> T, apply: (T) -> Unit, done: (String?) -> Unit) {
+    private fun <T> write(work: () -> T, apply: (T) -> Unit, done: (String?) -> Unit, provider: String? = null) {
         if (working) return done("Wait for the previous change to finish.")
+        focusRows = null
         loader?.cancel(true)
         loader = null
         working = true
@@ -270,6 +318,7 @@ internal class ScheduleModel(
                 signingIn = false
                 writer = null
                 val outcome = runCatching { apply(get()) }
+                if (provider != null && outcome.isFailure) unconfirmedProviders.add(provider)
                 changed()
                 val problem = outcome.exceptionOrNull()?.let { e ->
                     ((e.cause ?: e) as? CalendarProblem)?.message ?: "Change could not be confirmed. Refresh and check before retrying."
@@ -350,7 +399,7 @@ internal class ScheduleModel(
 
     private fun saveChoices(done: (String?) -> Unit) {
         val next = book.copy(choices = requireNotNull(pendingChoices))
-        write({ savePrivate(storage, json.toJson(next)) }, { book = next }) { error ->
+        write({ savePrivate(storage, json.toJson(next)) }, { book = next }, { error ->
             if (error == null && pendingChoices != book.choices) {
                 saveChoices(done)
             } else {
@@ -358,7 +407,7 @@ internal class ScheduleModel(
                 changed()
                 done(error)
             }
-        }
+        })
     }
 
     private val history = ArrayDeque<List<Appointment>>()
@@ -393,6 +442,7 @@ internal class ScheduleModel(
 
     fun edit(old: Appointment?, next: Appointment?, done: (String?) -> Unit) {
         val item = requireNotNull(next ?: old)
+        if (unconfirmed(item.calendar)) return done("Refresh and check the previous change before saving.")
         val source = sources.singleOrNull { it.id == item.calendar }
         if (source == null || !source.writable || !visible(source) || old?.editable == false ||
             (old != null && (old.calendar != item.calendar || old.id != item.id))) return done("This event is read-only.")
@@ -411,7 +461,7 @@ internal class ScheduleModel(
             write({ deviceWriter(old, next) }, {
                 awaitingDeviceRead = true
                 onSaved("Saved to Calendar")
-            }, done)
+            }, done, item.calendar)
         } else if (item.calendar == LOCAL) {
             editLocal(listOfNotNull(old), listOfNotNull(next), done)
         } else {
@@ -425,7 +475,7 @@ internal class ScheduleModel(
             }, {
                 sync = sync.copy(events = replace(sync.events, it))
                 onSaved("Saved to Google")
-            }, done)
+            }, done, item.calendar)
         }
     }
 }

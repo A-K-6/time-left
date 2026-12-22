@@ -20,14 +20,22 @@ internal data class CalendarChange(
     }
 }
 
+internal fun repeatedHourOffset(millis: Long): String? {
+    val value = local(millis)
+    if (value.zone.rules.getValidOffsets(value.toLocalDateTime()).size < 2) return null
+    return if (value.offset.totalSeconds == 0) "UTC" else "UTC" + value.offset.id
+}
+
+internal fun calendarTime(millis: Long) = time(millis) + (repeatedHourOffset(millis)?.let { " $it" } ?: "")
+
 internal fun Appointment.period(): String {
     val from = local(start)
     val until = local(if (allDay) end - 1 else end)
     val date = DateTimeFormatter.ofPattern("EEE d MMM")
     val same = from.toLocalDate() == until.toLocalDate()
     if (allDay) return from.format(date) + (if (same) "" else " – " + until.format(date)) + " · All day"
-    return from.format(date) + "  " + time(start) + " – " +
-        (if (same) "" else until.format(date) + "  ") + time(end)
+    return from.format(date) + "  " + calendarTime(start) + " – " +
+        (if (same) "" else until.format(date) + "  ") + calendarTime(end)
 }
 
 // A wall-clock grid has no separate rows for the two occurrences of a repeated hour.
@@ -47,7 +55,8 @@ internal fun shiftBlocks(
     val copying = kind == EditKind.COPY
     val resizing = kind == EditKind.START || kind == EditKind.END
     if (minutes == 0L || kind == EditKind.CREATE || kind == EditKind.SAVE || (copying && destination == null)) return null
-    if (originals.any { it.allDay || (!copying && !it.editable) }) return null
+    if (!copying && originals.any { !it.editable || it.allDay }) return null
+    if (minutes % 1440L != 0L && originals.any { it.allDay }) return null
     if (originals.size > 1 && (resizing || originals.any { it.calendar != LOCAL } ||
             (copying && destination != LOCAL))) return null
     fun prepare(old: Appointment) = if (copying) old.duplicate(requireNotNull(destination)) else old

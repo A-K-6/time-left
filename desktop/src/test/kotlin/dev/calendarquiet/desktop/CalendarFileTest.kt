@@ -81,6 +81,37 @@ class CalendarFileTest {
         assertTrue(read().isEmpty())
     }
 
+    @Test fun recurringAllDayOccurrencesKeepTheirCivilEndOnALongDay() {
+        val previous = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+            val day = java.time.LocalDate.of(2026, 11, 1)
+            val series = """
+                BEGIN:VCALENDAR
+                VERSION:2.0
+                BEGIN:VEVENT
+                UID:days
+                DTSTART;VALUE=DATE:20261031
+                RRULE:FREQ=DAILY;COUNT=3
+                SUMMARY:Studio
+                END:VEVENT
+                END:VCALENDAR
+            """.trimIndent()
+            val end = day.plusDays(1).midnight()
+            val rows = fileEvents(series.byteInputStream(), day.midnight(), end)
+            assertEquals(day.midnight(), rows.single().start)
+            assertEquals(end, rows.single().end)
+            assertEquals(rows, fileEvents(series.byteInputStream(), end - HOUR / 2, end))
+            val short = java.time.LocalDate.of(2026, 3, 8)
+            val spring = series.replace("20261031", "20260307").replace("RRULE:FREQ=DAILY;COUNT=3",
+                "DTEND;VALUE=DATE:20260309\nRRULE:FREQ=WEEKLY;COUNT=2")
+            val week = short.plusDays(6)
+            val next = fileEvents(spring.byteInputStream(), week.midnight(), week.plusDays(2).midnight()).single()
+            assertEquals(week.midnight(), next.start)
+            assertEquals(week.plusDays(2).midnight(), next.end)
+        } finally { java.util.TimeZone.setDefault(previous) }
+    }
+
     @Test fun occurrenceKeysUseTheUidAndStartAcrossReorderingAndRenames() {
         fun occurrences(first: String, second: String) = fileEvents(buildString {
             appendLine("BEGIN:VCALENDAR")

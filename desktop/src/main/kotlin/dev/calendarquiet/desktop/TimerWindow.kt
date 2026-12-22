@@ -38,6 +38,7 @@ internal class TimerWindow @JvmOverloads constructor(
     private var compact = false
     private var screen: FocusScreen? = null
     private var fullBounds = Rectangle()
+    private var calendarBounds: Rectangle? = null
     private var day: LocalDate? = null
     private val clock = SessionClock()
     private var plannedRest: Int? = null
@@ -130,10 +131,10 @@ internal class TimerWindow @JvmOverloads constructor(
     private var calendarVisible = false
     // Load the schedule immediately for Today. Build the editor and its grid on first use.
     private val editor = lazy(LazyThreadSafetyMode.NONE) {
-        CalendarPanel(schedule, { switchCalendar(false) }, { state.timers.active == null }) { event ->
+        CalendarPanel(schedule, { switchCalendar(false) }, { state.timers.active == null }, { event ->
             startUntil(TimerKind.EVENT, event.title, event.end)
             switchCalendar(false)
-        }
+        }, ::startSelectedFocus)
     }
     private val calendar by editor
     private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, { calendar.connections.show(this) },
@@ -358,28 +359,32 @@ internal class TimerWindow @JvmOverloads constructor(
         if (show == calendarVisible) return
         calendarVisible = show
         if (show && switching) cancelSwitch()
-        if (show) fullBounds = bounds
+        if (show) fullBounds = bounds else calendarBounds = bounds
         contentPane = if (show) calendar else full
         if (show) {
-            fit(1180, 780, 790, 560, keepSize = true)
-            setLocationRelativeTo(null)
+            // Growing the viewport on return would shift the last hours of the day up the grid.
+            val saved = calendarBounds
+            if (saved != null) restoreBounds(saved, 790, 560) else {
+                fit(1180, 780, 790, 560, keepSize = true)
+                setLocationRelativeTo(null)
+            }
             calendar.open()
             schedule.refreshVisible(System.currentTimeMillis(), returning = true)
-        } else restoreTimerBounds()
+        } else restoreBounds(fullBounds, 480, 480)
         render()
         if (!show) start.requestFocusInWindow()
         revalidate()
         repaint()
     }
 
-    private fun restoreTimerBounds() {
+    private fun restoreBounds(saved: Rectangle, minWidth: Int, minHeight: Int) {
         // The user may have moved the calendar or mini timer to a smaller monitor.
         val area = usableBounds()
-        minimumSize = Dimension(minOf(ui(480), area.width), minOf(ui(480), area.height))
-        val w = fullBounds.width.coerceIn(minimumSize.width, area.width)
-        val h = fullBounds.height.coerceIn(minimumSize.height, area.height)
-        setBounds(fullBounds.x.coerceIn(area.x, area.x + area.width - w),
-            fullBounds.y.coerceIn(area.y, area.y + area.height - h), w, h)
+        minimumSize = Dimension(minOf(ui(minWidth), area.width), minOf(ui(minHeight), area.height))
+        val w = saved.width.coerceIn(minimumSize.width, area.width)
+        val h = saved.height.coerceIn(minimumSize.height, area.height)
+        setBounds(saved.x.coerceIn(area.x, area.x + area.width - w),
+            saved.y.coerceIn(area.y, area.y + area.height - h), w, h)
     }
 
     private fun setCompact(value: Boolean) {
@@ -391,7 +396,7 @@ internal class TimerWindow @JvmOverloads constructor(
         if (value) fullBounds = bounds
         extendedState = NORMAL
         contentPane = if (value) mini else full
-        if (value) fit(460, 116, 460, 116) else restoreTimerBounds()
+        if (value) fit(460, 116, 460, 116) else restoreBounds(fullBounds, 480, 480)
         if (isAlwaysOnTopSupported) isAlwaysOnTop = value
         rootPane.defaultButton = if (value) smallAction else start
         rootPane.defaultButton.requestFocusInWindow()
@@ -534,6 +539,18 @@ internal class TimerWindow @JvmOverloads constructor(
         if (s.timers.active == null && end > now) s.until(kind, title, end, now) else s
     }
 
+    private fun startSelectedFocus(request: CalendarFocus) {
+        if (closed || saving || !calendarVisible) return calendar.focusFinished("Check the timer and try again.")
+        change(after = { started, error ->
+            calendar.focusFinished(when {
+                error != null -> "Timer not saved. Check storage and try again."
+                !started -> "Calendar or timer changed. Check the selection."
+                else -> null
+            })
+            if (started && calendarVisible) switchCalendar(false)
+        }, action = request::start)
+    }
+
     private fun tick() {
         if (needsSettlement()) {
             if (!saving) change { s, _ -> s }
@@ -556,7 +573,8 @@ internal class TimerWindow @JvmOverloads constructor(
 
     // Only the timer that was visible when the user acted can be changed.
     // The writer settles a deadline before applying the command or a peer's state.
-    private fun change(targeted: Boolean = true, action: (DesktopState, Long) -> DesktopState) {
+    private fun change(targeted: Boolean = true, after: ((Boolean, Throwable?) -> Unit)? = null,
+                       action: (DesktopState, Long) -> DesktopState) {
         if (closed || saving) return
         val shown = state.timers
         saving = true
@@ -566,9 +584,11 @@ internal class TimerWindow @JvmOverloads constructor(
         val focusedAction = rootPane.defaultButton?.takeIf { it.hasFocus() }
         focusedAction?.parent?.requestFocusInWindow()
         enableActions(false)
+        var changed = false
         model.session.change { current, now ->
             if (targeted && (shown.active != current.timers.active ||
-                    shown.completed?.id != current.timers.completed?.id)) current else action(current, now)
+                    shown.completed?.id != current.timers.completed?.id)) current
+            else action(current, now).also { changed = it != current }
         }.whenComplete { _, error ->
             SwingUtilities.invokeLater {
                 if (closed) return@invokeLater
@@ -584,6 +604,7 @@ internal class TimerWindow @JvmOverloads constructor(
                         ticker.restart()
                     }
                 }
+                after?.invoke(changed && error == null, error)
             }
         }
     }
@@ -776,7 +797,7 @@ internal class TimerWindow @JvmOverloads constructor(
             val recent = week.update(timers, today)
             weekTotal.text = if (recent == 1) "1 session" else "$recent sessions"
         }
-        if (calendarVisible) calendar.tick(now, active?.let { formatCountdown(state.remaining(now)) })
+        if (calendarVisible) calendar.tick(now, state)
         rootPane.defaultButton = when {
             calendarVisible -> null
             compact -> smallAction

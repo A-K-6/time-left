@@ -7,6 +7,8 @@ import java.awt.Component
 import java.awt.event.KeyEvent
 import java.time.*
 import javax.swing.*
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 
 internal class EventEditor(
     private val parent: JComponent,
@@ -41,14 +43,15 @@ internal class EventEditor(
         copyOf != null -> "Duplicate event"
         else -> "New event"
     }, Dialog.ModalityType.APPLICATION_MODAL)
+    private val cancel = button(if (canEdit) "Cancel" else "Close") { dialog.dispose() }
+    private var submitted = false
 
-    fun showDialog() {
+    fun showDialog(nextDay: Boolean = false) {
         if (sources.isEmpty()) {
             JOptionPane.showMessageDialog(parent, "Select a writable calendar in the sidebar first.")
             dialog.dispose()
             return
         }
-        val cancel = button(if (canEdit) "Cancel" else "Close") { dialog.dispose() }
         val save = button("Save") { submit() }.primary()
         val remove = button("Delete") {
             val text = if (draft.guests) "Delete this event and notify guests?" else "Delete this event?"
@@ -59,11 +62,27 @@ internal class EventEditor(
         endTime.accessibleContext.accessibleName = "End time"
         val earlier = button("−15 min") { move(-15) }.quiet()
         val later = button("+15 min") { move(15) }.quiet()
+        val format = label("", 12, muted)
+        fun showOffsets() {
+            val range = if (allDay.isSelected) null else inputTimes(report = false)
+            val offsets = listOfNotNull(
+                range?.first?.let(::repeatedHourOffset)?.let { "Start $it" },
+                range?.second?.let(::repeatedHourOffset)?.let { "End $it" },
+            )
+            format.text = offsets.joinToString("  ·  ").ifEmpty { "YYYY-MM-DD     HH:mm" } + "    ·    " + ZoneId.systemDefault().id
+        }
+        val listener = object : DocumentListener {
+            override fun insertUpdate(e: DocumentEvent) = showOffsets()
+            override fun removeUpdate(e: DocumentEvent) = showOffsets()
+            override fun changedUpdate(e: DocumentEvent) = showOffsets()
+        }
+        listOf(startDate, startTime, endDate, endTime).forEach { it.document.addDocumentListener(listener) }
         fun times() {
             startTime.isEnabled = !allDay.isSelected && canEdit
             endTime.isEnabled = startTime.isEnabled
             earlier.isEnabled = startTime.isEnabled
             later.isEnabled = startTime.isEnabled
+            showOffsets()
         }
         listOf(title, startDate, startTime, endDate, endTime, allDay).forEach { it.isEnabled = canEdit }
         calendar.isEnabled = original == null
@@ -77,9 +96,9 @@ internal class EventEditor(
             calendar.toolTipText = target.name
             val id = target.id
             destination.text = when {
-                id == LOCAL -> "Saved only in Time Left on this computer"
-                id.startsWith(SYSTEM) -> "Saved through Apple Calendar on this Mac"
-                else -> "Saved directly to Google Calendar"
+                id == LOCAL -> "Saves only in Time Left on this computer"
+                id.startsWith(SYSTEM) -> "Saves through Apple Calendar on this Mac"
+                else -> "Saves directly to Google Calendar"
             }
         }
         calendar.addActionListener { showDestination() }
@@ -103,7 +122,10 @@ internal class EventEditor(
             add(label("Calendar").apply { labelFor = calendar })
             add(calendar, "span 2, growx, wmin 0, h 36!")
             if (canEdit) add(destination, "span, wmin 0")
-            if (copyOf != null) add(label("Independent copy · No guests or invitations", 13, muted), "span")
+            if (copyOf != null) {
+                add(label("Independent copy · No guests or invitations", 13, muted), "span, split 2, growx")
+                add(compactButton("Next day") { move(0, nextDay = true) })
+            }
             add(JSeparator(), "span, growx, gapy 4")
             add(allDay, if (canEdit) "span, split 3, growx" else "span")
             if (canEdit) {
@@ -116,7 +138,7 @@ internal class EventEditor(
             add(label("Ends").apply { labelFor = endDate })
             add(endDate, "h 36!, wmin 0")
             add(endTime, "h 36!")
-            add(label("YYYY-MM-DD     HH:mm    ·    " + ZoneId.systemDefault().id, 12, muted), "span")
+            add(format, "span, wmin 0")
             if (!canEdit) add(label(if (mac && draft.calendar.startsWith(SYSTEM))
                 "Read-only here. Manage this event in Apple Calendar." else "Read-only event", 13, muted), "span")
             if (draft.recurring) add(label("Changes apply to this occurrence only.", 13, muted), "span")
@@ -136,7 +158,7 @@ internal class EventEditor(
             add(message, "span, hmin 18, wmin 0, growx")
             add(remove.apply { isVisible = original?.deletable == true })
             add(cancel)
-            if (canEdit) add(save, "w 112!, h 44!")
+            if (canEdit) add(save, "w 112!, h 48!")
         }
         dialog.contentPane = panel("insets 0, wrap, gapy 0, fill", "[grow,fill]", "[grow,fill][]").apply {
             background = surface
@@ -155,6 +177,7 @@ internal class EventEditor(
                     KeyStroke.getKeyStroke(key, mod), JComponent.WHEN_IN_FOCUSED_WINDOW)
             }
         }
+        if (nextDay) move(0, nextDay = true)
         dialog.pack()
         dialog.fit(500, if (original != null || copyOf != null) 530 else 470, 440, 340)
         dialog.setLocationRelativeTo(parent)
@@ -162,70 +185,80 @@ internal class EventEditor(
         dialog.isVisible = true
     }
 
-    private fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long {
+    private fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long? {
         val day = LocalDate.parse(date.text.trim())
         if (allDay.isSelected) return (if (end) day.plusDays(1) else day).midnight()
         val value = day.atTime(LocalTime.parse(clock.text.trim()))
-        val zone = ZoneId.systemDefault()
         if (local(prior).toLocalDateTime().withSecond(0).withNano(0) == value) return prior
-        if (zone.rules.getValidOffsets(value).isEmpty()) throw DateTimeException("Clock change")
-        return value.atZone(zone).toInstant().toEpochMilli()
+        return value.gridTime(prior)
     }
 
     // Keep the exact instants, including the offset on the second occurrence of a repeated hour.
     private var priorStart = draft.start
     private var priorEnd = draft.end
 
-    private fun move(minutes: Int) {
-        if (allDay.isSelected || model.working) return
-        try {
-            val delta = minutes * MINUTE
-            val start = timestamp(startDate, startTime, false, priorStart) + delta
-            val end = timestamp(endDate, endTime, true, priorEnd) + delta
-            if (end <= start) {
-                message.text = "Choose an end after the start."
+    private fun inputTimes(report: Boolean = true): Pair<Long, Long>? {
+        val problem = try {
+            val from = timestamp(startDate, startTime, false, priorStart)
+            val until = timestamp(endDate, endTime, true, priorEnd)
+            when {
+                from == null || until == null -> "This time does not exist. Choose another time."
+                until <= from -> "Choose an end after the start."
+                else -> return from to until
+            }
+        } catch (_: DateTimeException) {
+            "Check your date and time (YYYY-MM-DD, HH:mm)."
+        } catch (_: ArithmeticException) {
+            "Choose a date in range."
+        }
+        if (report) message.text = problem
+        return null
+    }
+
+    private fun move(minutes: Int, nextDay: Boolean = false) {
+        if (allDay.isSelected && !nextDay || submitted || model.working) return
+        val (from, until) = inputTimes() ?: return
+        val start = if (!nextDay) from + minutes * MINUTE else {
+            val next = local(from).toLocalDateTime().plusDays(1)
+            if (allDay.isSelected) next.toLocalDate().midnight()
+            else next.gridTime(from) ?: run {
+                startDate.text = next.toLocalDate().toString()
+                endDate.text = local(until).toLocalDate().plusDays(1).toString()
+                message.text = "This time does not exist. Choose another start."
                 return
             }
-            priorStart = start
-            priorEnd = end
-            startDate.text = local(start).toLocalDate().toString()
-            startTime.text = time(start)
-            endDate.text = local(end).toLocalDate().toString()
-            endTime.text = time(end)
-            message.text = ""
-        } catch (_: DateTimeException) {
-            message.text = "Check your date and time (YYYY-MM-DD, HH:mm)."
         }
+        val end = if (allDay.isSelected) local(until).toLocalDate().plusDays(1).midnight()
+            else start + (until - from)
+        priorStart = start
+        priorEnd = end
+        startDate.text = local(start).toLocalDate().toString()
+        startTime.text = time(start)
+        endDate.text = local(if (allDay.isSelected) end - 1 else end).toLocalDate().toString()
+        endTime.text = time(end)
+        message.text = ""
     }
 
     private fun submit() {
+        if (submitted || model.working || !dialog.isShowing) return
         val name = title.text.trim()
         if (name.isEmpty()) {
             message.text = "Enter an event title."
             title.requestFocusInWindow()
             return
         }
-        try {
-            val start = timestamp(startDate, startTime, false, priorStart)
-            val end = timestamp(endDate, endTime, true, priorEnd)
-            if (end <= start) {
-                message.text = "Choose an end after the start."
-                return
-            }
-            val target = sources.getOrNull(calendar.selectedIndex)
-            if (target == null) {
-                message.text = "Choose a calendar for this copy."
-                return
-            }
-            persist(draft.copy(calendar = target.id, title = name,
-                start = start, end = end, allDay = allDay.isSelected))
-        } catch (_: DateTimeException) {
-            message.text = "Check your date and time (YYYY-MM-DD, HH:mm)."
+        val (start, end) = inputTimes() ?: return
+        val target = sources.getOrNull(calendar.selectedIndex)
+        if (target == null) {
+            message.text = "Choose a calendar for this copy."
+            return
         }
+        persist(draft.copy(calendar = target.id, title = name,
+            start = start, end = end, allDay = allDay.isSelected))
     }
 
     private fun persist(value: Appointment?) {
-        if (model.working) return
+        if (submitted || model.working || !dialog.isShowing) return
         if (value != null) {
             val kind = when {
                 original != null -> EditKind.SAVE
@@ -238,6 +271,7 @@ internal class EventEditor(
                 return
             }
         }
+        submitted = true
         dialog.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         val controls = (fields.components + actions.components).filter { it.isEnabled && it !== message }
         controls.forEach { it.isEnabled = false }
@@ -247,8 +281,24 @@ internal class EventEditor(
             if (error == null) dialog.dispose() else {
                 dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
                 dialog.glassPane.isVisible = false
-                controls.forEach { it.isEnabled = true }
-                message.text = error
+                val target = (value ?: draft).calendar
+                if (model.unconfirmed(target)) {
+                    // This draft stays retired even after a successful, potentially lagging read.
+                    controls.filterIsInstance<JLabel>().forEach { it.isEnabled = true }
+                    controls.filterIsInstance<JTextField>().forEach {
+                        it.isEditable = false
+                        it.isEnabled = true
+                    }
+                    cancel.text = "Close"
+                    cancel.isEnabled = true
+                    dialog.rootPane.defaultButton = cancel
+                    val provider = if (target.startsWith(SYSTEM)) "Apple Calendar" else "Google Calendar"
+                    message.text = "Save unconfirmed. Close and check $provider."
+                } else {
+                    submitted = false
+                    controls.forEach { it.isEnabled = true }
+                    message.text = error
+                }
                 message.toolTipText = error
             }
         }
@@ -282,6 +332,7 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
     }
     // A modal confirmation can run a nested event loop and consume a fresh provider snapshot.
     if (source !in model.sources || !model.visible(source) || !model.events.containsAll(change.originals) ||
+        change.kind == EditKind.COPY && (!model.canCopy(source.id) || change.originals.any { !model.canCopy(it.calendar) }) ||
         change.conflicts(model.events) != conflicts) {
         JOptionPane.showMessageDialog(parent, "Calendar changed. Reopen the event before saving.")
         return false

@@ -1,0 +1,485 @@
+package dev.calendarquiet.desktop
+
+import com.formdev.flatlaf.fonts.inter.FlatInterFont
+import com.google.gson.Gson
+import dev.calendarquiet.core.MINUTE
+import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.TimerState
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.awt.*
+import java.awt.event.InputEvent.BUTTON1_DOWN_MASK
+import java.awt.event.KeyEvent.*
+import java.io.File
+import java.nio.file.Files
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.util.TimeZone
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
+import javax.swing.*
+
+class CalendarSelectionTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val monday = LocalDate.now().with(DayOfWeek.MONDAY).plusWeeks(1)
+    private val start = monday.atTime(9, 0).gridTime()!!
+    private val event = Appointment(LOCAL, "Private review", start, start + 60 * MINUTE)
+    private lateinit var store: StateStore
+    private lateinit var model: DesktopModel
+    private lateinit var window: TimerWindow
+    private lateinit var robot: Robot
+    private val grid get() = window.contentPane.descendants().filterIsInstance<Timeline>().single()
+
+    private fun <T> edt(block: () -> T): T {
+        val task = FutureTask { runCatching(block) }
+        SwingUtilities.invokeLater(task)
+        return task.get(5, TimeUnit.SECONDS).getOrThrow()
+    }
+
+    private fun Container.descendants(): Sequence<Component> = sequence {
+        for (c in components) {
+            yield(c)
+            if (c is Container) yieldAll(c.descendants())
+        }
+    }
+
+    private fun buttons() = window.contentPane.descendants().filterIsInstance<JButton>().filter { it.isShowing }
+    private fun dialog() = window.ownedWindows.filterIsInstance<JDialog>().singleOrNull { it.isShowing }
+
+    private fun await(ready: () -> Boolean) {
+        repeat(150) {
+            if (edt(ready)) return
+            Thread.sleep(25)
+        }
+        fail("Calendar did not settle. Dialog ${edt { dialog()?.title }}, buttons ${edt { buttons().map { it.text }.toList() }}")
+    }
+
+    private fun key(code: Int) {
+        robot.keyPress(code)
+        robot.keyRelease(code)
+        robot.waitForIdle()
+    }
+
+    private fun click(point: Point) {
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(BUTTON1_DOWN_MASK)
+        robot.mouseRelease(BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+    }
+
+    private fun clickButton(match: (JButton) -> Boolean) = click(edt {
+        val button = buttons().single(match)
+        button.locationOnScreen.apply { translate(button.width / 2, button.height / 2) }
+    })
+
+    private fun clickDialogButton(text: String) = click(edt {
+        val button = requireNotNull(dialog()).descendants().filterIsInstance<JButton>().single { it.text == text }
+        button.locationOnScreen.apply { translate(button.width / 2, button.height / 2) }
+    })
+
+    private fun screenshot(name: String) {
+        val output = System.getenv("TIME_LEFT_GESTURE_EVIDENCE") ?: return
+        ImageIO.write(robot.createScreenCapture(edt { window.bounds }), "png", File(output, "$name.png"))
+    }
+
+    private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false) {
+        assumeTrue("Robot needs a dedicated test display",
+            !GraphicsEnvironment.isHeadless() && System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
+        robot = Robot().apply { autoDelay = 35 }
+        store = StateStore(folder.root.toPath())
+        store.save(DesktopState(timers = TimerState(focusMinutes = 17), dark = dark))
+        savePrivate(store.directory.resolve("calendar.json"), Gson().toJson(mapOf("appointments" to items)))
+        model = DesktopModel(store)
+        edt {
+            FlatInterFont.installBasic()
+            FlatInterFont.installSemiBold()
+            installAppearance(dark)
+            window = TimerWindow(model).apply { showWindow() }
+        }
+        robot.waitForIdle()
+        clickButton { it.text == "Open calendar" }
+        if (small) edt { window.size = window.minimumSize; window.validate() }
+        robot.waitForIdle()
+        clickButton { it.toolTipText == "Next (→)" }
+        edt { (grid.parent as JViewport).viewPosition = Point(0, 8 * ui(64)) }
+        robot.waitForIdle()
+    }
+
+    @After fun close() {
+        if (::robot.isInitialized) {
+            robot.mouseRelease(BUTTON1_DOWN_MASK)
+            robot.keyRelease(if (mac) VK_META else VK_CONTROL)
+        }
+        if (::window.isInitialized) edt {
+            window.dispose()
+            installAppearance(false)
+        }
+    }
+
+    private fun clickMondayMorning() = click(edt {
+        grid.locationOnScreen.apply {
+            translate(ui(57) + (grid.width - ui(57)) / 14, (9 * 60 + 15) * ui(64) / 60)
+        }
+    })
+
+    @Test fun selectedEventOffersFocusAndStartsAPrivateSessionWithTheSavedPreset() {
+        openWeek(listOf(event), small = true)
+        clickMondayMorning()
+        assertEquals(event, edt { grid.selected })
+        clickButton { it.text == "Day" }
+        assertEquals(event, edt { grid.selected })
+        screenshot("selected-day")
+        edt {
+            val focus = buttons().singleOrNull { it.text.startsWith("Start focus") }
+            val actions = buttons().map { it.text }.filter { it.isNotBlank() && it.toIntOrNull() == null }.toList()
+            assertNotNull("No Start focus for ${event.period()} in ${window.size}. Visible buttons $actions", focus)
+            requireNotNull(focus)
+            assertTrue(focus.text, focus.isEnabled && "17 min" in focus.text)
+            assertTrue("Clipped focus action ${focus.visibleRect} of ${focus.bounds}",
+                focus.visibleRect.size == focus.size && focus.width >= focus.preferredSize.width && focus.height >= ui(48))
+        }
+        clickButton { it.text.startsWith("Start focus") }
+        await { window.contentPane !is CalendarPanel && window.rootPane.defaultButton?.text == "Pause" }
+        val timers = store.load().timers
+        val timer = requireNotNull(timers.active)
+        assertEquals(TimerKind.FOCUS, timer.kind)
+        assertEquals("Focus", timer.title)
+        assertEquals(17 * MINUTE, timer.durationMillis)
+        assertNull(timer.plannedBreakMinutes)
+        assertEquals(17, timers.focusMinutes)
+    }
+
+    @Test fun returningFromTimerKeepsTheSelectedOccurrenceAndScrollPosition() {
+        openWeek(listOf(event), dark = true)
+        clickMondayMorning()
+        clickButton { it.text == "Day" }
+        assertEquals(event, edt { grid.selected })
+        val before = edt { grid.visibleRect.y }
+        screenshot("before-timer")
+        clickButton { it.text.startsWith("‹") && "Timer" in it.text }
+        assertFalse(edt { window.contentPane is CalendarPanel })
+        clickButton { it.text == "Open calendar" }
+        screenshot("after-timer")
+        assertTrue(edt { buttons().single { it.text == "Day" }.isSelected })
+        assertEquals("Returning to the same day cleared the selection", event, edt { grid.selected })
+        assertEquals(before, edt { grid.visibleRect.y })
+    }
+
+    @Test fun returningFromTimerKeepsTheLastHourInPlaceInANarrowWindow() {
+        val late = event.copy(start = monday.atTime(23, 55).gridTime()!!, end = monday.plusDays(1).midnight())
+        openWeek(listOf(late), small = true)
+        key(VK_CLOSE_BRACKET)
+        await { grid.selected == late }
+        val before = edt { grid.visibleRect }
+        assertEquals(edt { grid.height }, before.y + before.height)
+        clickButton { it.text.startsWith("‹") && "Timer" in it.text }
+        clickButton { it.text == "Open calendar" }
+        assertEquals(late, edt { grid.selected })
+        assertEquals("The calendar moved away from the last hour on return", before, edt { grid.visibleRect })
+    }
+
+    @Test fun adjacentFiveMinuteEventsHaveSeparateUsableTargetsOrOneSharedTarget() = edt {
+        val items = List(4) { i ->
+            val from = start + i * 5 * MINUTE
+            Appointment(LOCAL, "Check $i", from, from + 5 * MINUTE)
+        }
+        // Observe the actual event rectangles sent to Swing, without reimplementing the layout math.
+        val targets = mutableListOf<Rectangle>()
+        val timeline = Timeline({}, {}, { _, _ -> }, {})
+        val viewport = object : JViewport() {
+            override fun scrollRectToVisible(rect: Rectangle) { targets += Rectangle(rect) }
+        }
+        viewport.view = timeline
+        timeline.setSize(ui(470), timeline.preferredSize.height)
+        timeline.showDays(monday, 1, items, emptyList())
+        items.forEach(timeline::reveal)
+        assertEquals(items.size, targets.size)
+        val distinct = targets.distinct()
+        assertTrue("Five-minute targets overlap or are too small to read and select: $targets",
+            distinct.all { it.height >= ui(32) && it.width >= ui(32) } &&
+                distinct.indices.all { i -> distinct.take(i).none { it.intersects(distinct[i]) } })
+    }
+
+    @Test fun crowdedWeekOffersEveryOccurrenceAndLetsTheKeyboardSelectOneWithoutEditing() {
+        val items = List(5) { event.copy(id = "review-$it", title = "Review $it") }
+        openWeek(items, small = true)
+        screenshot("crowded-count")
+        clickMondayMorning()
+        screenshot("crowded-week")
+        edt {
+            val list = window.ownedWindows.filter { it.isShowing }.asSequence()
+                .flatMap { it.descendants() }.filterIsInstance<JList<*>>().singleOrNull { it.isShowing }
+            assertNotNull("Expected a choice of five events. A single click selected ${grid.selected?.title}", list)
+            requireNotNull(list)
+            assertEquals(items.size, list.model.size)
+            val rows = List(list.model.size) { list.accessibleContext.getAccessibleChild(it).accessibleContext.accessibleName }
+            for (item in items) {
+                assertTrue("Missing title, source or time in $rows", rows.any {
+                    item.title in it && "On this device" in it && time(item.start) in it && time(item.end) in it
+                })
+            }
+        }
+        key(VK_DOWN)
+        key(VK_ENTER)
+        assertEquals(items[1], edt { grid.selected })
+        assertFalse("Selecting an occurrence opened an editor", edt { window.ownedWindows.any { it.isShowing } })
+    }
+
+    @Test fun allDayPickerSelectsBeforeCopyAndCancelAndUndoLeaveTheOriginalsAlone() {
+        val items = List(2) { i -> Appointment(LOCAL, "Studio $i", monday.midnight(), monday.plusDays(2).midnight(),
+            allDay = true) }
+        openWeek(items, small = true, dark = true)
+        click(edt { grid.header.locationOnScreen.apply {
+            translate(ui(57) + (grid.width - ui(57)) / 14, grid.header.height - ui(20))
+        } })
+        await { dialog()?.isFocused == true }
+        key(VK_DOWN)
+        key(VK_ENTER)
+        await { dialog() == null && grid.selected == items[1] }
+        val scroll = edt { grid.visibleRect.y }
+        screenshot("all-day-selected")
+        repeat(2) { attempt ->
+            clickButton { it.text.startsWith("Copy") }
+            await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+            edt {
+                val fields = dialog()!!.descendants().filterIsInstance<JTextField>().toList()
+                assertEquals(items[1].title, fields[0].text)
+                assertEquals(monday.plusDays(1).toString(), fields[1].text)
+                assertEquals(monday.plusDays(2).toString(), fields[3].text)
+                assertFalse(fields[2].isEnabled || fields[4].isEnabled)
+            }
+            if (attempt == 0) {
+                key(VK_ESCAPE)
+                await { dialog() == null }
+                assertEquals(scroll, edt { grid.visibleRect.y })
+                assertEquals(items[1], edt { grid.selected })
+                assertEquals(items, edt { model.schedule.events })
+            }
+        }
+        clickDialogButton("Next day")
+        screenshot("copy-draft")
+        robot.keyPress(if (mac) VK_META else VK_CONTROL)
+        repeat(2) { key(VK_S) }
+        robot.keyRelease(if (mac) VK_META else VK_CONTROL)
+        await { dialog() == null && model.schedule.canUndo }
+        val copy = edt { (model.schedule.events - items.toSet()).single() }
+        assertTrue(copy.allDay)
+        assertEquals(items[1].title, copy.title)
+        assertNotEquals(items[1].id, copy.id)
+        assertEquals(monday.plusDays(2).midnight(), copy.start)
+        assertEquals(monday.plusDays(4).midnight(), copy.end)
+        clickButton { it.text == "Undo local" }
+        await { !model.schedule.working && model.schedule.events == items }
+    }
+
+    @Test fun fiveMinuteTargetsCanBePickedInWeekAndIndividuallyInDayWithoutEditingOnScroll() {
+        val items = listOf("Design · طراحی", "Check-up", "Studio call", "Quick sync").mapIndexed { i, title ->
+            Appointment(LOCAL, title, start + i * 5 * MINUTE, start + (i + 1) * 5 * MINUTE)
+        }
+        openWeek(items, small = true)
+        clickMondayMorning()
+        await { dialog()?.isFocused == true }
+        key(VK_DOWN)
+        key(VK_ENTER)
+        await { grid.selected == items[1] && dialog() == null }
+        clickButton { it.text == "Day" }
+        screenshot("short-day")
+        for ((i, item) in items.withIndex()) {
+            val point = edt { grid.locationOnScreen.apply {
+                translate(ui(57) + (grid.width - ui(57)) * (2 * i + 1) / 8, (9 * 60 + i * 5 + 12) * ui(64) / 60)
+            } }
+            click(point)
+            assertEquals(item, edt { grid.selected })
+            assertTrue(edt { grid.accessibleContext.accessibleDescription.contains(item.period()) })
+        }
+        val top = edt { grid.visibleRect.y }
+        robot.mousePress(BUTTON1_DOWN_MASK)
+        robot.mouseWheel(1)
+        robot.mouseRelease(BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+        assertNotEquals(top, edt { grid.visibleRect.y })
+        assertNull(edt { dialog() })
+        assertEquals(items, edt { model.schedule.events })
+        assertFalse(edt { model.schedule.canUndo })
+    }
+
+    private fun holdWriter(action: () -> Unit) {
+        val waiting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        model.session.storage.execute {
+            waiting.countDown()
+            check(release.await(8, TimeUnit.SECONDS))
+        }
+        assertTrue(waiting.await(3, TimeUnit.SECONDS))
+        try { action() } finally { release.countDown() }
+        model.session.change { state, _ -> state }.get(3, TimeUnit.SECONDS)
+        robot.waitForIdle()
+    }
+
+    @Test fun keyboardFocusRejectsAClearedSelectionAndFastRepeatStartsOnlyOneTimer() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        holdWriter {
+            key(VK_F)
+            await { buttons().any { it.text == "Starting…" && !it.isEnabled } }
+            key(VK_F)
+            key(VK_ESCAPE)
+            assertNull(edt { grid.selected })
+        }
+        assertNull(store.load().timers.active)
+        assertTrue(edt { window.contentPane is CalendarPanel })
+        key(VK_CLOSE_BRACKET)
+        assertEquals(event, edt { grid.selected })
+        holdWriter { repeat(3) { key(VK_F) } }
+        await { window.rootPane.defaultButton?.text == "Pause" }
+        val running = requireNotNull(store.load().timers.active)
+        assertEquals("Focus", running.title)
+        assertEquals(17 * MINUTE, running.durationMillis)
+        clickButton { it.text == "Open calendar" }
+        assertEquals(event, edt { grid.selected })
+        assertFalse(edt { buttons().any { it.text.startsWith("Start focus") } })
+        key(VK_F)
+        screenshot("active-event")
+        clickButton { it.text == "View timer" }
+        await { window.rootPane.defaultButton?.text == "Pause" }
+        assertEquals(running, store.load().timers.active)
+    }
+
+    @Test fun queuedFocusCannotReplaceAPausedBreakFromAPeer() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        holdWriter {
+            model.session.change(incoming = true) { state, now ->
+                val paused = state.start(TimerKind.BREAK, now, 7).togglePause(now)
+                paused.copy(timers = paused.timers.copy(mirrored = true))
+            }
+            key(VK_F)
+        }
+        await { buttons().any { it.text == "View timer" } }
+        assertTrue(edt { window.contentPane.descendants().filterIsInstance<JLabel>().any {
+            it.isShowing && "Break paused" in it.text && "07:00" in it.text
+        } })
+        val timer = requireNotNull(store.load().timers.active)
+        assertEquals(TimerKind.BREAK, timer.kind)
+        assertTrue(timer.isPaused)
+        assertEquals(event, edt { grid.selected })
+    }
+
+    @Test fun aPressedStartCannotTransferToAnotherSelection() {
+        val later = event.copy(title = "Other", start = start + 75 * MINUTE, end = start + 120 * MINUTE, id = "other")
+        openWeek(listOf(event, later), small = true)
+        clickMondayMorning()
+        val point = edt {
+            val action = buttons().single { it.text.startsWith("Start focus") }
+            action.locationOnScreen.apply { translate(action.width / 2, action.height / 2) }
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(BUTTON1_DOWN_MASK)
+        key(VK_CLOSE_BRACKET)
+        assertEquals(later, edt { grid.selected })
+        robot.mouseMove(point.x, point.y - ui(60))
+        robot.mouseMove(point.x, point.y)
+        robot.mouseRelease(BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+        model.session.change { state, _ -> state }.get(3, TimeUnit.SECONDS)
+        assertNull("A press started a replacement event", store.load().timers.active)
+    }
+
+    @Test fun aFailedTimerSaveKeepsTheSelectionAvailableToRetry() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        val path = store.directory.resolve("timer.properties")
+        val before = Files.move(path, path.resolveSibling("previous"))
+        Files.createDirectory(path)
+        key(VK_F)
+        await { window.contentPane.descendants().filterIsInstance<JLabel>().any {
+            it.isShowing && "Timer not saved" in it.text
+        } }
+        assertEquals(event, edt { grid.selected })
+        assertTrue(edt { buttons().single { it.text.startsWith("Start focus") }.isEnabled })
+        Files.move(path, path.resolveSibling("blocked"))
+        Files.move(before, path)
+        assertNull(store.load().timers.active)
+        key(VK_F)
+        await { window.rootPane.defaultButton?.text == "Pause" }
+        assertEquals("Focus", store.load().timers.active?.title)
+    }
+
+    @Test fun typingNewMinutesRetainsTheLaterRepeatedHourAndTheUntouchedEndInstant() {
+        val savedZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val late = Instant.parse("2026-11-01T06:15:00Z").toEpochMilli()
+            val source = event.copy(start = late, end = late + 30 * MINUTE)
+            openWeek(listOf(source))
+            for (extra in listOf(0L, 37_250L)) {
+                val item = source.copy(end = source.end + extra)
+                if (extra != 0L) {
+                    edt { model.schedule.editLocal(model.schedule.events, listOf(item)) {} }
+                    await { !model.schedule.working && model.schedule.events == listOf(item) }
+                }
+                edt { (window.contentPane as CalendarPanel).reveal(item) }
+                await { grid.selected == item && grid.isFocusOwner }
+                assertTrue(edt { grid.accessibleContext.accessibleDescription.contains("UTC-05:00") })
+                key(VK_ENTER)
+                await { dialog()?.title == "Edit event" && dialog()?.isFocused == true }
+                val field = edt { requireNotNull(dialog()).descendants().filterIsInstance<JTextField>()
+                    .single { it.accessibleContext.accessibleName == "Start time" } }
+                click(edt { field.locationOnScreen.apply { translate(field.width / 2, field.height / 2) } })
+                listOf(VK_END, VK_BACK_SPACE, VK_BACK_SPACE, VK_2, VK_0).forEach(::key)
+                assertEquals("01:20", edt { field.text })
+                if (extra == 0L) screenshot("later-hour-edit")
+                robot.keyPress(if (mac) VK_META else VK_CONTROL)
+                key(VK_ENTER)
+                robot.keyRelease(if (mac) VK_META else VK_CONTROL)
+                await { dialog() == null && !model.schedule.working }
+                val saved = edt { model.schedule.events.single() }
+                assertEquals(late + 5 * MINUTE, saved.start)
+                assertEquals(item.end, saved.end)
+                assertEquals(25 * MINUTE + extra, saved.end - saved.start)
+                assertNull(store.load().timers.active)
+            }
+        } finally {
+            if (::window.isInitialized) edt { dialog()?.dispose() }
+            TimeZone.setDefault(savedZone)
+        }
+    }
+
+    @Test fun futureSelectionShowsBusyWarningAndCapAndRejectsAnInvalidatedRequest() {
+        val now = System.currentTimeMillis()
+        val live = Appointment(LOCAL, "Private meeting", now - MINUTE, now + 4 * MINUTE)
+        val next = Appointment(LOCAL, "Private deadline", now + 7 * MINUTE + 45_000, now + 20 * MINUTE)
+        openWeek(listOf(event, live, next), small = true)
+        clickMondayMorning()
+        fun warning() = window.contentPane.descendants().filterIsInstance<JLabel>().singleOrNull {
+            it.isShowing && "Before this event" in it.text && "in progress" in it.text
+        }
+        await { buttons().any { it.text == "Start focus · 7 min" } && warning() != null }
+        edt {
+            val label = requireNotNull(warning())
+            assertTrue("Busy warning is clipped at the minimum width", label.width >= label.preferredSize.width)
+        }
+        screenshot("busy-warning")
+        val unchanged = Files.readString(store.directory.resolve("calendar.json"))
+        holdWriter {
+            key(VK_F)
+            edt { model.schedule.refresh() }
+        }
+        assertNull(store.load().timers.active)
+        assertEquals(event, edt { grid.selected })
+        assertNotNull(edt { warning() })
+        key(VK_F)
+        await { window.rootPane.defaultButton?.text == "Pause" }
+        val active = requireNotNull(store.load().timers.active)
+        assertEquals(7 * MINUTE, active.durationMillis)
+        assertEquals("Focus", active.title)
+        assertEquals(unchanged, Files.readString(store.directory.resolve("calendar.json")))
+    }
+}

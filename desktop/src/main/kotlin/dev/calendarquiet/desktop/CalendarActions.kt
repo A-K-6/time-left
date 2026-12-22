@@ -1,0 +1,215 @@
+package dev.calendarquiet.desktop
+
+import dev.calendarquiet.core.FocusTiming
+import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.formatCountdown
+import java.awt.Dimension
+import javax.swing.*
+import javax.swing.border.MatteBorder
+
+/** Keep the same amount of space below the grid before and after a mouse press. */
+internal class CalendarActions(
+    private val model: ScheduleModel,
+    private val viewTimer: () -> Unit,
+    private val start: ((CalendarFocus) -> Unit)?,
+    edit: () -> Unit, copy: () -> Unit, delete: () -> Unit, undoLocal: () -> Unit,
+    shortcuts: () -> Unit, listEvents: () -> Unit,
+) : JPanel(null) {
+    private val title = label("", 14, ink, true)
+    private val source = label("", 13, muted)
+    private var fullTitle = ""
+    private var fullSource = ""
+    private val period = label("", 12, accent, true)
+    private val note = label("", 13, muted)
+    private val details = compactButton("Edit", edit)
+    private val duplicate = compactButton("Copy…", copy).apply {
+        toolTipText = "Choose a date and calendar for an independent copy"
+    }
+    private val remove = compactButton("Delete", delete).apply { foreground = danger }
+    private val undo = compactButton("Undo local", undoLocal).apply { toolTipText = "Undo last local change" }
+    private val focus = button("") { activate() }.primary().apply { font = face(14, true) }
+    private val actions = panel("insets 0, gap 6, hidemode 3, novisualpadding", "", "[grow,center]").apply {
+        add(focus, "h 48!")
+        add(duplicate)
+        add(details)
+        add(remove)
+        add(undo)
+    }
+    private val tools = panel("insets 0, gap 6, novisualpadding").apply {
+        add(compactButton("Shortcuts", shortcuts))
+        add(compactButton("Event list", listEvents).apply {
+            toolTipText = if (mac) "Find events (⌘F)" else "Find events (Ctrl+F)"
+        })
+    }
+    private var selection = emptyList<Appointment>()
+    private var state = DesktopState()
+    private var offer: CalendarFocus? = null
+    private var pending: CalendarFocus? = null
+    private val refresh = Timer(0) { update() }.apply { isRepeats = false }
+
+    init {
+        background = surface
+        border = MatteBorder(1, 0, 0, 0, line)
+        add(title)
+        add(source)
+        add(period)
+        add(note)
+        add(actions)
+        add(tools)
+    }
+
+    override fun getPreferredSize() = Dimension(0, ui(116))
+
+    override fun doLayout() {
+        val left = ui(12)
+        val right = width - left
+        val gap = ui(8)
+        val buttons = tools.preferredSize
+        val single = selection.size == 1
+        val timeWidth = if (single) period.preferredSize.width else 0
+        val top = ui(6)
+        period.setBounds(right - timeWidth, top, timeWidth, ui(20))
+        val room = (right - left - timeWidth - 2 * gap).coerceAtLeast(0)
+        // A long title should leave the calendar and both ends of the period legible.
+        val sourceMetrics = source.getFontMetrics(source.font)
+        source.text = sourceMetrics.fitCalendarText(fullSource, room * 2 / 5)
+        val sourceWidth = source.preferredSize.width
+        title.text = title.getFontMetrics(title.font).fitCalendarText(fullTitle, room - sourceWidth - ui(2))
+        val titleWidth = title.preferredSize.width
+        title.setBounds(left, top, titleWidth, ui(20))
+        source.setBounds(left + titleWidth + gap, top, sourceWidth, ui(20))
+        val below = height - ui(48) - gap
+        val inline = !single || actions.preferredSize.width + buttons.width + gap <= right - left
+        val toolY = if (inline) below + (ui(48) - buttons.height) / 2 else top + ui(22)
+        tools.setBounds(right - buttons.width, toolY, buttons.width, buttons.height)
+        note.setBounds(left, top + ui(22), right - left - if (inline) 0 else buttons.width + gap, buttons.height)
+        actions.setBounds(left, below, right - left - if (inline) buttons.width + gap else 0, ui(48))
+    }
+
+    override fun removeNotify() {
+        refresh.stop()
+        offer?.cancel()
+        pending?.cancel()
+        super.removeNotify()
+    }
+
+    fun select(items: List<Appointment>) {
+        if (selection != items) pending?.cancel()
+        selection = items
+        val event = items.singleOrNull()
+        details.isVisible = event != null
+        details.text = if (event?.editable == true) "Edit" else "Details"
+        duplicate.isVisible = event != null
+        remove.isVisible = event?.deletable == true
+        period.isVisible = event != null
+        period.text = event?.period().orEmpty()
+        fullTitle = when {
+            items.size > 1 -> "${items.size} events selected"
+            event == null -> "Select an event to start focus or make a copy"
+            else -> event.title.ifBlank { "Busy" }
+        }
+        fullSource = if (event == null) "" else {
+            val name = model.sources.singleOrNull { it.id == event.calendar }?.name ?: "Unavailable"
+            "·  " + name + if (event.editable) "" else "  ·  Read only"
+        }
+        source.font = textFace(fullSource, 13)
+        source.toolTipText = fullSource.takeIf { it.isNotEmpty() }
+        source.accessibleContext.accessibleName = fullSource
+        title.font = textFace(fullTitle, 14, true)
+        title.toolTipText = if (event != null) "$fullTitle  $fullSource   ·   ${period.text}" else null
+        title.accessibleContext.accessibleName = title.toolTipText ?: fullTitle
+        update()
+    }
+
+    fun tick(now: Long, current: DesktopState) {
+        val changed = current.timers != state.timers
+        state = current
+        if (changed) update(now)
+        else if (current.timers.active != null && selection.size == 1 && pending == null) note.text = phase(now)
+    }
+
+    private fun phase(now: Long): String {
+        val active = requireNotNull(state.timers.active)
+        val phase = when (active.kind) {
+            TimerKind.FOCUS -> "Focus"
+            TimerKind.BREAK -> "Break"
+            TimerKind.LONG_BREAK -> "Long break"
+            TimerKind.FREE_TIME -> "Free time"
+            TimerKind.EVENT -> "Event countdown"
+        }
+        return phase + (if (active.isPaused) " paused" else "") + " · " + formatCountdown(state.remaining(now))
+    }
+
+    fun update(now: Long = System.currentTimeMillis()) {
+        undo.isVisible = model.canUndo
+        refresh.stop()
+        val event = selection.singleOrNull()
+        val active = state.timers.active
+        // A provider refresh or keyboard change must never retarget an already pressed button.
+        if (focus.model.isPressed) focus.model.isArmed = false
+        if (offer !== pending) offer?.cancel()
+        offer = if (event != null && pending == null && start != null && isShowing)
+            model.focusFor(event, state.timers, now) else null
+        val proposal = offer?.proposal
+        val minutes = proposal?.minutes ?: 0
+        focus.isVisible = event != null && (pending != null || active != null || minutes > 0)
+        focus.isEnabled = pending == null
+        focus.text = when {
+            pending != null -> "Starting…"
+            active != null -> "View timer"
+            minutes > 0 -> "Start focus · $minutes min"
+            else -> ""
+        }
+        focus.toolTipText = if (minutes > 0) "Start focus now (F)" else null
+        note.foreground = if (proposal?.busyNow == true || event != null && active == null && minutes == 0 &&
+            pending == null) warning else muted
+        note.text = when {
+            selection.size > 1 -> "Drag to move   ·   $copyKey-drag to copy"
+            event == null -> "Drag to create   ·   $copyKey-drag to copy   ·   Shift-click local events to group"
+            pending != null -> "Saving timer…"
+            active != null -> phase(now)
+            proposal == null -> if (model.loading || model.working) "Checking calendars…"
+                else "Refresh to check availability."
+            proposal.timing == FocusTiming.DECLINED -> "You declined this event."
+            proposal.timing == FocusTiming.ENDED -> "This event has ended."
+            proposal.timing == FocusTiming.TOO_SHORT -> "Less than a minute available."
+            else -> {
+                val timing = if (proposal.timing == FocusTiming.BEFORE) "Before this event" else "Starts now"
+                if (proposal.busyNow) "$timing · Another event is in progress" else "$timing · Press F to start focus"
+            }
+        }
+        offer?.nextUpdate()?.let { at ->
+            if (at != Long.MAX_VALUE) {
+                refresh.initialDelay = (at - now).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+                refresh.restart()
+            }
+        }
+        revalidate()
+        repaint()
+    }
+
+    fun focusSelection() {
+        if (offer?.proposal?.minutes ?: 0 > 0) activate()
+    }
+
+    private fun activate() {
+        if (pending != null || !isShowing) return
+        if (state.timers.active != null) return viewTimer()
+        val request = offer ?: return
+        if (request.proposal.minutes <= 0 || request.item !== selection.singleOrNull()) return
+        pending = request
+        update()
+        start?.invoke(request)
+    }
+
+    fun finished(error: String?) {
+        val previous = pending
+        pending = null
+        update()
+        if (error != null && previous?.item == selection.singleOrNull() && state.timers.active == null &&
+            offer?.proposal?.busyNow != true) {
+            note.text = error
+            note.foreground = danger
+        }
+    }
+}

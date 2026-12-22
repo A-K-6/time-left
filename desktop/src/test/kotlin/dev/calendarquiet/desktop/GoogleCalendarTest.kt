@@ -10,13 +10,34 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.Base64
+import java.util.Optional
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.net.ssl.SSLSession
+
+// Exercise the real request and response adapters without credentials, sockets or a loopback server.
+internal fun offlineGoogle(reply: (HttpRequest) -> String) =
+    GoogleCalendar({ "offline" }, "https://calendar.test", exchange = { request ->
+        val result = reply(request)
+        object : HttpResponse<String> {
+            override fun statusCode() = 200
+            override fun body() = result
+            override fun request() = request
+            override fun uri() = request.uri()
+            override fun headers() = request.headers()
+            override fun previousResponse() = Optional.empty<HttpResponse<String>>()
+            override fun sslSession() = Optional.empty<SSLSession>()
+            override fun version() = HttpClient.Version.HTTP_1_1
+        }
+    })
 
 class GoogleCalendarTest {
     @get:Rule val folder = TemporaryFolder()
@@ -62,6 +83,26 @@ class GoogleCalendarTest {
     private val occurrence = """{"id":"abc_20261214T100000Z","summary":"Planning","etag":"v1",
         "start":{"dateTime":"2026-12-14T11:00:00+01:00"},"end":{"dateTime":"2026-12-14T12:00:00+01:00"},
         "recurringEventId":"abc"}"""
+
+    @Test fun declinedByMeAndFreeHaveDifferentFocusEligibility() {
+        fun parse(guests: String, visibility: String = "opaque"): Appointment {
+            val item = JsonParser.parseString(occurrence).asJsonObject
+            item.add("attendees", JsonParser.parseString(guests))
+            item.addProperty("transparency", visibility)
+            val api = offlineGoogle { """{"items":[$item]}""" }
+            return api.events(source, DateRange(week, week.plusDays(7))).single()
+        }
+        val declined = parse("""[{"self":true,"responseStatus":"declined"}]""")
+        val guest = parse("""[{"self":false,"responseStatus":"declined"}]""")
+        val free = parse("[]", "transparent")
+        assertTrue(declined.forTimer(0).declined)
+        assertFalse(declined.busy)
+        assertFalse(guest.forTimer(1).declined)
+        assertTrue(guest.busy)
+        assertFalse(free.forTimer(2).declined)
+        assertFalse(free.busy)
+        assertFalse(declined.duplicate().declined)
+    }
 
     private data class Call(val uri: URI, val method: String, val body: String, val match: String?, val auth: String?)
     private fun fake(responses: List<Pair<Int, String>>, test: (GoogleCalendar, List<Call>) -> Unit) {

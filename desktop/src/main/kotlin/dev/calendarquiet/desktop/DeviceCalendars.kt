@@ -6,7 +6,6 @@ import java.time.ZoneId
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
-import javax.swing.SwingUtilities
 
 internal const val SYSTEM = "time-left:system:"
 internal data class DeviceData(val sources: List<CalendarSource> = emptyList(),
@@ -64,7 +63,7 @@ internal class CalendarWatch(executable: String, changed: () -> Unit) : AutoClos
                 process = child
                 child.inputStream.use { input ->
                     while (!closed && input.read() != -1) {
-                        SwingUtilities.invokeLater { if (!closed) changed() }
+                        if (!closed) changed()
                     }
                 }
             } catch (_: java.io.IOException) {

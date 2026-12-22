@@ -24,18 +24,20 @@ internal class CalendarCommands(private val owner: JPanel) {
 
     fun show() = picker("Calendar commands", "Find a command or shortcut", commands, false)
 
-    fun events(entries: List<Appointment>, sources: List<CalendarSource>, open: (Appointment) -> Unit) {
+    fun events(entries: List<Appointment>, sources: List<CalendarSource>, selectOnly: Boolean,
+               open: (Appointment) -> Unit) {
         val byId = sources.associateBy { it.id }
         val choices = entries.map { event ->
             val source = byId[event.calendar]
-            val access = if (event.editable && source?.writable == true) "" else "Read only   ·   "
-            Command(event.title.ifBlank { "Busy" }, access + event.period() + "   ·   " +
-                (source?.name ?: "Unavailable")) { open(event) }
+            val access = if (event.editable && source?.writable == true) "" else "   ·   Read only"
+            Command(event.title.ifBlank { "Busy" }, event.period() + "   ·   " +
+                (source?.name ?: "Unavailable") + access) { open(event) }
         }
-        picker("Events", "Find an event or calendar in this view", choices, true)
+        picker(if (selectOnly) "Choose an event" else "Events", "Find an event or calendar in this view", choices,
+            true, selectOnly)
     }
 
-    private fun picker(title: String, prompt: String, choices: List<Command>, events: Boolean) {
+    private fun picker(title: String, prompt: String, choices: List<Command>, events: Boolean, selectOnly: Boolean = false) {
         val search = JTextField().apply {
             putClientProperty("JTextField.placeholderText", prompt)
             getAccessibleContext().accessibleName = prompt
@@ -46,6 +48,7 @@ internal class CalendarCommands(private val owner: JPanel) {
             fixedCellHeight = ui(if (events) 60 else 38)
             fixedCellWidth = ui(if (events) 480 else 390)
             selectionMode = ListSelectionModel.SINGLE_SELECTION
+            toolTipText = ""
             val name = label("")
             val hint = label("", 12, muted)
             val row = JPanel(BorderLayout(8, 2)).apply {
@@ -53,18 +56,20 @@ internal class CalendarCommands(private val owner: JPanel) {
                 add(name, BorderLayout.CENTER)
                 add(hint, if (events) BorderLayout.SOUTH else BorderLayout.EAST)
             }
-            cellRenderer = ListCellRenderer { _, value, _, selected, _ ->
+            cellRenderer = ListCellRenderer { list, value, _, selected, _ ->
                 row.background = if (selected) tint else surface
-                name.text = value.name
                 name.font = textFace(value.name, 14, events)
-                hint.text = value.hint
                 hint.font = textFace(value.hint, 12)
+                val space = list.width - row.insets.left - row.insets.right - ui(2)
+                name.text = if (events) name.getFontMetrics(name.font).fitCalendarText(value.name, space) else value.name
+                hint.text = if (events) hint.getFontMetrics(hint.font).fitCalendarText(value.hint, space) else value.hint
                 row.accessibleContext.accessibleName = value.name + ", " + value.hint
+                row.toolTipText = row.accessibleContext.accessibleName
                 row
             }
         }
         val count = label("", 12, muted)
-        val open = button(if (events) "Open" else "Run") { search.postActionEvent() }.primary()
+        val open = button(if (selectOnly) "Select" else if (events) "Open" else "Run") { search.postActionEvent() }.primary()
         fun filter() {
             val query = search.text.trim()
             val matches = choices.filter { it.name.contains(query, true) || it.hint.contains(query, true) }
@@ -87,7 +92,7 @@ internal class CalendarCommands(private val owner: JPanel) {
             add(verticalScroll(list).apply { preferredSize = Dimension(list.fixedCellWidth + ui(24), ui(288)) })
             add(count, "split 3, growx")
             add(button("Cancel") { SwingUtilities.getWindowAncestor(this).dispose() }.quiet())
-            add(open, "h 42!, w 94!")
+            add(open, "h 48!, w 94!")
         }
         val dialog = JDialog(SwingUtilities.getWindowAncestor(owner), title, java.awt.Dialog.ModalityType.APPLICATION_MODAL)
         dialog.contentPane = content.apply { border = BorderFactory.createEmptyBorder(8, 8, 8, 8) }
@@ -96,7 +101,7 @@ internal class CalendarCommands(private val owner: JPanel) {
         dialog.rootPane.registerKeyboardAction({ dialog.dispose() }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW)
         dialog.pack()
-        dialog.fit(if (events) 560 else 484, 492, 420, 300)
+        dialog.fit(if (events) 560 else 484, if (events) 530 else 492, 420, 300)
         dialog.setLocationRelativeTo(owner)
         var chosen: Command? = null
         fun accept() {
@@ -104,6 +109,7 @@ internal class CalendarCommands(private val owner: JPanel) {
             dialog.dispose()
         }
         search.addActionListener { accept() }
+        list.registerKeyboardAction({ accept() }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED)
         search.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
                 val delta = when (e.keyCode) {

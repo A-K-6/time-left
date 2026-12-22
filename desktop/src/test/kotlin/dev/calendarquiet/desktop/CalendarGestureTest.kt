@@ -13,8 +13,11 @@ import java.awt.event.KeyEvent.*
 import java.io.File
 import java.nio.file.Files
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.util.TimeZone
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
@@ -32,6 +35,9 @@ class CalendarGestureTest {
     @Volatile private var provider = CalendarSource(SYSTEM + "work", "Studio · Google", 0x346DB0, true)
     private val device = AtomicReference<List<Appointment>>(emptyList())
     @Volatile private var writes = 0
+    @Volatile private var loseResponse = false
+    @Volatile private var laggedRead: List<Appointment>? = null
+    @Volatile private var blockRead: CountDownLatch? = null
 
     private fun <T> edt(f: () -> T): T {
         val result = CompletableFuture<T>()
@@ -76,11 +82,13 @@ class CalendarGestureTest {
             FlatInterFont.installSemiBold()
             FlatLightLaf.setup()
             model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
-                DeviceData(listOf(provider), device.get())
+                blockRead?.let { check(it.await(5, TimeUnit.SECONDS)) }
+                DeviceData(listOf(provider), laggedRead ?: device.get())
             }, deviceWriter = { old, next ->
                 writes++
                 check(next.calendar == provider.id && next.etag == old?.etag)
                 device.set((device.get() - listOfNotNull(old).toSet()) + next.copy(id = old?.id ?: "remote$writes", etag = "v$writes"))
+                if (loseResponse) throw java.io.IOException("Simulated lost response")
             }, watchDevice = { null }) { true }
             val panel = CalendarPanel(model, {}, { true }, {})
             window = JFrame().apply {
@@ -100,7 +108,7 @@ class CalendarGestureTest {
     @After fun close() {
         if (::robot.isInitialized) {
             robot.mouseRelease(BUTTON1_DOWN_MASK)
-            listOf(VK_ALT, VK_CONTROL, VK_SHIFT).forEach(robot::keyRelease)
+            listOf(VK_ALT, VK_CONTROL, VK_SHIFT, VK_META).forEach(robot::keyRelease)
         }
         if (::window.isInitialized) edt { model.close(); window.dispose() }
     }
@@ -127,6 +135,13 @@ class CalendarGestureTest {
 
     private fun release() = robot.mouseRelease(BUTTON1_DOWN_MASK)
     private fun key(code: Int) { robot.keyPress(code); robot.keyRelease(code) }
+    private fun command(code: Int) {
+        val modifier = if (mac) VK_META else VK_CONTROL
+        robot.keyPress(modifier)
+        key(code)
+        robot.keyRelease(modifier)
+        robot.waitForIdle()
+    }
     private fun undo() {
         robot.keyPress(VK_CONTROL)
         key(VK_Z)
@@ -319,6 +334,22 @@ class CalendarGestureTest {
         await { dialog() == null && model.events.isEmpty() }
     }
 
+    @Test fun scrollingAStationaryPressCannotMoveAnEvent() {
+        edt { model.edit(null, original) {} }
+        await { model.events == listOf(original) }
+        val top = edt { grid.visibleRect.y }
+        press(0)
+        // A scroll bar or accessibility action can change the viewport without delivering a wheel event.
+        edt { (grid.parent as JViewport).viewPosition = Point(0, top + ui(64)) }
+        robot.waitForIdle()
+        assertTrue("The test must scroll while the button is down", edt { grid.visibleRect.y > top })
+        release()
+        robot.waitForIdle()
+        await { !model.working }
+        assertEquals("Scrolling supplied a phantom drag delta", listOf(original), edt { model.events })
+        assertNull(edt { dialog() })
+    }
+
     @Test fun keyboardCopiesToTomorrowAndDoesNotMoveTheSource() {
         edt { model.edit(null, original) {} }
         await { model.events.size == 1 }
@@ -356,6 +387,192 @@ class CalendarGestureTest {
         await { dialog() == null && model.events.size == 1 }
         assertEquals(1, writes)
         assertEquals(provider.id, device.get().single().calendar)
+    }
+
+    @Test fun losingTheProviderResponseCannotResubmitAnIndependentCopy() = lostDeviceReply(staleRead = false)
+
+    @Test fun successfulButStaleReadCannotRearmTheSameCopyDraft() = lostDeviceReply(staleRead = true)
+
+    private fun lostDeviceReply(staleRead: Boolean) {
+        val source = original.copy(calendar = provider.id, etag = "original")
+        device.set(listOf(source))
+        edt { model.useDevice(true) {} }
+        await { model.events == listOf(source) }
+        edt { model.toggle(model.sources.first()) {} }
+        await { !model.visible(model.sources.first()) }
+        press(0)
+        release()
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" }
+        repeat(5) { click("+15 min") }
+        loseResponse = true
+        if (staleRead) laggedRead = device.get()
+        if (staleRead) command(VK_ENTER) else click("Save")
+        await { writes == 1 && model.events == (laggedRead ?: device.get()) }
+        assertEquals(source, device.get().first())
+        val saved = device.get().last()
+        assertEquals(source.adjust(75, days = 1).start, saved.start)
+        assertEquals(provider.id, saved.calendar)
+        assertFalse(saved.guests || saved.recurring)
+        assertUnconfirmed("Apple Calendar", if (staleRead) "stale-read" else "lost-response")
+        assertFalse(Files.readString(folder.root.toPath().resolve("calendar.json")).contains(source.title))
+    }
+
+    private fun assertUnconfirmed(name: String, evidence: String) {
+        screenshot(evidence)
+        click("Save")
+        command(VK_ENTER)
+        command(VK_S)
+        assertEquals("An unresolved draft must never submit a second write", 1, writes)
+        edt {
+            val sheet = requireNotNull(dialog())
+            assertEquals("Duplicate event", sheet.title)
+            val controls = sheet.descendants()
+            val title = controls.filterIsInstance<JTextField>().first()
+            assertTrue("The unresolved draft should stay readable", title.isEnabled && !title.isEditable)
+            assertEquals(original.title, title.text)
+            assertFalse(controls.filterIsInstance<JButton>().single { it.text == "Save" }.isEnabled)
+            assertTrue(controls.filterIsInstance<JLabel>().any {
+                it.isShowing && "unconfirmed" in it.text && name in it.text && it.width >= it.preferredSize.width
+            })
+        }
+        click("Close")
+        await { dialog() == null }
+        assertEquals(1, writes)
+    }
+
+    @Test fun googleCreateWithLostReplyAndStaleReadCannotBeRetriedFromTheSameForm() {
+        val directory = folder.newFolder().toPath()
+        val api = offlineGoogle { request ->
+            check(!SwingUtilities.isEventDispatchThread())
+            when {
+                request.method() == "POST" -> {
+                    writes++
+                    throw java.io.IOException("Reply lost after create")
+                }
+                request.uri().path.endsWith("calendarList") ->
+                    """{"items":[{"id":"studio","summary":"Studio","accessRole":"owner","primary":true}]}"""
+                else -> """{"items":[{"id":"original","summary":"${original.title}","etag":"v1",
+                    "start":{"dateTime":"${Instant.ofEpochMilli(original.start)}"},
+                    "end":{"dateTime":"${Instant.ofEpochMilli(original.end)}"}}]}"""
+            }
+        }
+        val schedule = ScheduleModel(directory, null, initialGoogle = api) { true }
+        try {
+            edt { schedule.start() }
+            await { !schedule.loading && schedule.events.size == 1 }
+            edt { schedule.toggle(schedule.sources.first()) {} }
+            await { !schedule.loading && !schedule.working && !schedule.visible(schedule.sources.first()) }
+            SwingUtilities.invokeLater {
+                val source = schedule.events.single()
+                EventEditor(window.rootPane, schedule, null, source.duplicate(source.calendar), true, {}, source)
+                    .showDialog(nextDay = true)
+            }
+            await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+            command(VK_ENTER)
+            await { writes == 1 && !schedule.working && !schedule.loading && schedule.events.size == 1 }
+            assertUnconfirmed("Google Calendar", "google-stale-read")
+            assertFalse(Files.readString(directory.resolve("calendar.json")).contains(original.title))
+        } finally { edt { dialog()?.dispose(); schedule.close() } }
+    }
+
+    @Test fun failedLocalSaveKeepsTheDraftEditableForRetry() {
+        val target = folder.root.toPath().resolve("calendar.json")
+        Files.createDirectory(target)
+        press(0, 540)
+        point(0, 600)
+        release()
+        await { dialog()?.title == "New event" }
+        val title = edt { requireNotNull(dialog()).descendants().filterIsInstance<JTextField>().first() }
+        edt { title.text = "Offline" }
+        click("Save")
+        await { dialog()?.title == "New event" && title.isEnabled && title.isEditable }
+        assertTrue(edt { model.events.isEmpty() })
+        Files.move(target, target.resolveSibling("blocked"))
+        edt { title.text = "Recovered" }
+        command(VK_ENTER)
+        await { dialog() == null && model.events.singleOrNull()?.title == "Recovered" }
+        assertTrue(edt { model.canUndo })
+    }
+
+    @Test fun nextDayCopyExplainsMissingAndRepeatedHoursAndKeepsElapsedDuration() {
+        val savedZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            fun at(day: LocalDate, hour: Int, minute: Int): Appointment {
+                val start = day.atTime(hour, minute).gridTime()!!
+                return Appointment(LOCAL, "Review", start, start + 30 * MINUTE)
+            }
+            val spring = at(LocalDate.of(2026, 3, 7), 2, 15)
+            val autumn = at(LocalDate.of(2026, 10, 31), 1, 45)
+            val originals = listOf(spring, autumn)
+            edt { model.editLocal(emptyList(), originals) {} }
+            await { model.events == originals }
+            fun duplicate(item: Appointment) {
+                SwingUtilities.invokeLater {
+                    EventEditor(window.rootPane, model, null, item.duplicate(), true, {}, item).showDialog(nextDay = true)
+                }
+                await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+            }
+            fun labels() = edt {
+                requireNotNull(dialog()).descendants().filterIsInstance<JLabel>().filter { it.isShowing }.map { it.text }.toList()
+            }
+            duplicate(spring)
+            assertTrue(labels().any { "does not exist" in it })
+            click("Save")
+            robot.waitForIdle()
+            assertEquals(originals, edt { model.events })
+            assertTrue(labels().any { "does not exist" in it })
+            key(VK_ESCAPE)
+            await { dialog() == null }
+            duplicate(autumn)
+            screenshot("repeated-hour-copy")
+            val hints = labels()
+            assertTrue(hints.toString(), hints.any { "-04:00" in it && "-05:00" in it })
+            click("Save")
+            await { dialog() == null && model.events.size == 3 }
+            val copy = edt { model.events.last() }
+            assertEquals(30 * MINUTE, copy.end - copy.start)
+            assertEquals("01:45", time(copy.start))
+            assertEquals("01:15", time(copy.end))
+            assertTrue(copy.period(), "-04:00" in copy.period() && "-05:00" in copy.period())
+        } finally {
+            edt { dialog()?.dispose() }
+            TimeZone.setDefault(savedZone)
+        }
+    }
+
+    @Test fun copyReviewCannotExportAnOccurrenceWhileItsProviderIsBeingRechecked() {
+        provider = provider.copy(writable = false)
+        val source = original.copy(calendar = provider.id, editable = false)
+        device.set(listOf(source))
+        edt { model.useDevice(true) {} }
+        await { model.events == listOf(source) }
+        press(0)
+        release()
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" }
+        edt { requireNotNull(dialog()).descendants().filterIsInstance<JComboBox<*>>().single().selectedIndex = 0 }
+        click("Save")
+        await { dialog()?.title == "Copy event" }
+        val releaseRead = CountDownLatch(1)
+        try {
+            device.set(emptyList())
+            blockRead = releaseRead
+            edt { model.refresh() }
+            assertTrue(edt { model.loading })
+            click("Copy")
+            robot.waitForIdle()
+        } finally { releaseRead.countDown() }
+        await { model.events.none { it.calendar == provider.id } }
+        assertTrue("An unverified provider row was copied to local storage", edt { model.events.isEmpty() })
+        assertFalse(edt { model.canUndo })
+        assertEquals(0, writes)
+        assertFalse(Files.readString(folder.root.toPath().resolve("calendar.json")).contains(source.title))
+        key(VK_ESCAPE)
+        await { dialog()?.title == "Duplicate event" }
+        key(VK_ESCAPE)
+        await { dialog() == null }
     }
 
     @Test fun readOnlyMoveIsBlockedAndCopyRequiresChoosingADestination() {
