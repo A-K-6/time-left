@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 import java.time.ZonedDateTime
 
 @Composable
-internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, calendars: List<CalendarSource>,
+internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, revokedAt: Long, calendars: List<CalendarSource>,
     modifier: Modifier, requestAccess: (String) -> Unit, onChooseCalendars: () -> Unit, onRefreshCalendars: () -> Unit,
     onProgress: () -> Unit, onCalendar: () -> Unit, syncEnabled: Boolean,
     revealTimer: Boolean, onRevealed: () -> Unit) {
@@ -89,7 +89,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     val selected by timers.calendarSelection.collectAsState()
     var showSoundSettings by rememberSaveable { mutableStateOf(false) }
     var showOutside by rememberSaveable { mutableStateOf(false) }
-    val calendarAccess = remember(revision) {
+    val calendarAccess = remember(revision, revokedAt) {
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     }
     val notificationAccess = remember(revision) {
@@ -102,8 +102,8 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     val calendarWindow = remember(date, zone, selected) { CalendarWindow(
         date.atStartOfDay(zone).toInstant().toEpochMilli(),
         date.plusDays(8).atStartOfDay(zone).toInstant().toEpochMilli(), selected?.toSet()) }
-    var events by remember(calendarWindow) { mutableStateOf(calendarCache.peekEvents(calendarWindow).orEmpty()) }
-    var loading by remember(calendarWindow, calendarAccess, revision, calendarRevision) { mutableStateOf(calendarAccess && calendarCache.peekEvents(calendarWindow) == null) }
+    var events by remember(calendarWindow, revokedAt) { mutableStateOf(calendarCache.peekEvents(calendarWindow).orEmpty()) }
+    var loading by remember(calendarWindow, calendarAccess, revision, calendarRevision, revokedAt) { mutableStateOf(calendarAccess && calendarCache.peekEvents(calendarWindow) == null) }
     androidx.activity.compose.ReportDrawnWhen { !loading }
 
     fun perform(action: suspend () -> Unit) {
@@ -116,11 +116,12 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             finally { busy = false }
         }
     }
+    val displayedGeneration = calendarCache.generation()
     fun calendarAction(start: suspend (TimerSuggestions) -> Unit) {
         val displayed = events
         perform {
             // An observer can invalidate the cache before Compose disables the old button.
-            check(timers.calendarSelection.value == calendarWindow.selectedIds &&
+            check(calendarCache.isCurrent(displayedGeneration) && timers.calendarSelection.value == calendarWindow.selectedIds &&
                 calendarCache.peekEvents(calendarWindow) == displayed) { "Calendar changed. Refresh and try again." }
             start(displayed.agendaAt(System.currentTimeMillis(), calendarWindow.selectedIds))
         }
@@ -141,7 +142,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
             }
         }
     }
-    LaunchedEffect(revision, calendarAccess, calendarRevision, calendarWindow) {
+    LaunchedEffect(revision, calendarAccess, calendarRevision, calendarWindow, revokedAt) {
         lifecycle.withVisibleUi {
             calendarError = null
             if (!calendarAccess) { events = emptyList(); loading = false; return@withVisibleUi }
@@ -405,7 +406,6 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
     }
 
-    val displayedGeneration = calendarCache.generation()
     val displayedRevision = state.revision
     fun current(event: CalendarEvent) = calendarCache.isCurrent(displayedGeneration) && zone == java.time.ZoneId.systemDefault() &&
         timers.calendarSelection.value == calendarWindow.selectedIds && calendarCache.peekEvents(calendarWindow)?.contains(event) == true

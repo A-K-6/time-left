@@ -111,7 +111,7 @@ internal fun Context.launchCalendarEditor(date: LocalDate, event: CalendarEvent?
 
 @Composable
 internal fun CalendarPage(
-    context: Context, revision: Int, calendarRevision: Int, rules: List<Rule>, enabled: Boolean,
+    context: Context, revision: Int, calendarRevision: Int, revokedAt: Long, rules: List<Rule>, enabled: Boolean,
     status: AutomationStatus, hasAccess: Boolean, snoozeAccess: Boolean,
     reminderAccess: Boolean, calendars: List<CalendarSource>,
     modifier: Modifier, onRequestAccess: () -> Unit, onEditRule: (Rule) -> Unit, onOpenTimer: () -> Unit,
@@ -168,12 +168,12 @@ internal fun CalendarPage(
     val calendarWindow = remember(month, through, zone, selectedCalendars) { CalendarWindow(
         month.atDay(1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
         through.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars?.toSet()) }
-    var monthEvents by remember(calendarWindow, hasAccess) { mutableStateOf(emptyList<CalendarEvent>()) }
-    var generation by remember(calendarWindow, hasAccess) { mutableLongStateOf(-1L) }
-    var eventsByDay by remember(calendarWindow, hasAccess, revision, calendarRevision) {
+    var monthEvents by remember(calendarWindow, hasAccess, revokedAt) { mutableStateOf(emptyList<CalendarEvent>()) }
+    var generation by remember(calendarWindow, hasAccess, revokedAt) { mutableLongStateOf(-1L) }
+    var eventsByDay by remember(calendarWindow, hasAccess, revision, calendarRevision, revokedAt) {
         mutableStateOf(emptyMap<LocalDate, List<CalendarEvent>>())
     }
-    var loading by remember(calendarWindow, hasAccess, revision, calendarRevision) { mutableStateOf(hasAccess) }
+    var loading by remember(calendarWindow, hasAccess, revision, calendarRevision, revokedAt) { mutableStateOf(hasAccess) }
     androidx.activity.compose.ReportDrawnWhen { !loading }
     var error by remember { mutableStateOf<String?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -184,7 +184,7 @@ internal fun CalendarPage(
             while (true) { now = System.currentTimeMillis(); delay(30_000) }
         }
     }
-    LaunchedEffect(calendarWindow, revision, hasAccess, calendarRevision) {
+    LaunchedEffect(calendarWindow, revision, hasAccess, calendarRevision, revokedAt) {
         lifecycle.withVisibleUi {
             error = null
             if (!hasAccess) return@withVisibleUi

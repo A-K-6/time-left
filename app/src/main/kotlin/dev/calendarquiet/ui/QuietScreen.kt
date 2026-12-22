@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.text.format.DateFormat
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import dev.calendarquiet.R
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.automation.QuietNotificationListener
@@ -119,6 +121,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     val timerState by context.quietApp.timers.state.collectAsState()
     val deviceHeading by context.quietApp.timers.deviceHeading.collectAsState()
     val calendarCache = context.quietApp.uiCalendars
+    val revokedAt by calendarCache.revokedAt.collectAsState()
     val status by automation.status.collectAsState()
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
@@ -138,7 +141,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
         if (destination == 2) interruptedPage = null
         page = destination
     }
-    var calendars by remember { mutableStateOf(calendarCache.peekSources().orEmpty()) }
+    var calendars by remember(revokedAt) { mutableStateOf(calendarCache.peekSources().orEmpty()) }
     var calendarRevision by remember { mutableIntStateOf(0) }
     var choosingCalendars by rememberSaveable { mutableStateOf(false) }
     var calendarLoading by remember { mutableStateOf(false) }
@@ -147,7 +150,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     val selectedCalendars by context.quietApp.timers.calendarSelection.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val access = remember(revision, status) { readAccess(context) }
+    val access = remember(revision, status, revokedAt) { readAccess(context) }
     var pendingAccess by rememberSaveable { mutableStateOf<String?>(null) }
     var showingDevices by rememberSaveable { mutableStateOf(false) }
     var showingPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
@@ -221,7 +224,15 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             registered = false
         }
     }
-    LaunchedEffect(revision, calendarRevision, access.calendar) {
+    // The activity keeps Calendar's selection and draft even while Timer is showing.
+    LaunchedEffect(revokedAt) {
+        if (revokedAt == calendarCache.generation()) {
+            val actions = ViewModelProvider(context as ComponentActivity)[CalendarActions::class.java]
+            if (access.calendar) actions.refreshSources(calendars) else actions.select(null)
+            if (page == 1) error = "Couldn’t verify this calendar. Check access and refresh."
+        }
+    }
+    LaunchedEffect(revision, calendarRevision, access.calendar, revokedAt) {
         lifecycle.withVisibleUi {
             calendarError = null
             if (!access.calendar) { calendars = emptyList(); calendarLoading = false; return@withVisibleUi }
@@ -333,7 +344,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                 }
             } else when (page) {
                 0 -> tabs.SaveableStateProvider("timer") {
-                    TimerPage(context, revision, calendarRevision, calendars, inset, ::requestAccess,
+                    TimerPage(context, revision, calendarRevision, revokedAt, calendars, inset, ::requestAccess,
                         onChooseCalendars = ::chooseCalendars, onRefreshCalendars = ::refreshCalendars,
                         onProgress = { page = 5 }, onCalendar = { page = 1 }, syncEnabled = context.quietApp.timers.nearby.enabled,
                         revealTimer = revealTimer, onRevealed = { revealTimer = false })
@@ -359,7 +370,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
                     scope.launch { withContext(Dispatchers.IO) { automation.reconcile() } }
                 }
                 1 -> tabs.SaveableStateProvider("calendar") {
-                    CalendarPage(context, revision, calendarRevision, rules, enabled, status, access.calendar,
+                    CalendarPage(context, revision, calendarRevision, revokedAt, rules, enabled, status, access.calendar,
                         access.snooze, access.reminders, calendars, inset, onRequestAccess = { requestAccess("calendar") },
                         onEditRule = { interruptedPage = null; editingId = it.id }, onOpenTimer = { page = 0 },
                         openCalendarAt = openCalendarAt, onCalendarOpened = onCalendarOpened,
