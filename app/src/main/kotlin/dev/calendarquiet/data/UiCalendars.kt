@@ -27,7 +27,7 @@ internal fun CalendarEvent.isUniqueIn(events: List<CalendarEvent>) = events.sing
 } == this
 
 /** UI-only snapshots. Automation always reads the provider directly. */
-class UiCalendars(private val provider: DeviceCalendars) {
+class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: (Set<Long>?) -> Unit = {}) {
     private val snapshots = CalendarSnapshots()
     private val reads = Mutex()
 
@@ -44,13 +44,14 @@ class UiCalendars(private val provider: DeviceCalendars) {
 
     // Unlike a routine refresh, confirmed access loss must also discard remembered UI rows.
     // An action on an older snapshot cannot evict a newer one.
-    private fun revokeLocked(directory: CalendarDirectory? = null) {
+    private fun revokeLocked(directory: CalendarDirectory? = null, lostIds: Set<Long>? = null) {
         invalidate()
         val token = generation()
         if (directory != null) {
             snapshots.storeSources(token, directory.sources)
             editable.value = directory.editableIds
         }
+        onRevoked(lostIds)
         lastRevocation.value = token
     }
 
@@ -109,8 +110,9 @@ class UiCalendars(private val provider: DeviceCalendars) {
             synchronized(snapshots) {
                 check(token == generation())
                 val previous = selectCalendarSources(snapshots.sources().orEmpty(), original.selectedIds)
-                if (previous.any { !it.sameIdentity(byId[it.id]?.singleOrNull()) }) {
-                    revokeLocked(directory)
+                val lost = previous.filterNot { it.sameIdentity(byId[it.id]?.singleOrNull()) }
+                if (lost.isNotEmpty()) {
+                    revokeLocked(directory, lost.map { it.id }.toSet())
                     error("Calendar changed. Refresh and try again.")
                 }
                 editable.value = editable.value.intersect(directory.editableIds)
