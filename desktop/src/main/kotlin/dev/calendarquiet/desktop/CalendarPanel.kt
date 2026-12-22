@@ -3,6 +3,7 @@ package dev.calendarquiet.desktop
 import com.formdev.flatlaf.FlatClientProperties
 import dev.calendarquiet.core.MINUTE
 import java.awt.*
+import java.awt.event.HierarchyEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import java.time.*
@@ -72,10 +73,15 @@ internal class CalendarPanel(
     private val create = compactButton("+ Event", ::newEvent).primary()
     private var initialized = false
     private val first get() = if (days == 1) chosen else chosen.monday()
+    // A user choice or leaving the calendar retires outstanding requests to follow a saved row.
+    private var selectionVersion = 0L
 
     init {
         background = surface
         model.onSaved = { saved = it; clearSaved.restart() }
+        addHierarchyListener {
+            if (it.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L && !isShowing) selectionVersion++
+        }
 
         val sidebar = Column(net.miginfocom.swing.MigLayout("insets 12 14, fill, wrap, gapy 8",
             "[0:0,grow,fill]", "[][4!][][182!][4!][][][grow,fill][][]")).apply {
@@ -85,8 +91,8 @@ internal class CalendarPanel(
             add(timer, "h 40!")
             add(JSeparator())
             add(monthLabel, "split 3, growx")
-            add(compactButton("‹") { month = month.minusMonths(1); monthView() }.apply { toolTipText = "Previous month" })
-            add(compactButton("›") { month = month.plusMonths(1); monthView() }.apply { toolTipText = "Next month" })
+            add(compactButton("‹") { browseMonth(-1) }.apply { toolTipText = "Previous month" })
+            add(compactButton("›") { browseMonth(1) }.apply { toolTipText = "Next month" })
             add(mini)
             add(JSeparator())
             add(label("Calendars", 16, strong = true), "split 2, growx")
@@ -140,19 +146,19 @@ internal class CalendarPanel(
             bind(KeyEvent.VK_RIGHT, "Next view") { step(1) }
             bind(KeyEvent.VK_J, "Next week") { navigate(chosen.plusWeeks(1), days) }
             bind(KeyEvent.VK_K, "Previous week") { navigate(chosen.minusWeeks(1), days) }
-            bind(KeyEvent.VK_N, "New event", action = ::newEvent)
-            bind(KeyEvent.VK_C, "Create event", action = ::newEvent)
+            bindOnRelease(KeyEvent.VK_N, "New event", ::newEvent)
+            bindOnRelease(KeyEvent.VK_C, "Create event", ::newEvent)
             bind(KeyEvent.VK_T, "Today", action = ::today)
             bind(KeyEvent.VK_D, "Day view") { changeView(1) }
             bind(KeyEvent.VK_W, "Week view") { changeView(7) }
-            bind(KeyEvent.VK_L, "Event list", action = ::listEvents)
+            bindOnRelease(KeyEvent.VK_L, "Event list", ::listEvents)
             bind(KeyEvent.VK_F, "Start focus from selection", action = actions::focusSelection)
             bind(KeyEvent.VK_F, "Find events", mod, ::listEvents)
             bind(KeyEvent.VK_1, "Back to timer", mod, back)
             bind(KeyEvent.VK_CLOSE_BRACKET, "Select next event") { cycle(1) }
             bind(KeyEvent.VK_OPEN_BRACKET, "Select previous event") { cycle(-1) }
             bind(KeyEvent.VK_ENTER, "Open selected event", action = ::openSelection)
-            bind(KeyEvent.VK_E, "Edit selected event", action = ::openSelection)
+            bindOnRelease(KeyEvent.VK_E, "Edit selected event", ::openSelection)
             bind(KeyEvent.VK_D, "Duplicate selected event", mod, ::duplicateSelection)
             bind(KeyEvent.VK_D, "Copy to the next day", mod or InputEvent.SHIFT_DOWN_MASK) { adjust(1440, EditKind.COPY) }
             bind(KeyEvent.VK_Z, "Undo local change", mod, ::undoLocal)
@@ -178,14 +184,21 @@ internal class CalendarPanel(
     }
 
     private fun choose(items: List<Appointment>) {
+        selectionVersion++
+        showSelection(items)
+    }
+
+    private fun showSelection(items: List<Appointment>) {
         timeline.selection = items
         actions.select(items)
     }
 
     private fun undoLocal() {
         if (!model.canUndo) return
+        val version = selectionVersion
         model.undo { error ->
-            if (error == null) select(null) else problem(error)
+            if (error != null) problem(error)
+            else if (isShowing && version == selectionVersion) select(null)
         }
     }
 
@@ -229,21 +242,28 @@ internal class CalendarPanel(
         if (item.calendar.isEmpty()) return editor(null, item, change.originals.single())
         val source = model.sources.singleOrNull { it.id == item.calendar && model.visible(it) }
             ?: return problem("Calendar unavailable. Refresh and try again.")
+        val version = selectionVersion
         if (!reviewChange(this, model, change, source)) return
-        val view = first
         fun saved(error: String?) {
             if (error != null) return problem(error)
-            if (first != view || !isShowing) return
-            val date = local(item.start).toLocalDate()
-            if (date < first || date >= first.plusDays(days.toLong())) navigate(date, days)
-            if (item.calendar == LOCAL) {
-                choose(change.items)
-                timeline.reveal(item)
-                timeline.requestFocusInWindow()
-            } else select(null)
+            followSave(change.items, version)
         }
         if (item.calendar == LOCAL) model.editLocal(change.replaced, change.items, ::saved)
         else model.edit(change.replaced.singleOrNull(), item, ::saved)
+    }
+
+    private fun followSave(items: List<Appointment>, version: Long) {
+        if (!isShowing || version != selectionVersion) return
+        val localSave = items.first().calendar == LOCAL
+        val current = if (localSave) resolve(items) else emptyList()
+        if (localSave && current.isEmpty()) return
+        val date = local(items.first().start).toLocalDate()
+        if (date < first || date >= first.plusDays(days.toLong())) navigate(date, days)
+        choose(current)
+        if (localSave) {
+            timeline.reveal(current.first())
+            timeline.requestFocusInWindow()
+        }
     }
 
     fun open() {
@@ -258,9 +278,10 @@ internal class CalendarPanel(
 
     fun reveal(event: Appointment) {
         navigate(local(event.start).toLocalDate(), 1)
+        val version = selectionVersion
         // Wait for the newly mapped grid and its initial scroll-to-now pass.
         SwingUtilities.invokeLater {
-            if (isShowing) model.events.singleOrNull { it == event }?.let(::select)
+            if (isShowing && version == selectionVersion) model.events.singleOrNull { it == event }?.let(::select)
         }
     }
 
@@ -308,6 +329,12 @@ internal class CalendarPanel(
         updateGrid()
     }
 
+    private fun browseMonth(step: Long) {
+        selectionVersion++
+        month = month.plusMonths(step)
+        monthView()
+    }
+
     private fun monthView() {
         monthLabel.text = month.format(DateTimeFormatter.ofPattern("MMM yyyy"))
         mini.removeAll()
@@ -342,13 +369,14 @@ internal class CalendarPanel(
         mini.repaint()
     }
 
+    // Match the complete occurrence, including source, ID and time. Refreshes can rebuild equal rows.
+    private fun resolve(items: List<Appointment>): List<Appointment> {
+        return items.map { item -> model.events.singleOrNull { it == item } ?: return emptyList() }
+    }
+
     private fun updateGrid() {
         val selected = timeline.selection
-        if (selected.isNotEmpty()) {
-            // Refreshes can rebuild equal provider rows. Never follow an ID to a different occurrence.
-            val current = selected.mapNotNull { item -> model.events.singleOrNull { it == item } }
-            choose(if (current.size == selected.size) current else emptyList())
-        } else actions.update()
+        if (selected.isNotEmpty()) showSelection(resolve(selected)) else actions.update()
         timeline.showDays(first, days, model.events, model.sources.filter(model::visible))
     }
 
@@ -438,8 +466,10 @@ internal class CalendarPanel(
 
     private fun editor(old: Appointment?, initial: Appointment, copyOf: Appointment?, nextDay: Boolean = false) {
         if (model.working) return
-        EventEditor(this, model, old, initial, idle(), timeEvent, copyOf).showDialog(nextDay)
-        timeline.requestFocusInWindow()
+        val version = selectionVersion
+        val saved = EventEditor(this, model, old, initial, idle(), timeEvent, copyOf).showDialog(nextDay)
+        if (saved != null) followSave(listOf(saved), version)
+        else if (isShowing && version == selectionVersion) timeline.requestFocusInWindow()
     }
 
     private fun visibleEvents(): List<Appointment> {

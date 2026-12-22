@@ -45,12 +45,13 @@ internal class EventEditor(
     }, Dialog.ModalityType.APPLICATION_MODAL)
     private val cancel = button(if (canEdit) "Cancel" else "Close") { dialog.dispose() }
     private var submitted = false
+    private var savedLocal: Appointment? = null
 
-    fun showDialog(nextDay: Boolean = false) {
+    fun showDialog(nextDay: Boolean = false): Appointment? {
         if (sources.isEmpty()) {
             JOptionPane.showMessageDialog(parent, "Select a writable calendar in the sidebar first.")
             dialog.dispose()
-            return
+            return null
         }
         val save = button("Save") { submit() }.primary()
         val remove = button("Delete") {
@@ -183,6 +184,7 @@ internal class EventEditor(
         dialog.setLocationRelativeTo(parent)
         SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }
         dialog.isVisible = true
+        return savedLocal
     }
 
     private fun timestamp(date: JTextField, clock: JTextField, end: Boolean, prior: Long): Long? {
@@ -278,7 +280,11 @@ internal class EventEditor(
         dialog.glassPane.isVisible = true
         message.text = "Saving…"
         model.edit(original, value) { error ->
-            if (error == null) dialog.dispose() else {
+            if (error == null) {
+                // Only a local save persists this exact identity. Providers assign their own on read-back.
+                savedLocal = value?.takeIf { it.calendar == LOCAL }
+                dialog.dispose()
+            } else {
                 dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
                 dialog.glassPane.isVisible = false
                 val target = (value ?: draft).calendar

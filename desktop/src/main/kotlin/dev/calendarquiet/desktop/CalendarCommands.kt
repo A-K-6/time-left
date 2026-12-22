@@ -11,8 +11,15 @@ internal class CalendarCommands(private val owner: JPanel) {
     private data class Command(val name: String, val hint: String, val action: () -> Unit)
     private val commands = mutableListOf<Command>()
 
-    fun bind(key: Int, name: String, mask: Int = 0, action: () -> Unit) {
-        val stroke = KeyStroke.getKeyStroke(key, mask)
+    fun bind(key: Int, name: String, mask: Int = 0, action: () -> Unit) =
+        register(key, name, mask, false, action)
+
+    // Let the opening letter finish typing on the grid before a modal text field takes focus.
+    fun bindOnRelease(key: Int, name: String, action: () -> Unit) =
+        register(key, name, 0, true, action)
+
+    private fun register(key: Int, name: String, mask: Int, onRelease: Boolean, action: () -> Unit) {
+        val stroke = KeyStroke.getKeyStroke(key, mask, onRelease)
         val hint = listOf(KeyEvent.getModifiersExText(mask), KeyEvent.getKeyText(key))
             .filter { it.isNotBlank() }.joinToString("+")
         if (name.isNotEmpty()) commands += Command(name, hint, action)

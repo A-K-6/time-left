@@ -192,7 +192,8 @@ internal class Timeline(
                     event in selection -> listOf(event) + (selection - event)
                     else -> listOf(event)
                 }
-                choose(items)
+                // A new draft has no originals. Keep the current selection until the user saves it.
+                choose(if (event == null) selection else items)
                 val kind = when {
                     event == null -> EditKind.CREATE
                     items.size > 1 -> EditKind.MOVE
