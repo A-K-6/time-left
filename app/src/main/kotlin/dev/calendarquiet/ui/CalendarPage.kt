@@ -22,6 +22,8 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -231,6 +233,7 @@ internal fun CalendarPage(
     val positionKey = "$date/$zone/$scrollRequest"
     val agendaScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val monthScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    var revealMonthSelection by remember { mutableStateOf(false) }
     // Validate the snapshot that produced the visible controls, even if a newer value arrives during a tap.
     val displayedGeneration = generation
     val displayedRevision = timerState.revision
@@ -242,11 +245,17 @@ internal fun CalendarPage(
         if (target != null) actions.place(target.copy(date = date.plusDays(by), offset = null))
         else {
             actions.select(null)
+            if (!dayView) monthScroll.requestScrollToItem(0)
             selectedDay = (if (dayView) date.plusDays(by) else month.plusMonths(by).atDay(1)).toString()
         }
     }
     fun changeView(value: String) {
         actions.select(null)
+        if (view == "day" && value == "month") {
+            // The previous agenda may have scrolled the entire grid out of composition.
+            if (monthScroll.firstVisibleItemIndex != 0) monthScroll.requestScrollToItem(0)
+            revealMonthSelection = true
+        }
         view = value
     }
     fun refresh() { actions.place(target); onRefreshCalendars() }
@@ -480,23 +489,43 @@ internal fun CalendarPage(
                 if (!wide && target == null && selected != null) EventSheet(actions::back) { details(false) }
             }
         } else {
+            val margin = Modifier.padding(horizontal = 16.dp)
             LazyColumn(Modifier.align(Alignment.CenterHorizontally).weight(1f).widthIn(max = 720.dp), state = monthScroll,
-                contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { MonthGrid(month, date, todayDate, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString(); view = "day" } }
-                if (!enabled) item { Text("Quiet automation is paused", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (enabled) item { Text(status.message, style = MaterialTheme.typography.bodySmall) }
+                contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    HorizontalDivider()
-                    Text(date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale)),
-                        Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
+                    BoxWithConstraints {
+                        val inset = ((maxWidth - 48.dp * 7) / 2).coerceIn(0.dp, 16.dp)
+                        val reveal = remember { BringIntoViewRequester() }
+                        LaunchedEffect(date) {
+                            if (revealMonthSelection) {
+                                revealMonthSelection = false
+                                reveal.bringIntoView()
+                            }
+                        }
+                        MonthGrid(month, date, todayDate, eventsByDay, locale, Modifier.padding(horizontal = inset),
+                            Modifier.bringIntoViewRequester(reveal)) {
+                            actions.dismissPlan()
+                            selectedDay = it.toString()
+                            view = "day"
+                        }
+                    }
                 }
-                if (!loading && error == null && dayEvents.isEmpty()) item { Text("No events on this day") }
+                if (!enabled) item { Text("Quiet automation is paused", margin, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (enabled) item { Text(status.message, margin, style = MaterialTheme.typography.bodySmall) }
+                item {
+                    HorizontalDivider(margin)
+                    Text(date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale)),
+                        margin.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
+                }
+                if (!loading && error == null && dayEvents.isEmpty()) item { Text("No events on this day", margin) }
                 itemsIndexed(dayEvents, key = ::calendarRowKey) { _, event ->
                     val source = calendars.firstOrNull { it.id == event.calendarId }
-                    EventHeading(event, source, zone)
-                    QuietRules(event, source, rules, enabled, status, now, zone, snoozeAccess, reminderAccess, onEditRule)
-                    TextButton(onClick = { select(event) }) { Text("Event details") }
-                    HorizontalDivider(Modifier.padding(top = 12.dp))
+                    Column(margin) {
+                        EventHeading(event, source, zone)
+                        QuietRules(event, source, rules, enabled, status, now, zone, snoozeAccess, reminderAccess, onEditRule)
+                        TextButton(onClick = { select(event) }) { Text("Event details") }
+                        HorizontalDivider(Modifier.padding(top = 12.dp))
+                    }
                 }
             }
         }
@@ -577,11 +606,12 @@ private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate,
-    events: Map<LocalDate, List<CalendarEvent>>, locale: Locale, onSelect: (LocalDate) -> Unit) {
+    events: Map<LocalDate, List<CalendarEvent>>, locale: Locale, modifier: Modifier = Modifier,
+    selectedRow: Modifier = Modifier, onSelect: (LocalDate) -> Unit) {
     val dates = remember(month) { List(month.lengthOfMonth()) { month.atDay(it + 1) } }
     val firstWeekday = remember(locale) { WeekFields.of(locale).firstDayOfWeek }
     val offset = (dates.first().dayOfWeek.value - firstWeekday.value + 7) % 7
-    Column {
+    Column(modifier) {
         Row {
             repeat(7) { index ->
                 Box(Modifier.weight(1f).height(32.dp), contentAlignment = Alignment.Center) {
@@ -591,7 +621,7 @@ private fun MonthGrid(month: YearMonth, selected: LocalDate, today: LocalDate,
             }
         }
         repeat((offset + dates.size + 6) / 7) { week ->
-            Row {
+            Row(if (week == (offset + selected.dayOfMonth - 1) / 7) selectedRow else Modifier) {
                 repeat(7) { weekday ->
                     val date = dates.getOrNull(week * 7 + weekday - offset)
                     if (date == null) Spacer(Modifier.weight(1f).height(52.dp))
