@@ -90,6 +90,26 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("/MacOS/Bluetooth", launcher)
         self.assertIn("Bluetooth", (check.ROOT / "desktop/packaging/macos-installer.sh").read_text())
 
+    def test_macos_launch_matrix_upgrade_floor(self):
+        workflow = (check.ROOT / ".github/workflows/check-macos-release.yml").read_text()
+        launch = workflow.split("\n  launch:", 1)[1].split("\n    steps:", 1)[0]
+        rows = []
+        for line in launch.splitlines():
+            key, _, value = line.partition("#")[0].strip().partition(":")
+            if key == "- runner":
+                rows.append({})
+            elif key in ("previous", "cpu"):
+                rows[-1][key] = value.strip().strip("'\"")
+
+        jobs = {(row["previous"], row.get("cpu")) for row in rows}
+        required = {("fresh", None), ("v0.9.9", None), ("v0.9.10", None),
+                    ("v0.9.11", "arm64"), ("v0.9.11", "x86_64"),
+                    ("universal", "arm64"), ("universal", "x86_64")}
+        self.assertFalse(required - jobs, f"Missing macOS launch jobs: {required - jobs}")
+        deprecated = {tag for tag, _ in jobs if tag.startswith("v")
+                      and tuple(map(int, tag[1:].split("."))) < (0, 9, 9)}
+        self.assertFalse(deprecated, f"Direct upgrades below 0.9.9: {sorted(deprecated)}")
+
     def test_plan_and_missing_authorizations_never_run_external_steps(self):
         with patch.object(release, "output", return_value="abc"), patch.object(subprocess, "run") as run:
             with patch("sys.argv", ["release"]), contextlib.redirect_stdout(io.StringIO()):

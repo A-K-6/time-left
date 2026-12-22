@@ -107,42 +107,6 @@ jobs:
             cpu: x86_64
           - runner: macos-15
             previous: fresh
-          - runner: macos-15-intel
-            previous: v0.8.0
-            digest: ff69f75209f7ac4acff04dc8d5713cef04d6eee8d7a8f9d2e9811ffd97e07079
-            version: 0.4.0
-          - runner: macos-15
-            previous: v0.9.0
-            digest: 1d5facfbd5a8febb0785e78a1ae293a74aa913bdf7234dd28b65e50ddb9ea930
-            version: 0.9.0
-          - runner: macos-15
-            previous: v0.9.2
-            digest: 680ccb8c1098f2f0d6a7f96a28b404c8083ef74fa54bd7a94ce589a3cb1ae26f
-            version: 0.9.2
-          - runner: macos-15
-            previous: v0.9.3
-            digest: dd09f5cd133d10372c28fb6bfc8a134b7bbd16f821568bbc95b0654571759c1f
-            version: 0.9.3
-          - runner: macos-15
-            previous: v0.9.4
-            digest: d04713e64b536726393a6af2cdf7c8efe557a8af5ac5620be708a7257d2d4b28
-            version: 0.9.4
-          - runner: macos-15
-            previous: v0.9.5
-            digest: 5e03d822b0d91c195264c5fef9545435ccbe4c88193b46c089a61bd33f797f1a
-            version: 0.9.5
-          - runner: macos-15
-            previous: v0.9.6
-            digest: 2c3dd74963be5ecd9ac9836f70318df7311669c3dd2cf34c1c60ea94599978dd
-            version: 0.9.6
-          - runner: macos-26
-            previous: v0.9.7
-            digest: df8d44c9567b43e27c48990920fd3b5ca1d1950dbba6ceb9c8cc588199a18b34
-            version: 0.9.7
-          - runner: macos-26
-            previous: v0.9.8
-            digest: 86595761f0f89047cdbb8626e278b8882bc79cb86e7d933ed78f87f08ea46d4b
-            version: 0.9.8
           - runner: macos-26
             previous: v0.9.9
             digest: 8d15bfc83b3639ea4f6c0825a1e2552f2e870704e3a2a49cca3bdc384c8e1057
@@ -208,12 +172,8 @@ jobs:
           fi
           # Seed with the previously installed code, then read the same day after launch.
           check_usage=false
-          if [[ "$SOURCE_TAG" == source ]]; then
-            case "$PREVIOUS" in
-              v0.9.7|v0.9.8|v0.9.9|v0.9.10|v0.9.11|universal) check_usage=true ;;
-            esac
-          fi
-          if [[ "$check_usage" == true ]]; then
+          if [[ "$SOURCE_TAG" == source && "$PREVIOUS" != fresh ]]; then
+            check_usage=true
             export PATH="$(/usr/libexec/java_home -v 17)/bin:$PATH"
             java -cp "$app/Contents/app/*" scripts/CheckUsageUpgrade.java seed "$state"
           fi
