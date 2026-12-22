@@ -24,11 +24,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.SSLSession
 
 // Exercise the real request and response adapters without credentials, sockets or a loopback server.
-internal fun offlineGoogle(reply: (HttpRequest) -> String) =
+internal fun offlineGoogle(status: (HttpRequest) -> Int = { 200 }, reply: (HttpRequest) -> String) =
     GoogleCalendar({ "offline" }, "https://calendar.test", exchange = { request ->
         val result = reply(request)
+        val code = status(request)
         object : HttpResponse<String> {
-            override fun statusCode() = 200
+            override fun statusCode() = code
             override fun body() = result
             override fun request() = request
             override fun uri() = request.uri()
@@ -83,6 +84,18 @@ class GoogleCalendarTest {
     private val occurrence = """{"id":"abc_20261214T100000Z","summary":"Planning","etag":"v1",
         "start":{"dateTime":"2026-12-14T11:00:00+01:00"},"end":{"dateTime":"2026-12-14T12:00:00+01:00"},
         "recurringEventId":"abc"}"""
+
+    @Test fun expiredAuthorizationCanRefreshAReadWithoutReplayingAWrite() {
+        val calls = mutableListOf<String>()
+        val api = offlineGoogle(status = { if (calls == listOf("GET", "GET")) 200 else 401 }) {
+            calls += it.method()
+            """{"items":[]}"""
+        }
+        assertTrue(api.calendars().isEmpty())
+        val item = Appointment(source.id, "Review", week.midnight(), week.plusDays(1).midnight(), allDay = true)
+        assertThrows(CalendarProblem::class.java) { api.save(source, null, item) }
+        assertEquals(listOf("GET", "GET", "POST"), calls)
+    }
 
     @Test fun declinedByMeAndFreeHaveDifferentFocusEligibility() {
         fun parse(guests: String, visibility: String = "opaque"): Appointment {

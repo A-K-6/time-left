@@ -8,8 +8,11 @@ import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
 internal class CalendarCommands(private val owner: JPanel) {
-    private data class Command(val name: String, val hint: String, val action: () -> Unit)
+    private data class Command(val name: String, val hint: String, val action: () -> Unit, val item: Appointment? = null)
     private val commands = mutableListOf<Command>()
+    private var updatePicker: ((List<Appointment>) -> Unit)? = null
+
+    fun eventsChanged(events: List<Appointment>) { updatePicker?.invoke(events) }
 
     fun bind(key: Int, name: String, mask: Int = 0, action: () -> Unit) =
         register(key, name, mask, false, action)
@@ -38,13 +41,14 @@ internal class CalendarCommands(private val owner: JPanel) {
             val source = byId[event.calendar]
             val access = if (event.editable && source?.writable == true) "" else "   ·   Read only"
             Command(event.title.ifBlank { "Busy" }, event.period() + "   ·   " +
-                (source?.name ?: "Unavailable") + access) { open(event) }
+                (source?.name ?: "Unavailable") + access, { open(event) }, event)
         }
         picker(if (selectOnly) "Choose an event" else "Events", "Find an event or calendar in this view", choices,
             true, selectOnly)
     }
 
-    private fun picker(title: String, prompt: String, choices: List<Command>, events: Boolean, selectOnly: Boolean = false) {
+    private fun picker(title: String, prompt: String, entries: List<Command>, events: Boolean, selectOnly: Boolean = false) {
+        var choices = entries
         val search = JTextField().apply {
             putClientProperty("JTextField.placeholderText", prompt)
             getAccessibleContext().accessibleName = prompt
@@ -78,13 +82,17 @@ internal class CalendarCommands(private val owner: JPanel) {
         }
         val count = label("", 12, muted)
         val open = button(if (selectOnly) "Select" else if (events) "Open" else "Run") { search.postActionEvent() }.primary()
-        fun filter() {
+        list.addListSelectionListener { open.isEnabled = !list.isSelectionEmpty }
+        fun filter(keepSelection: Boolean = false) {
+            val selected = list.selectedValue
             val query = search.text.trim()
             val matches = choices.filter { it.name.contains(query, true) || it.hint.contains(query, true) }
             list.setListData(matches.toTypedArray())
-            open.isEnabled = matches.isNotEmpty()
             count.text = if (matches.isEmpty()) "No matches" else "${matches.size} of ${choices.size}"
-            if (matches.isNotEmpty()) list.selectedIndex = 0
+            if (keepSelection) {
+                if (selected in matches) list.setSelectedValue(selected, true)
+            } else if (matches.isNotEmpty()) list.selectedIndex = 0
+            open.isEnabled = !list.isSelectionEmpty
         }
         filter()
         search.document.addDocumentListener(object : DocumentListener {
@@ -126,7 +134,8 @@ internal class CalendarCommands(private val owner: JPanel) {
                     else -> return
                 }
                 if (list.model.size > 0) {
-                    list.selectedIndex = (list.selectedIndex + delta).mod(list.model.size)
+                    val index = if (list.isSelectionEmpty && delta < 0) 0 else list.selectedIndex
+                    list.selectedIndex = (index + delta).mod(list.model.size)
                     list.ensureIndexIsVisible(list.selectedIndex)
                 }
                 e.consume()
@@ -141,8 +150,24 @@ internal class CalendarCommands(private val owner: JPanel) {
         dialog.addWindowListener(object : WindowAdapter() {
             override fun windowOpened(e: WindowEvent) { search.requestFocusInWindow() }
         })
-        dialog.isVisible = true
-        dialog.dispose()
+        // A modal picker keeps processing provider updates. Remove lost rows even from
+        // the search results, without moving a pending choice to a different occurrence.
+        if (events) updatePicker = { current ->
+            val available = current.toHashSet()
+            val remaining = choices.filter { it.item in available }
+            if (remaining.size != choices.size) {
+                list.dismissCalendarTip()
+                choices = remaining
+                filter(keepSelection = true)
+                if (remaining.isEmpty()) dialog.dispose()
+            }
+        }
+        try {
+            dialog.isVisible = true
+        } finally {
+            if (events) updatePicker = null
+            dialog.dispose()
+        }
         chosen?.action?.invoke()
     }
 }

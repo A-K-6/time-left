@@ -129,16 +129,18 @@ internal class TimerWindow @JvmOverloads constructor(
         reminderPopup.update(items, inApp, showTitles = inApp, sound = sound)
     }
     private var calendarVisible = false
+    private var startingFromEventDialog = false
+    private var refreshAfterEvent = false
     // Load the schedule immediately for Today. Build the editor and its grid on first use.
     private val editor = lazy(LazyThreadSafetyMode.NONE) {
         CalendarPanel(schedule, { switchCalendar(false) }, { state.timers.active == null }, { event ->
-            startUntil(TimerKind.EVENT, event.title, event.end)
+            startEvent(event)
             switchCalendar(false)
         }, ::startSelectedFocus)
     }
     private val calendar by editor
     private val agenda = Agenda(schedule, { state }, { switchCalendar(true) }, { calendar.connections.show(this) },
-        ::startUntil, { minutes -> change { s, now ->
+        ::startEvent, ::startUntil, { minutes -> change { s, now ->
             if (s.timers.active == null)
                 s.start(TimerKind.FOCUS, now, minutes) else s
         } }, { switchCalendar(true); calendar.newEventToday() })
@@ -239,7 +241,12 @@ internal class TimerWindow @JvmOverloads constructor(
         // Swing timers may resume late after suspend, even without a window activation.
         val returning = activated || now - lastVisible !in 0..30_000
         lastVisible = now
-        if (!compact || state.eventReminders.enabled) schedule.refreshVisible(now, returning)
+        if (!compact || state.eventReminders.enabled) {
+            // Closing the event dialog activates this window. Don't invalidate the
+            // user's own queued countdown with that read. Other changes still apply.
+            if (activated && startingFromEventDialog && !refreshAfterEvent) refreshAfterEvent = true
+            else schedule.refreshVisible(now, returning)
+        }
         if (returning) {
             reminders.invalidate()
             tick()
@@ -535,8 +542,24 @@ internal class TimerWindow @JvmOverloads constructor(
         }
     }
 
-    private fun startUntil(kind: TimerKind, title: String, end: Long) = change { s, now ->
-        if (s.timers.active == null && end > now) s.until(kind, title, end, now) else s
+    private fun startUntil(end: Long) = change { s, now ->
+        if (s.timers.active == null && end > now) s.until(TimerKind.FREE_TIME, "Free time", end, now) else s
+    }
+
+    private fun startEvent(item: Appointment) {
+        if (closed || saving) return
+        startingFromEventDialog = !isActive
+        change(after = { started, error ->
+            startingFromEventDialog = false
+            if (refreshAfterEvent) {
+                refreshAfterEvent = false
+                schedule.refreshVisible(System.currentTimeMillis(), returning = true)
+            }
+            if (!started && error == null) showNotice("Calendar or timer changed. Check the event.")
+        }) { s, now ->
+            if (s.timers.active == null && schedule.canTimeEvent(item, now))
+                s.until(TimerKind.EVENT, item.title, item.end, now) else s
+        }
     }
 
     private fun startSelectedFocus(request: CalendarFocus) {
@@ -927,8 +950,7 @@ internal class TimerWindow @JvmOverloads constructor(
             add(label("Past times count down to tomorrow.", 13, muted), "span 2")
         }
         if (!confirm("Count down to a time", fields, hours, minutes)) return
-        startUntil(TimerKind.FREE_TIME, "Free time", nextTime(System.currentTimeMillis(),
-            hours.value as Int, minutes.value as Int))
+        startUntil(nextTime(System.currentTimeMillis(), hours.value as Int, minutes.value as Int))
     }
 
     private fun number(value: Int, min: Int, max: Int) = JSpinner(SpinnerNumberModel(value, min, max, 1)).apply {

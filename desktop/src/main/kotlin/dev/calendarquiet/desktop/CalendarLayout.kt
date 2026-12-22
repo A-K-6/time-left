@@ -3,10 +3,12 @@ package dev.calendarquiet.desktop
 import java.awt.Color
 import java.awt.FontMetrics
 import java.awt.Rectangle
+import java.awt.event.MouseEvent
 import java.util.regex.Pattern
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JToolTip
+import javax.swing.ToolTipManager
 
 // Swing tooltips inherit neither the label's plain text setting nor its script-specific font.
 internal class CalendarToolTip(owner: JComponent) : JToolTip() {
@@ -19,6 +21,23 @@ internal class CalendarToolTip(owner: JComponent) : JToolTip() {
         font = textFace(text.orEmpty(), 14)
         super.setTipText(text)
     }
+
+    override fun addNotify() {
+        super.addNotify()
+        component.putClientProperty(CalendarToolTip::class.java, this)
+    }
+
+    override fun removeNotify() {
+        component.putClientProperty(CalendarToolTip::class.java, null)
+        super.removeNotify()
+    }
+}
+
+// Swing keeps an open popup's text even if the owner's tooltip is cleared.
+internal fun JComponent.dismissCalendarTip() {
+    if (getClientProperty(CalendarToolTip::class.java) == null) return
+    ToolTipManager.sharedInstance().mouseExited(
+        MouseEvent(this, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, -1, -1, 0, false))
 }
 
 internal open class CalendarLabel(color: Color) : JLabel() {
@@ -28,6 +47,11 @@ internal open class CalendarLabel(color: Color) : JLabel() {
     }
 
     override fun createToolTip() = CalendarToolTip(this)
+
+    override fun setToolTipText(text: String?) {
+        if (text != toolTipText) dismissCalendarTip()
+        super.setToolTipText(text)
+    }
 }
 
 internal data class CalendarTarget(val bounds: Rectangle, val items: List<Appointment>)

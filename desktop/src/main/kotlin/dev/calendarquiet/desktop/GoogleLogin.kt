@@ -23,7 +23,12 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-internal class CalendarProblem(message: String, val accessDenied: Boolean = false) : IOException(message)
+internal class CalendarProblem(
+    message: String,
+    val accessDenied: Boolean = false,
+    // Only an explicit rejection before a save can rule out a lost success response.
+    val writeRejected: Boolean = false,
+) : IOException(message)
 
 internal fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString
 internal fun encode(value: String): String = URLEncoder.encode(value, UTF_8).replace("+", "%20")

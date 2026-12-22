@@ -530,6 +530,76 @@ class CalendarWindowTest {
         } finally { edt { model.close() } }
     }
 
+    @Test fun unchangedDeviceNotificationKeepsThePendingReminderAndItsReceipt() =
+        checkDeviceReminder(visibleAfter = true) { listOf(it.copy()) }
+
+    @Test fun deviceNotificationRemovesTheReminderForADeletedOccurrence() =
+        checkDeviceReminder(visibleAfter = false) { emptyList() }
+
+    @Test fun deviceNotificationRemovesTheReminderAfterPermissionRevocation() =
+        checkDeviceReminder(visibleAfter = false) { throw SecurityException() }
+
+    @Test fun dirtyDeviceSnapshotCannotDeliverANewReminderBeforeReadBack() =
+        checkDeviceReminder(visibleAfter = true, enabledAtStart = false) { listOf(it.copy()) }
+
+    private fun checkDeviceReminder(
+        visibleAfter: Boolean,
+        enabledAtStart: Boolean = true,
+        readBack: (Appointment) -> List<Appointment>,
+    ) {
+        val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
+        val now = System.currentTimeMillis()
+        val remote = Appointment(source.id, "Review", now + 9 * MINUTE, now + 30 * MINUTE, editable = false)
+        val key = remote.reminderKey()
+        val reads = AtomicInteger()
+        val release = CountDownLatch(1)
+        var notify: (() -> Unit)? = null
+        val model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
+            val rows = if (reads.incrementAndGet() == 1) listOf(remote) else {
+                check(release.await(5, TimeUnit.SECONDS))
+                readBack(remote)
+            }
+            DeviceData(listOf(source), rows)
+        }, watchDevice = { listener -> notify = listener; AutoCloseable {} }) { true }
+        val receipts = mutableListOf<Map<String, Long>>()
+        val displays = mutableListOf<List<String>>()
+        val reminders = DesktopReminders(model, DesktopState(), { receipts.add(it) }) { items, _, _ ->
+            displays.add(items.map { it.key })
+        }
+        var options = ReminderSettings(enabled = enabledAtStart, leadMinutes = 10, sound = false)
+        try {
+            edt {
+                model.onChange = {
+                    reminders.invalidate()
+                    reminders.update(options, System.currentTimeMillis(), false)
+                }
+                model.start()
+                model.useDevice(true) {}
+            }
+            await { !model.working && !model.loading && remote in model.events }
+            edt {
+                assertEquals(if (enabledAtStart) key else null, reminders.singleKey)
+                requireNotNull(notify).invoke()
+                // The observer has invalidated the snapshot before Swing starts the deferred read.
+                options = options.copy(enabled = true)
+                reminders.update(options, System.currentTimeMillis(), false)
+                if (!enabledAtStart) assertTrue(displays.isEmpty() && receipts.isEmpty())
+            }
+            await { model.loading && reads.get() == 2 }
+            edt { if (!enabledAtStart) assertTrue(displays.isEmpty() && receipts.isEmpty()) }
+            release.countDown()
+            await { !model.loading }
+            edt {
+                assertEquals(2, reads.get())
+                assertEquals(visibleAfter, remote in model.events)
+                assertEquals(listOf(mapOf(key to remote.start)), receipts)
+                assertEquals("Pending reminder after notification. Display history: $displays",
+                    if (visibleAfter) key else null, reminders.singleKey)
+                assertEquals(if (visibleAfter) listOf(listOf(key)) else listOf(listOf(key), emptyList()), displays)
+            }
+        } finally { release.countDown(); edt { model.close() } }
+    }
+
     @Test fun aDueExternalReminderChecksForDeletionBeforeDelivery() {
         val source = CalendarSource(SYSTEM + "work", "Work", 0, false)
         val now = System.currentTimeMillis()

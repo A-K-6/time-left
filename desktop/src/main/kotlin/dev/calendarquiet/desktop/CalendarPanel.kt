@@ -382,6 +382,7 @@ internal class CalendarPanel(
 
     fun update() {
         connections.update()
+        commands.eventsChanged(model.events)
         if (parent == null) return
         val sources = model.sources
         val count = sources.count(model::visible)

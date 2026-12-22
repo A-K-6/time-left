@@ -44,7 +44,8 @@ internal class DesktopReminders(
         if (pending.isNotEmpty()) {
             val starts = pending.values.mapTo(hashSetOf()) { it.start }
             val current = events.asSequence().filter {
-                it.start in starts && it.end > now && it.busy && !it.allDay && schedule.currentForReminder(it)
+                it.start in starts && it.end > now && it.busy && !it.allDay &&
+                    schedule.currentForReminder(it, pending = true)
             }.associateBy { it.reminderKey() }
             pending.keys.retainAll(current.keys)
             pending.replaceAll { key, _ -> current.getValue(key) }

@@ -27,13 +27,16 @@ internal class GoogleCalendar(
         }
         val access = token(null)
         var response = send(access)
-        if (response.statusCode() == 401) response = send(token(access))
+        val writing = verb != "GET"
+        if (!writing && response.statusCode() == 401) response = send(token(access))
         return when (response.statusCode()) {
             204 -> JsonObject()
             in 200..299 -> JsonParser.parseString(response.body()).asJsonObject
-            401 -> throw CalendarProblem("Sign in to Google again.", accessDenied = true)
-            403 -> throw CalendarProblem("Google denied access. Check Calendar API access and permissions.", accessDenied = true)
-            404, 410, 412 -> throw CalendarProblem("This item changed in Google. Refresh and try again.")
+            401 -> throw CalendarProblem("Sign in to Google again.", accessDenied = true, writeRejected = writing)
+            403 -> throw CalendarProblem("Google denied the request (403). Check access or limits.",
+                accessDenied = true, writeRejected = writing)
+            404, 410, 412 -> throw CalendarProblem("This item changed in Google. Refresh and try again.",
+                writeRejected = writing && response.statusCode() == 412)
             429 -> throw CalendarProblem("Google is busy. Wait a minute before refreshing.")
             else -> throw CalendarProblem("Google Calendar returned " + response.statusCode() + ". Refresh before retrying.")
         }

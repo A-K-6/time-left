@@ -99,8 +99,8 @@ internal fun saveDeviceEvent(old: Appointment?, next: Appointment) {
         Gson().toJson(mapOf("ranges" to emptyList<Int>(), "hidden" to emptyList<String>(), "change" to change)), 60)
     when (result.trim()) {
         "saved" -> Unit
-        "changed" -> throw CalendarProblem("Event changed. Reopen it before saving.")
-        "readonly" -> throw CalendarProblem("This calendar no longer allows edits.")
+        "changed" -> throw CalendarProblem("Event changed. Reopen it before saving.", writeRejected = true)
+        "readonly" -> throw CalendarProblem("This calendar no longer allows edits.", writeRejected = true)
         else -> throw CalendarProblem("Could not save. Check Apple Calendar.")
     }
 }

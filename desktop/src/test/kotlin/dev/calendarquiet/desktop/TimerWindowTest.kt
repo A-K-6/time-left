@@ -684,7 +684,7 @@ class TimerWindowTest {
             }
             assertNull(saved.get(3, java.util.concurrent.TimeUnit.SECONDS))
             SwingUtilities.invokeAndWait {
-                val agenda = Agenda(model, { state }, {}, {}, { _, _, _ -> fail() }, { fail() })
+                val agenda = Agenda(model, { state }, {}, {}, { fail() }, { fail() }, { fail() })
                 fun suggestions() = agenda.view.children().filterIsInstance<javax.swing.JButton>()
                     .map { it.text }.filter { it.startsWith("Focus for") }.toList()
                 agenda.update(now)
@@ -704,7 +704,7 @@ class TimerWindowTest {
         val saved = java.util.concurrent.CompletableFuture<String?>()
         lateinit var agenda: Agenda
         SwingUtilities.invokeAndWait {
-            agenda = Agenda(model, { state }, {}, {}, { _, _, _ -> fail() }, { fail() })
+            agenda = Agenda(model, { state }, {}, {}, { fail() }, { fail() }, { fail() })
             model.onChange = { agenda.invalidate(); agenda.update(now) }
             model.start()
             model.edit(null, Appointment(LOCAL, "Planning", now + 15*MINUTE, now + 40*MINUTE)) { saved.complete(it) }

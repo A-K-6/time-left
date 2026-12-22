@@ -139,11 +139,13 @@ class CalendarSelectionTest {
         }
     }
 
-    private fun clickMondayMorning() = click(edt {
+    private fun mondayMorning() = edt {
         grid.locationOnScreen.apply {
             translate(ui(57) + (grid.width - ui(57)) / 14, (9 * 60 + 15) * ui(64) / 60)
         }
-    })
+    }
+
+    private fun clickMondayMorning() = click(mondayMorning())
 
     private fun dragMonday(hour: Int, minute: Int, days: Int, minutes: Int) {
         val column = edt { (grid.width - ui(57)) / 7 }
@@ -821,6 +823,148 @@ class CalendarSelectionTest {
         try { action() } finally { release.countDown() }
         model.session.change { state, _ -> state }.get(3, TimeUnit.SECONDS)
         robot.waitForIdle()
+    }
+
+    private fun linkOccurrence(at: Long): File {
+        val source = folder.newFile("appointment.ics")
+        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC)
+        source.writeText("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:held-occurrence
+            SUMMARY:${event.title}
+            DTSTART:${stamp.format(Instant.ofEpochMilli(at))}
+            DURATION:PT1H
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent())
+        edt { model.schedule.link(source.path) {} }
+        await { !model.schedule.working && !model.schedule.loading && model.schedule.events.singleOrNull()?.calendar == FILE }
+        return source
+    }
+
+    private fun removeOccurrence(source: File) {
+        source.writeText("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n")
+        edt { model.schedule.refresh() }
+        await { !model.schedule.loading && model.schedule.issue == null && model.schedule.events.isEmpty() }
+    }
+
+    @Test fun stationaryReleaseUsesTheRefreshedOccurrenceForFocus() = releaseAfterRead(deleted = false)
+
+    @Test fun stationaryReleaseCannotReopenADeletedOccurrence() = releaseAfterRead(deleted = true)
+
+    private fun releaseAfterRead(deleted: Boolean) {
+        openWeek(emptyList())
+        val source = linkOccurrence(start)
+        val before = source.readText()
+        val pressed = edt { model.schedule.events.single() }
+        val point = mondayMorning()
+        robot.mouseMove(point.x, point.y)
+        robot.mousePress(BUTTON1_DOWN_MASK)
+        fun ready() = buttons().any { it.isEnabled && it.text.startsWith("Start focus") }
+        try {
+            await { grid.selected === pressed && ready() }
+            if (deleted) removeOccurrence(source) else {
+                edt { model.schedule.refresh() }
+                await { !model.schedule.loading && model.schedule.events.single() !== pressed }
+                edt {
+                    assertEquals(pressed, model.schedule.events.single())
+                    assertSame(model.schedule.events.single(), grid.selected)
+                    assertTrue(ready())
+                }
+            }
+        } finally { robot.mouseRelease(BUTTON1_DOWN_MASK) }
+        robot.waitForIdle()
+        assertNull(edt { dialog() })
+        assertNull(store.load().timers.active)
+        assertFalse(edt { model.schedule.canUndo })
+        if (deleted) {
+            assertNull(edt { grid.selected })
+            assertFalse(edt { ready() })
+        } else {
+            screenshot("release-after-refresh")
+            assertEquals(before, source.readText())
+            edt {
+                assertSame("A stationary release reselected the obsolete instance. Start focus available=${ready()}",
+                    model.schedule.events.single(), grid.selected)
+                assertTrue(ready())
+            }
+            key(VK_F)
+            await { window.rootPane.defaultButton?.text == "Pause" }
+            assertEquals(TimerKind.FOCUS, store.load().timers.active?.kind)
+        }
+    }
+
+    @Test fun timeThisEventCannotCommitAnOccurrenceDeletedWhileQueued() =
+        queuedEventCountdown(details = true, deleteWhileQueued = true)
+
+    @Test fun agendaCountdownCannotCommitAnOccurrenceDeletedWhileQueued() =
+        queuedEventCountdown(details = false, deleteWhileQueued = true)
+
+    @Test fun timeThisEventKeepsTheAuthorizedTitleAndFixedDeadlineAfterCommit() =
+        queuedEventCountdown(details = true, deleteWhileQueued = false)
+
+    @Test fun agendaCountdownKeepsTheAuthorizedTitleAndFixedDeadlineAfterCommit() =
+        queuedEventCountdown(details = false, deleteWhileQueued = false)
+
+    private fun queuedEventCountdown(details: Boolean, deleteWhileQueued: Boolean) {
+        openWeek(emptyList())
+        val source = linkOccurrence(System.currentTimeMillis() - 10 * MINUTE)
+        val item = edt { model.schedule.events.single() }
+        if (details) {
+            edt { (window.contentPane as CalendarPanel).reveal(item) }
+            await { grid.selected == item && grid.isFocusOwner }
+            key(VK_ENTER)
+            await { dialog()?.title == "Event details" && dialog()?.isFocused == true }
+        } else {
+            command(VK_1)
+            await { buttons().any { it.text.startsWith("Time event until") } }
+        }
+        holdWriter {
+            if (details) clickDialogButton("Time this event")
+            else clickButton { it.text.startsWith("Time event until") }
+            await { dialog() == null && window.rootPane.defaultButton?.isEnabled == false }
+            assertNull(store.load().timers.active)
+            if (deleteWhileQueued) removeOccurrence(source)
+        }
+        val active = store.load().timers.active
+        if (deleteWhileQueued) {
+            screenshot(if (details) "deleted-details-countdown" else "deleted-agenda-countdown")
+            val savedTitle = item.title in Files.readString(store.directory.resolve("timer.properties"))
+            assertTrue("Deleted occurrence committed as ${active?.kind}, title persisted=$savedTitle",
+                active == null && !savedTitle)
+        } else {
+            assertEquals(TimerKind.EVENT, active?.kind)
+            assertEquals(item.title, active?.title)
+            assertEquals(item.end, active?.endsAt)
+            removeOccurrence(source)
+            assertEquals(active, store.load().timers.active)
+        }
+    }
+
+    @Test fun agendaFreeTimeStillCountsDownToTheNextStart() {
+        val now = System.currentTimeMillis()
+        val next = event.copy(start = now + 30 * MINUTE, end = now + 60 * MINUTE)
+        openWeek(listOf(next))
+        command(VK_1)
+        await { buttons().any { it.text.startsWith("Free until") } }
+        holdWriter { clickButton { it.text.startsWith("Free until") } }
+        val active = store.load().timers.active
+        assertEquals(TimerKind.FREE_TIME, active?.kind)
+        assertEquals("Free time", active?.title)
+        assertEquals(next.start, active?.endsAt)
+    }
+
+    @Test fun manualCountdownStillWorksWithoutAnyCalendarEvents() {
+        openWeek(emptyList())
+        command(VK_1)
+        clickButton { it.text == "Count down to a time…" }
+        await { dialog()?.title == "Count down to a time" && dialog()?.isFocused == true }
+        holdWriter { clickDialogButton("OK") }
+        val active = store.load().timers.active
+        assertEquals(TimerKind.FREE_TIME, active?.kind)
+        assertEquals("Free time", active?.title)
     }
 
     @Test fun keyboardFocusRejectsAClearedSelectionAndFastRepeatStartsOnlyOneTimer() {

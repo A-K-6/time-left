@@ -4,7 +4,6 @@ import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.Countdown
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.MINUTE
-import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerSuggestions
 import dev.calendarquiet.core.focusFit
 import dev.calendarquiet.core.laterToday
@@ -43,7 +42,8 @@ internal class Agenda(
     private val state: () -> DesktopState,
     private val showCalendar: () -> Unit,
     private val setup: () -> Unit,
-    private val until: (TimerKind, String, Long) -> Unit,
+    private val timeEvent: (Appointment) -> Unit,
+    private val freeUntil: (Long) -> Unit,
     private val shortFocus: (Int) -> Unit,
     newEvent: (() -> Unit)? = null,
 ) {
@@ -119,9 +119,7 @@ internal class Agenda(
                 val action = if (item.editable) "Edit" else "Details"
                 group.add(button(action) {
                     if (ready && model.appointmentFor(event) === item) {
-                        EventEditor(view, model, item, item, state().timers.active == null, { selected ->
-                            until(TimerKind.EVENT, selected.title, selected.end)
-                        }).showDialog()
+                        EventEditor(view, model, item, item, state().timers.active == null, timeEvent).showDialog()
                     } else {
                         invalidate()
                         update(System.currentTimeMillis(), suggestFocus)
@@ -167,7 +165,7 @@ internal class Agenda(
             describe(event)
             if (active == null && ready) list.add(button("Time event until " + endLabel(event.end, now)) {
                 if (ready && event in suggestions(System.currentTimeMillis()).current)
-                    until(TimerKind.EVENT, event.title, event.end)
+                    model.appointmentFor(event)?.let(timeEvent)
             }, "wmin 0")
         }
         suggestions.next?.let { next ->
@@ -184,7 +182,7 @@ internal class Agenda(
                 val fit = suggestions.focusFit(now).takeIf { suggestFocus }
                 val free = button("Free until " + endLabel(next.start, now)) {
                     if (ready && suggestions(System.currentTimeMillis()).freeUntil == next.start)
-                        until(TimerKind.FREE_TIME, "Free time", next.start)
+                        freeUntil(next.start)
                 }
                 if (fit == null) {
                     free.text = "Count down to " + endLabel(next.start, now)
