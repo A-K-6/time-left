@@ -67,7 +67,8 @@ def run(tasks, *, plan=False, offline=False, release=False):
     if ":core:test" in tasks:
         print("Full local checks. Native packages and devices need separate verification.")
         if not plan:
-            subprocess.run([sys.executable, "-B", "scripts/test_workflow.py"], cwd=ROOT, check=True)
+            for suite in ("test_workflow", "test_delivery", "test_worktrees"):
+                subprocess.run([sys.executable, "-B", f"scripts/{suite}.py"], cwd=ROOT, check=True)
     for task in tasks:
         cmd.append(task)
         if release and task in (":core:test", ":desktop:test", ":app:testDebugUnitTest"):

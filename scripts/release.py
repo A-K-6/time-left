@@ -78,6 +78,22 @@ def require(condition, message):
         sys.exit(message)
 
 
+def stable_version():
+    version = Path("desktop/src/main/resources/time-left-version.txt").read_text().strip()
+    info = plistlib.loads(Path("desktop/packaging/Info.plist").read_bytes())
+    require(re.fullmatch(r"\d+\.\d+\.\d+", version) and info["CFBundleShortVersionString"] == version
+            and json.loads(Path("browser-extension/manifest.json").read_text())["version"] == version
+            and f'versionName = "{version}"' in Path("app/build.gradle.kts").read_text(),
+            "Expected matching stable Android, desktop, Mac and browser versions")
+    return version
+
+
+def verified_manifest(packages, version):
+    sums = (packages / "SHA256SUMS.txt").read_bytes()
+    require(sums == manifest(packages, assets(version)).encode(), "Changed staged packages")
+    return sums
+
+
 def prepare(directory, version, offline):
     check.run(BUILD, release=True, offline=offline)
     apk = Path("app/build/outputs/apk/release")
@@ -142,16 +158,13 @@ def main():
     stage.add_argument("--linux", required=True, type=int)
     stage.add_argument("--macos", required=True, type=int)
     stage.add_argument("--sign", required=True, type=Path, metavar="EXTERNAL_KEYSTORE")
-    steps.add_parser("publish").add_argument("--confirm-tag", required=True)
+    publish = steps.add_parser("publish")
+    publish.add_argument("--confirm-tag", required=True)
+    publish.add_argument("--delivery", required=True, help="work item with independent package QA")
     steps.add_parser("verify")
     args = parser.parse_args()
     os.chdir(check.ROOT)
-    version = Path("desktop/src/main/resources/time-left-version.txt").read_text().strip()
-    info = plistlib.loads(Path("desktop/packaging/Info.plist").read_bytes())
-    require(re.fullmatch(r"\d+\.\d+\.\d+", version) and info["CFBundleShortVersionString"] == version
-            and json.loads(Path("browser-extension/manifest.json").read_text())["version"] == version
-            and f'versionName = "{version}"' in Path("app/build.gradle.kts").read_text(),
-            "Expected matching stable Android, desktop, Mac and browser versions")
+    version = stable_version()
     tag = "v" + version
     sha = output("git", "rev-parse", "HEAD")
     names = assets(version)
@@ -160,7 +173,8 @@ def main():
         check.run(BUILD, release=True, plan=True)
         check.run(SPLITS, plan=True)
         print("Check ABI payloads. Stage from successful Linux and macOS source runs at this SHA.")
-        print("Explicit signing, then separate publication at an existing tag and anonymous verification:")
+        print("After signing, run scripts/delivery.py gate NAME --release on the reviewed packages.")
+        print("Publication needs separate approval, an existing tag and anonymous verification.")
         print(*names, "SHA256SUMS.txt", sep="\n")
         return
 
@@ -187,9 +201,11 @@ def main():
         print("Review packages, test upgrades and approve before publication:", packages)
         return
 
-    require(sums.read_text() == manifest(packages, names), "Changed staged packages")
+    verified_manifest(packages, version)
     if args.step == "publish":
         require(args.confirm_tag == tag, "Confirm the exact release tag")
+        require(subprocess.run([sys.executable, "-B", "scripts/delivery.py", "gate", "--release",
+                                "--", args.delivery]).returncode == 0, "Publication needs QA approval")
         require(output("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha") == sha,
                 "Tag must already point at the reviewed commit")
         subprocess.run(["gh", "release", "create", tag, "-R", REPO, "--verify-tag",

@@ -12,10 +12,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check
+from git_fixture import GitFixture
 import release
 
 
-class SelectionTest(unittest.TestCase):
+class SelectionTest(GitFixture):
     def test_scopes(self):
         for paths, expected in [
             (["app/src/main/res/layout/a.xml"], check.ANDROID),
@@ -33,28 +34,22 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual(check.select(paths), expected)
 
     def test_git_includes_both_sides_of_moves_and_untracked_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-
-            def git(*args):
-                return subprocess.check_output(["git", *args], cwd=root).decode().strip()
-
-            git("init", "-q")
-            old = root / "core/src/Old.kt"
-            tracked = root / "tracked"
-            tracked.write_text("original")
-            old.parent.mkdir(parents=True)
-            old.write_text("test")
-            git("add", ".")
-            base = git("write-tree")
-            new = root / "app/src/New file.kt"
-            new.parent.mkdir(parents=True)
-            old.rename(new)
-            git("add", "-A")
-            tracked.write_text("unstaged")
-            (root / "untracked\nfile").touch()
-            self.assertEqual(check.changed(base, root),
-                             {"core/src/Old.kt", "app/src/New file.kt", "tracked", "untracked\nfile"})
+        root = self.root
+        old = root / "core/src/Old.kt"
+        tracked = root / "tracked"
+        tracked.write_text("original")
+        old.parent.mkdir(parents=True)
+        old.write_text("test")
+        self.git("add", ".")
+        base = self.git("write-tree")
+        new = root / "app/src/New file.kt"
+        new.parent.mkdir(parents=True)
+        old.rename(new)
+        self.git("add", "-A")
+        tracked.write_text("unstaged")
+        (root / "untracked\nfile").touch()
+        self.assertEqual(check.changed(base, root),
+                         {"core/src/Old.kt", "app/src/New file.kt", "tracked", "untracked\nfile"})
 
 
 class ReleaseTest(unittest.TestCase):
@@ -83,10 +78,12 @@ class ReleaseTest(unittest.TestCase):
         with patch.object(release, "output", return_value="abc"), patch.object(subprocess, "run") as run:
             with patch("sys.argv", ["release"]), contextlib.redirect_stdout(io.StringIO()):
                 release.main()
-            for args in (["stage", "--linux", "1", "--macos", "2"], ["publish"]):
+            for args in (["stage", "--linux", "1", "--macos", "2"], ["publish"],
+                         ["publish", "--confirm-tag", "v1.0.0"]):
                 with patch("sys.argv", ["release", *args]), contextlib.redirect_stderr(io.StringIO()):
-                    with self.assertRaises(SystemExit):
+                    with self.assertRaises(SystemExit) as failure:
                         release.main()
+                    self.assertEqual(failure.exception.code, 2)
             run.assert_not_called()
 
     def test_require_successful_source_run_at_exact_commit(self):

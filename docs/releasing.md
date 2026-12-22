@@ -4,6 +4,8 @@
 
 Use the [development setup](../README.md#build-and-test) on Linux with Xvfb. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep published tags and assets intact. This workflow creates a **new** stable release.
 
+The PM coordinates the [delivery record](delivery.md). Set `ITEM` to its name. Include `android`, `macos`, `linux` and `companions` in the plan alongside feature teams. Cover privacy, upgrades, versions and removal as well as the new behavior. Obtain source QA before promotion. Remote jobs, signing, pushes, tagging, publication and deployment each need explicit authority for their scope. One instruction can authorize several of them.
+
 Before freezing the release commit, finalize the candidate wording in the versioned release notes and replace repository-relative links there with full links to that release tag. The publication command uses the file verbatim. Repeat preparation and approved source checks on the final commit.
 
 ```sh
@@ -21,12 +23,16 @@ Preparation reruns core and desktop suites including gestures, rejects skipped t
 scripts/release.py stage --linux "$LINUX_RUN" --macos "$MAC_RUN" --sign "$KEYSTORE"
 ```
 
-4. After separate approval and creation of the reviewed tag, set `TAG` to that exact tag. Publication requires an unchanged staged manifest, a clean tree and the tag at HEAD. It creates a GitHub release with the versioned notes and checks anonymous downloads against local bytes. If verification fails after creation, inspect the published release and retry only verification. Store submission, notarization and Pages remain separate.
+4. Staging changes the candidate. Get a fresh token with `scripts/delivery.py candidate "$ITEM"`. Send it with the signed installers, package checksums and test matrix to independent QA. Record [each verdict](delivery.md#4-ask-independent-qa-to-try-to-break-it) for this candidate. Recheck Android signing and upgrades, both desktop architectures and companion permissions. A rejection or missing required environment blocks publication until retested.
+5. Run the release gate. After approval to tag and publish, create the reviewed tag and set `TAG` to that exact tag. Publication repeats the QA and staged file checks, requires a clean tree and verifies the remote tag points to HEAD. It creates a GitHub release with the versioned notes and checks anonymous downloads against local bytes. If verification fails after creation, inspect the published release and retry only verification. Store submission, notarization and Pages remain separate.
 
 ```sh
-scripts/release.py publish --confirm-tag "$TAG"
+scripts/delivery.py gate "$ITEM" --release
+scripts/release.py publish --delivery "$ITEM" --confirm-tag "$TAG"
 scripts/release.py verify           # repeat download checks only
 ```
+
+Record the commit, tag, build and workflow IDs, package hashes, upgrade results, coverage gaps and public checks in the version's verification notes. On a regression, stop further promotion, identify affected users and preserve the original downloads and evidence. Plan a corrected higher version with a new QA decision. Never replace published bytes or silently move a tag. Finish [workspace closeout](workspaces.md) after verification.
 
 ## Manual Android build and verification
 

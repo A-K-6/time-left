@@ -2,23 +2,17 @@
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import unittest
+
+from git_fixture import GitFixture
 
 
 SCRIPT = Path(__file__).with_name("worktrees.py").resolve()
 
 
-class WorktreesTest(unittest.TestCase):
+class WorktreesTest(GitFixture):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "PM"
-        self.root.mkdir()
-        self.git("init", "-q", "-b", "main")
-        self.git("config", "user.name", "Fixture")
-        self.git("config", "user.email", "fixture@example.org")
-        self.git("config", "commit.gpgSign", "false")
+        super().setUp()
         (self.root / ".gitignore").write_text("artifacts/\n.env\nbuild/\n")
         self.git("add", ".gitignore")
         self.git("commit", "-qm", "base")
@@ -26,9 +20,6 @@ class WorktreesTest(unittest.TestCase):
         self.worker = self.root.parent / "checkout with spaces"
         self.branch = "t3/calendar"
         self.git("worktree", "add", "-qb", self.branch, self.worker)
-
-    def git(self, *args, cwd=None):
-        return subprocess.check_output(["git", *args], cwd=cwd or self.root, text=True).strip()
 
     def command(self, *args, cwd=None, ok=True):
         result = subprocess.run([sys.executable, "-B", SCRIPT, *args],
@@ -98,6 +89,23 @@ class WorktreesTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.git("branch", "-m", name, cwd=self.worker)
                 self.refuse(branch=name)
+
+    def test_hidden_changes_and_active_operations_are_retained(self):
+        admin = Path(self.git("rev-parse", "--absolute-git-dir", cwd=self.worker))
+        (admin / "MERGE_HEAD").write_text(self.head + "\n")
+        self.assertIn("operation", self.refuse())
+        (admin / "MERGE_HEAD").unlink()
+        self.git("update-index", "--assume-unchanged", ".gitignore", cwd=self.worker)
+        (self.worker / ".gitignore").write_text("private change")
+        self.assertIn("index flags", self.refuse())
+
+    def test_missing_checkout_is_reported_without_pruning(self):
+        moved = self.root.parent / "offline checkout"
+        self.worker.rename(moved)
+        self.assertIn("missing", self.command().lower())
+        self.command("--retire", self.branch, "--finished-at", self.head, ok=False)
+        self.assertIn(self.branch, self.git("worktree", "list", "--porcelain"))
+        self.assertTrue(moved.is_dir())
 
 
 if __name__ == "__main__":

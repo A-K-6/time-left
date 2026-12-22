@@ -118,7 +118,11 @@ scripts/check.py --offline       # repeat after an edit with cached dependencies
 
 The Compose tests run the Android activity with simulated phone and tablet displays. They include synthetic screen time collection, permission, recovery and linked-report checks. Their first run downloads the Android framework and native graphics runtime. The regular checks compile Android instrumentation without launching it.
 
-See the [module map](AGENTS.md) for fast checks and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
+See the [local checks and module map](AGENTS.md#local-checks) for development and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
+
+### Working with a product manager session
+
+Give the main session a goal or a link to a [product request](https://github.com/A-K-6/time-left/issues/new?template=product.md). A sentence is enough. The session follows the [delivery runbook](docs/delivery.md) to coordinate design, platform teams, independent QA and release. See a [calendar example](docs/calendar-delivery.md) and [how to retire finished worktrees](docs/workspaces.md).
 
 ### Reproduce the published release
 
