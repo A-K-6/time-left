@@ -124,9 +124,9 @@ The Compose tests run the Android activity with simulated phone and tablet displ
 
 See the [local checks and module map](AGENTS.md#local-checks) for development and the [release guide](docs/releasing.md) for installers. Desktop-only work can start with `./gradlew --build-cache :desktop:run` without an Android SDK.
 
-### Working with a product manager session
+### Making a change
 
-Give the main session a goal or a link to a [product request](https://github.com/A-K-6/time-left/issues/new?template=product.md). A sentence is enough. The session follows the [delivery runbook](docs/delivery.md) to coordinate design, platform teams, independent QA and release. See a [calendar example](docs/calendar-delivery.md) and [how to retire finished worktrees](docs/workspaces.md).
+Give one session a goal or a [product request](https://github.com/A-K-6/time-left/issues/new?template=product.md). It can implement and check the result in one checkout with `scripts/check.py`. See the [short workflow](docs/delivery.md) and [calendar example](docs/calendar-delivery.md). Run `scripts/release.py` for a read-only release checklist.
 
 ### Reproduce the published release
 

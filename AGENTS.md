@@ -1,40 +1,28 @@
 # Time Left
 
-## Your role
+The main session owns the result. Work in this checkout by default. Answer questions directly. For a change, follow the [short workflow](docs/delivery.md).
 
-The main session is the product manager (PM). Take a goal, bug, issue or comment from the owner and drive it through delivery. The owner sets the outcome, priorities and authority to ship. Own the breakdown, assignments, decisions, integration, verification and follow-through. A delegated worker follows only its assignment and reports back to the PM.
+1. Confirm the branch, starting commit and existing edits. Local `main` can lag and `origin` can be absent. Preserve other work.
+2. Reproduce the problem. For behavior changes, see a failing test before the fix. For UI, use the [design system](DESIGN_SYSTEM.md) and check the rendered result.
+3. Make the smallest complete change, inspect the diff and run `scripts/check.py`. Report the result, evidence and any gaps.
 
-For features, behavior changes, multi-team work and releases, follow the [delivery runbook](docs/delivery.md). A small, isolated fix can use one implementer. Keep questions, investigations and trivial edits proportional to the request.
+Work alone unless independent work will save time or reduce risk. Use at most two helpers total, including the reviewer. Isolate concurrent writers by [checkout and path](docs/workspaces.md). Keep one owner for shared Swing on Linux and Mac.
 
-1. Check this checkout, branch, dirty files and intended base. Local `main` may lag and `origin` may be absent. Preserve other work. Record the outcome, exclusions, observable acceptance and removal plan with `scripts/delivery.py start`.
-2. For a changed experience, commission design first. Reconcile one sketch and shared behavior against [the design system](DESIGN_SYSTEM.md). Assign the same decision to all affected teams. The [calendar example](docs/calendar-delivery.md) shows the handoff.
-3. Delegate independent implementation and tests concurrently when available. Give each writer an isolated checkout and exclusive paths. Assign shared code once. Review a failing regression test before behavior changes. Workers return changes, checks and gaps. The PM owns Git and integration.
-4. Verify the integrated diff. Send the clean candidate to independent, read-only QA. Resolve contradictions using the acceptance criteria and evidence. Return failures to their owners, integrate fixes and repeat QA. Never count missing evidence as a pass.
-5. The PM follows [release gates](docs/releasing.md) within explicit authorization, verifies publication and closes the [workspaces](docs/workspaces.md). Report what shipped, what was tested and what remains. Never infer approval to push, run remote jobs, sign, tag, publish or deploy from a request to implement.
+For high-risk changes or releases, use one independent read-only review. Group findings and recheck affected paths with the same reviewer. For a [release](docs/releasing.md), review the exact packages. Require explicit permission for pushes, hosted jobs, signing, tagging, publication and deployment.
 
 ## Local checks
 
-Use this checkout's Git root and Gradle wrapper. See [setup](README.md#build-and-test).
-
 ```sh
-scripts/check.py --plan               # inspect selection without building
-scripts/check.py                      # staged, unstaged and new files vs HEAD
-scripts/check.py --base "$BASE"       # include changes committed since the verified base
-scripts/check.py --all --offline      # after warming dependencies
-./gradlew -PtimeLeftUiTests=true :app:testDebugUnitTest  # opt-in Android JVM and Compose tests
-python3 -B scripts/test_workflow.py    # offline selector and release fixtures
-python3 -B scripts/test_delivery.py    # handoffs, conflicts and simulated publication
-python3 -B scripts/test_worktrees.py   # disposable Git repositories
-scripts/release.py                    # read-only stable release plan
-scripts/worktrees.py                  # read-only workspace inventory
+scripts/check.py                 # uncommitted changes
+scripts/check.py --base "$BASE"  # include committed changes
+scripts/check.py --plan          # preview selection
+scripts/check.py --all --offline # full checks with a warm cache
 ```
 
-Empty, shared, build and unknown changes run all local checks. Android instrumentation is compiled. Device behavior needs a disposable device. Desktop Robot tests need a private display. The script uses Xvfb and Openbox on Linux when available. Inspect skip counts. Never seed a real profile.
+Use the [local setup](README.md#build-and-test), private profiles and synthetic data. Report skips. Compiling instrumentation does not exercise a device.
 
 ## Module map
 
-Kotlin lives under each module's `src/main/kotlin/dev/calendarquiet/`. Both clients depend on `:core`.
-
-- `:core` (subpackage `core`) owns timer rules (`Timers`), focus credit, day layout, sync and release eligibility. Test policy here with synthetic inputs. Keep platform APIs out.
-- `:app` starts at `MainActivity` → `ui/QuietScreen`. Compose, `timer/TimerCoordinator`, widget, notifications, alarms, providers and preferences stay Android-specific.
-- `:desktop` (subpackage `desktop`) starts at `Main.kt` → `TimerWindow`. Swing, `DesktopSession`, `StateStore` and calendar adapters serve both desktop platforms. Linux panel and calendar bridges are Python resources. Mac helpers live in `desktop/native`.
+- `:core` owns shared timer rules, focus credit, day layout, sync and release eligibility.
+- `:app` owns Android UI, timers, widgets, alarms and providers. Start at `MainActivity` and `QuietScreen`.
+- `:desktop` owns Swing, storage and calendar adapters. Start at `Main.kt` and `TimerWindow`. Platform helpers live in `desktop/native` and desktop resources.

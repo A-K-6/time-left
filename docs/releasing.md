@@ -2,43 +2,42 @@
 
 ## Stable GitHub release from a reviewed commit
 
-Use the [development setup](../README.md#build-and-test) on Linux with Xvfb and Openbox. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep published tags and assets intact. This workflow creates a **new** stable release.
+Run `scripts/release.py` for a local, read-only checklist. One session owns the release, downloads and website. Get explicit permission for the relevant pushes, hosted jobs, signing, tag, publication and deployment. One instruction can cover several actions. Store submission and notarization are separate.
 
-The PM coordinates the [delivery record](delivery.md). Set `ITEM` to its name. Include `android`, `macos`, `linux` and `companions` in the plan alongside feature teams. Cover privacy, upgrades, versions and removal as well as the new behavior. Obtain source QA before promotion. Remote jobs, signing, pushes, tagging, publication and deployment each need explicit authority for their scope. One instruction can authorize several of them.
+### 1. Prepare once
 
-Before freezing the release commit, finalize the candidate wording in the versioned release notes and replace repository-relative links there with full links to that release tag. The publication command uses the file verbatim. Repeat preparation and approved source checks on the final commit.
+Freeze a clean commit with matching versions and final `RELEASE_<version>_NOTES.md`. Use full links to the intended tag. Check the [Linux setup](../README.md#build-and-test) and run `scripts/release.py prepare`. Add `--offline` with a warm cache. This reruns local suites under Xvfb and Openbox, checks lints and ABI splits, and builds the distribution, probes, unsigned AAB and five APKs. A dirty rehearsal stays in `artifacts/release/local` and cannot advance.
 
-```sh
-scripts/release.py                  # local plan only, no network or writes
-scripts/release.py prepare          # add --offline with a warm release cache
-```
+In parallel, reuse or run **Check Linux release** and **Check macOS release** for this commit. For Mac set `tag=source` and `sha256` to the full commit ID. This includes ad hoc signing. Use successful source runs only. Retry failed jobs after diagnosing failures. A queue timeout gives no test result.
 
-Preparation reruns core and desktop suites including gestures, rejects skipped tests, compiles Android instrumentation, runs both lints, builds the desktop distribution, probes, unsigned AAB and five direct APKs. It saves the default APK before the separate split build and compares payloads. Find outputs under `artifacts/release/<commit>/unsigned`. A dirty rehearsal uses `local` and cannot advance. To repeat preparation, move the previous output directory aside first.
+**Test direct upgrades from 0.9.9 onward.** Keep older downloads available. Use the scenarios in older checklists on the candidate. Do not install deprecated versions.
 
-**0.9.9 is the earliest release used for routine direct upgrade tests.** Direct upgrades from earlier releases are deprecated. Keep their published downloads available. Run the regression scenarios in the linked verification checklists below against the current candidate. The checklist links do not require installing those older releases.
-
-1. With approval, start both existing GitHub Actions workflows on that same commit while local preparation runs. Reuse successful runs when available. Choose **Check Linux release** (both CPUs) and **Check macOS release** with `tag=source` and `sha256` set to the full commit ID. The Mac workflow ad hoc signs helpers and tests both architectures. Local Mac builds reuse checksum-verified runtimes under the user cache. Published-PKG repackaging runs cannot substitute for source runs.
-2. Run `node --test browser-extension/tests/*.mjs` and `scripts/check-linked-devices.sh` (Docker with the Temurin 17 JRE image). Run the [Android Chrome checks](../VERIFICATION_0.9.11.md#reproduce), [browser history checks](../VERIFICATION_0.9.10.md#reproduce), [event reminder checks](../VERIFICATION_0.9.9.md#reproduce), [Mac history checks](../VERIFICATION_0.9.8.md#reproduce), [integration checks](../VERIFICATION_0.9.7.md#reproduce) and [device checklist](../VERIFICATION_0.9.1.md#reproduce). With debug signing authorized, build `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`. Run instrumentation on a disposable device. Test real upgrade, alarms, widget and calendar behavior. Record missing coverage.
-3. For approved signing, authenticate GitHub CLI outside the checkout. Supply numeric run IDs and an external single-key Android keystore. Enter passwords at the tool prompts. This downloads seven native packages, builds three companion ZIPs, signs the five verified APKs, checks the pinned certificate and alignment and writes `packages/SHA256SUMS.txt`. Review the files, versions, SDK levels and native-code lists. Test the signed upgrade before publication.
+### 2. Stage and review together
 
 ```sh
 scripts/release.py stage --linux "$LINUX_RUN" --macos "$MAC_RUN" --sign "$KEYSTORE"
 ```
 
-4. Staging changes the candidate. Get a fresh token with `scripts/delivery.py candidate "$ITEM"`. Send it with the signed installers, package checksums and test matrix to independent QA. Record [each verdict](delivery.md#4-ask-independent-qa-to-try-to-break-it) for this candidate. Recheck Android signing and upgrades, both desktop architectures and companion permissions. A rejection or missing required environment blocks publication until retested.
-5. Run the release gate. After approval to tag and publish, create the reviewed tag and set `TAG` to that exact tag. Publication repeats the QA and staged file checks, requires a clean tree and verifies the remote tag points to HEAD. It creates a GitHub release with the versioned notes and checks anonymous downloads against local bytes. If verification fails after creation, inspect the published release and retry only verification. Store submission, notarization and Pages remain separate.
+Use numeric run IDs and an external single-key Android keystore. Enter passwords at prompts. The main implementer is `pm`. Add `--writer ID` for each additional implementer. Staging prints the candidate ID and puts 15 packages plus checksums in `artifacts/release/<commit>/packages`. Share this ID, the packages and the following evidence with one independent reviewer.
+
+- **Android** — verify the signer, SDK, ABIs and signed upgrade. With debug signing authorized, run instrumentation on a disposable device. Cover the [calendar](../VERIFICATION_0.9.12.md), [Chrome](../VERIFICATION_0.9.11.md#reproduce), [reminders](../VERIFICATION_0.9.9.md#reproduce), [alarms and widgets](../VERIFICATION_0.9.1.md#reproduce).
+- **Mac and Linux** — check both CPUs, installer and upgrade results, [installed calendar](desktop-calendar-editing.md#installed-calendar), [Mac history](../VERIFICATION_0.9.8.md#reproduce) and [integration](../VERIFICATION_0.9.7.md#reproduce). Record [native input, VoiceOver and EventKit](desktop-calendar-editing.md#native-mac-acceptance) separately.
+- **Companions** — inspect permissions and [browser history](../VERIFICATION_0.9.10.md#reproduce). Run `node --test browser-extension/tests/*.mjs` and `scripts/check-linked-devices.sh` with Docker and the Temurin 17 JRE image.
+
+Record the returned verdict once. Use concrete findings or evidence paths.
 
 ```sh
-scripts/delivery.py gate "$ITEM" --release
-scripts/release.py publish --delivery "$ITEM" --confirm-tag "$TAG"
-scripts/release.py verify           # repeat download checks only
+scripts/release.py review approve --by "$REVIEWER" --at "$CANDIDATE" \
+  --android "$ANDROID" --macos "$MAC" --linux "$LINUX" --companions "$COMPANIONS"
 ```
 
-Record the commit, tag, build and workflow IDs, package hashes, upgrade results, coverage gaps and public checks in the version's verification notes. On a regression, stop further promotion, identify affected users and preserve the original downloads and evidence. Plan a corrected higher version with a new QA decision. Never replace published bytes or silently move a tag. Finish [workspace closeout](workspaces.md) after verification.
+Use `reject` for defects or `blocked` for missing checks, naming the affected areas. `scripts/release.py review` shows the ID and open findings. Batch fixes, recheck affected paths and have the same reviewer confirm the new candidate. Changes to source, run IDs or bytes invalidate approval. Keep the private records under `artifacts/release`. They track evidence without authenticating people or granting permission.
 
-### Calendar verification
+### 3. Publish and close
 
-The source workflows run the [installed calendar checks](desktop-calendar-editing.md#installed-calendar) on both Linux architectures and on Intel and Apple silicon Macs after upgrading from 0.9.11. The tests use a synthetic source and temporary profile. Review the calendar step on each runner, including any failures or cancellations. Record [native input, VoiceOver and EventKit checks](desktop-calendar-editing.md#native-mac-acceptance) separately. A local review can qualify the source for authorized workflow runs while native acceptance remains open.
+After approval, create the exact tag at the reviewed commit. Run `scripts/release.py publish --confirm-tag "$TAG"`. It rechecks local QA, package bytes and the remote tag, creates the release, then downloads and compares every file anonymously. If the release exists and downloads fail, retry only `scripts/release.py verify`.
+
+Follow [website and downloads](#website-and-downloads) for the approved Pages deployment. Run `scripts/release.py site` to verify the live release notes and download links. Report GitHub and the website separately, including the commit, tag, run IDs, hashes, checks and gaps. Preserve published bytes and tags. Fix regressions in a higher version. [Retire extra checkouts](workspaces.md) only if used.
 
 ## Manual Android build and verification
 
@@ -53,11 +52,11 @@ Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper p
 | Unsigned Android App Bundle for Google Play | `app/build/outputs/bundle/release/app-release.aab` |
 | Unsigned APK for direct distribution or stores that accept APKs | `app/build/outputs/apk/release/app-release-unsigned.apk` |
 
-The published Android app uses `dev.calendarquiet` and version `0.9.11` (code `28`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+The published Android app uses `dev.calendarquiet` and version `0.9.12` (code `29`). It targets API 36 and runs on Android 13 and later. Check whether the previously distributed package ID is eligible for your store account before committing to that ID and signing identity. Use a higher version code for subsequent releases. [Android package verification](https://developer.android.com/developer-verification/guides/pdf-guides/pdc-guide.pdf) · [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
 
 The [0.9.11 release](../RELEASE_0.9.11_NOTES.md) used Android code 28, Mac build 20 and Debian 0.9.11-1. Keep the existing app and bundle IDs. For [0.9.12](../RELEASE_0.9.12_NOTES.md), check Android code 29, Mac short version 0.9.12 with build 21 and installer version 0.9.12.21, and Debian 0.9.12-1. Compare all APKs with the previous signer and both Linux formats on each architecture with the local JARs. Inspect the launcher, three helpers and both native Mac render sets.
 
-Upgrade from 0.9.11 with a paused focus and a subset of calendars selected. Check the same remaining time, timer identity and filter after reopening. Exercise touch copy in tablet split view, Option/Alt-drag, local Undo and focus from a selected event. Also check browser selection and clearing, reporting and sharing, reminders and quiet startup. Keep public downloads on the published release until a new one is approved.
+Upgrade from the previous release with a paused focus and a subset of calendars selected. Check the same remaining time, timer identity and filter after reopening. Exercise touch copy in tablet split view, Option/Alt-drag, local Undo and focus from a selected event. Also check browser selection and clearing, reporting and sharing, reminders and quiet startup. Keep public downloads on the published release until a new one is approved.
 
 ## Standalone APKs by processor
 
@@ -102,4 +101,4 @@ Keep the platform versions, file sizes, filenames and upgrade notes in the root 
 
 Keep `time-left-<version>.apk`, `time-left-macos.pkg`, `time-left_<version>-1_amd64.deb` and `time-left-linux-x86_64.tar.gz` for existing update checks and saved links. Name additional Android files `time-left-<version>-<abi>.apk`. Use the [desktop build instructions](../desktop/README.md#run-and-build-from-source) for the other installers. Include all downloadable packages in `SHA256SUMS.txt` and verify their published bytes against it.
 
-GitHub Pages serves the root of `gh-pages`. To publish the committed website from the repository root on main, run `git subtree push --prefix=site https://github.com/A-K-6/time-left.git gh-pages`. Check [the public page](https://a-k-6.github.io/time-left/) after deployment.
+GitHub Pages serves the root of `gh-pages`. With deployment approval and the reviewed site changes committed on main, run `git subtree push --prefix=site https://github.com/A-K-6/time-left.git gh-pages`. After Pages finishes, run `scripts/release.py site`. Also inspect the version label, sizes, guides and screenshots on [the public page](https://a-k-6.github.io/time-left/).

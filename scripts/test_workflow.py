@@ -17,6 +17,19 @@ import release
 
 
 class SelectionTest(GitFixture):
+    def test_workflow_edit_runs_its_own_tests_without_gradle(self):
+        changes = ["AGENTS.md", "README.md", "docs/delivery.md", "docs/releasing.md",
+                   ".github/workflows/check-macos-release.yml", "scripts/release.py",
+                   "scripts/test_workflow.py", "scripts/check.py"]
+        with patch.object(subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+            check.run(check.select(changes), plan=True)
+            run.assert_not_called()
+            check.run(check.select(changes), offline=True)
+        self.assertEqual([call.args[0][-1] for call in run.call_args_list],
+                         ["scripts/test_workflow.py", "scripts/test_delivery.py", "scripts/test_worktrees.py"])
+        for extra in ("core/src/Timer.kt", "build.gradle.kts", "scripts/unrecognized.py"):
+            self.assertEqual(check.select(changes + [extra]), check.ALL)
+
     def test_window_manager_is_only_launched_inside_a_private_display(self):
         for available, managed in (({"xvfb-run", "openbox", "xprop"}, True),
                                    ({"xvfb-run"}, False), ({"openbox", "xprop"}, False)):
@@ -115,7 +128,7 @@ class ReleaseTest(unittest.TestCase):
             with patch("sys.argv", ["release"]), contextlib.redirect_stdout(io.StringIO()):
                 release.main()
             for args in (["stage", "--linux", "1", "--macos", "2"], ["publish"],
-                         ["publish", "--confirm-tag", "v1.0.0"]):
+                         ["publish", "--confirm-tag", "v1.0.0", "--delivery=--help"]):
                 with patch("sys.argv", ["release", *args]), contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit) as failure:
                         release.main()

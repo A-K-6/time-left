@@ -13,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = [":desktop:test"]
 ANDROID = [":app:testDebugUnitTest", ":app:compileDebugAndroidTestSources"]
 ALL = [":core:test"] + DESKTOP + ANDROID
+WORKFLOW_TESTS = ("scripts/test_workflow.py", "scripts/test_delivery.py", "scripts/test_worktrees.py")
+WORKFLOW_FILES = {
+    *WORKFLOW_TESTS, "AGENTS.md", "README.md", "docs/delivery.md", "docs/calendar-delivery.md",
+    "docs/releasing.md", "docs/workspaces.md", "scripts/check.py", "scripts/delivery.py",
+    "scripts/git_fixture.py", "scripts/release.py", "scripts/worktrees.py",
+    ".github/workflows/check-linux-release.yml", ".github/workflows/check-macos-release.yml",
+}
 
 
 def changed(base, root=ROOT):
@@ -27,6 +34,8 @@ def changed(base, root=ROOT):
 
 
 def select(paths):
+    if paths and set(paths) <= WORKFLOW_FILES:
+        return []  # Only the offline workflow suite needs to run.
     if not paths or any(not p.startswith(("app/src/", "desktop/src/")) for p in paths):
         return ALL
     modules = {p.split("/")[0] for p in paths}
@@ -44,6 +53,14 @@ def report(module, release):
 
 
 def run(tasks, *, plan=False, offline=False, release=False):
+    if not tasks or ":core:test" in tasks:
+        for test in WORKFLOW_TESTS:
+            command = [sys.executable, "-B", test]
+            print(shlex.join(command), flush=True)
+            if not plan:
+                subprocess.run(command, cwd=ROOT, check=True)
+        if not tasks:
+            return
     cmd = ["./gradlew", "--build-cache", "--quiet"]
     if offline:
         cmd.append("--offline")
@@ -72,9 +89,6 @@ def run(tasks, *, plan=False, offline=False, release=False):
         print("Android instrumentation compiles only. Run Compose checks separately with -PtimeLeftUiTests=true.")
     if ":core:test" in tasks:
         print("Full local checks. Native packages and devices need separate verification.")
-        if not plan:
-            for suite in ("test_workflow", "test_delivery", "test_worktrees"):
-                subprocess.run([sys.executable, "-B", f"scripts/{suite}.py"], cwd=ROOT, check=True)
     for task in tasks:
         cmd.append(task)
         if release and task in (":core:test", ":desktop:test", ":app:testDebugUnitTest"):
