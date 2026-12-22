@@ -52,6 +52,8 @@ The [package check](../scripts/check-packaged-calendar.sh) runs the installed Sw
 
 The check uses the platform shortcut modifier for a next-day copy and Undo. It tests action visibility at two widths, Alt or Option during a drag, Escape, and the loss of calendar access while a duplicate is open. It fails on any attempt to write to the synthetic provider.
 
+With an appointment 11½ minutes away and the preset at 17 minutes, two presses of **F** must start one 11-minute focus. The timer must use the generic title, keep the preset and leave the calendar untouched. This uses the app's timer in memory. Verify persistence and expiry separately in the full app.
+
 The Mac source workflow also starts the installed `Calendars --watch` with closed input. Without calendar access it must exit with status 2 and no output. An already authorized watch can open and immediately close. Record that result as an unverified denial. This check never requests access or sends a calendar operation.
 
 ### Native Mac acceptance
