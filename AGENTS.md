@@ -29,7 +29,7 @@ scripts/release.py                    # read-only stable release plan
 scripts/worktrees.py                  # read-only workspace inventory
 ```
 
-Empty, shared, build and unknown changes run all local checks. Android instrumentation is compiled. Device behavior needs a disposable device. Desktop Robot tests need a private display. The script uses Xvfb on Linux when available. Inspect skip counts. Never seed a real profile.
+Empty, shared, build and unknown changes run all local checks. Android instrumentation is compiled. Device behavior needs a disposable device. Desktop Robot tests need a private display. The script uses Xvfb and Openbox on Linux when available. Inspect skip counts. Never seed a real profile.
 
 ## Module map
 

@@ -41,6 +41,27 @@ def verify_checkout(tree, primary, common):
     return admin
 
 
+def matches_index(path, index):
+    """Git status may miss nested metadata and case collisions. Check exact names on disk."""
+    expected = {item.split("\t", 1)[1] for item in index if item}
+    expected.add(".git")  # The linked checkout's verified registration file.
+
+    def fail(error):
+        raise error
+
+    for parent, directories, files in os.walk(path, onerror=fail, followlinks=False):
+        if ".git" in directories:
+            return False
+        root = Path(parent)
+        files.extend(name for name in directories if (root / name).is_symlink())
+        for name in files:
+            relative = (root / name).relative_to(path).as_posix()
+            if relative not in expected:
+                return False
+            expected.remove(relative)
+    return not expected
+
+
 def inspect_tree(tree, primary, current, common, base):
     path = Path(tree["worktree"])
     head = tree.get("HEAD", "")
@@ -79,6 +100,11 @@ def inspect_tree(tree, primary, current, common, base):
             kinds = {"??": "untracked files", "!!": "ignored files"}
             keep.extend(sorted({kinds.get(item[:2], "tracked changes")
                                 for item in status.split("\0") if item}))
+            if not keep and git("for-each-ref", "--format=%(refname)", "refs/worktree",
+                                "refs/bisect", "refs/rewritten", cwd=path):
+                keep.append("private worktree refs")
+            if not keep and not matches_index(path, index):
+                keep.append("disk contents differ from index")
         except (OSError, ValueError):
             keep.append("cannot verify checkout or registration")
         except RuntimeError as error:

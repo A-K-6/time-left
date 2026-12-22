@@ -2,7 +2,7 @@
 
 ## Stable GitHub release from a reviewed commit
 
-Use the [development setup](../README.md#build-and-test) on Linux with Xvfb. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep published tags and assets intact. This workflow creates a **new** stable release.
+Use the [development setup](../README.md#build-and-test) on Linux with Xvfb and Openbox. Review Android version/code, desktop version, Mac plist version/build and release notes together. Keep published tags and assets intact. This workflow creates a **new** stable release.
 
 The PM coordinates the [delivery record](delivery.md). Set `ITEM` to its name. Include `android`, `macos`, `linux` and `companions` in the plan alongside feature teams. Cover privacy, upgrades, versions and removal as well as the new behavior. Obtain source QA before promotion. Remote jobs, signing, pushes, tagging, publication and deployment each need explicit authority for their scope. One instruction can authorize several of them.
 

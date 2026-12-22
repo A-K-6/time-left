@@ -49,6 +49,6 @@ scripts/worktrees.py --retire "$BRANCH" --finished-at "$REVIEWED_SHA"
 scripts/worktrees.py
 ```
 
-The third command confirms the worker has finished and removes one clean, merged linked checkout. Use the full worker commit you reviewed, never a freshly substituted value. The script rechecks the registration, head, branch, ancestry and local files. It retains primary, current, public, detached, locked, dirty, ignored, unmerged and unverifiable checkouts. Git cannot make the final inspection and removal atomic. Never run this against a concurrent writer.
+The third command confirms the worker has finished and removes one clean, merged linked checkout. Use the full worker commit you reviewed, never a freshly substituted value. The script rechecks the registration, head, branch, ancestry and local files. It retains primary, current, public, detached, locked, dirty, ignored, unmerged and unverifiable checkouts. It also checks for private worktree refs and compares files on disk with the index to catch nested repositories and hidden files. Git cannot make the final inspection and removal atomic. Never run this against a concurrent writer.
 
 The branch and commits remain available for recovery. After verifying the result and confirming no owner needs the local branch, use `git branch -d -- "$BRANCH"` only for an authorized, merged task branch. Leave remote branches and stale registrations alone until reviewed separately. Never force a removal. Report the worktrees retired and give a reason and next action for each remaining task-owned checkout.

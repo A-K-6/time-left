@@ -17,6 +17,22 @@ import release
 
 
 class SelectionTest(GitFixture):
+    def test_window_manager_is_only_launched_inside_a_private_display(self):
+        for available, managed in (({"xvfb-run", "openbox", "xprop"}, True),
+                                   ({"xvfb-run"}, False), ({"openbox", "xprop"}, False)):
+            with self.subTest(available=available), patch.object(check.sys, "platform", "linux"), \
+                    patch.object(check.shutil, "which", side_effect=available.__contains__), \
+                    patch.object(subprocess, "run") as run, patch.object(check, "report"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                check.run(check.DESKTOP)
+                command = run.call_args.args[0]
+                env = run.call_args.kwargs["env"]
+                self.assertEqual("scripts/with-openbox.sh" in command, managed)
+                self.assertEqual(env.get("TIME_LEFT_TEST_WM"), "openbox" if managed else None)
+                if managed:
+                    self.assertEqual(command[0], "xvfb-run")
+                    self.assertLess(command.index("scripts/with-openbox.sh"), command.index("./gradlew"))
+
     def test_scopes(self):
         for paths, expected in [
             (["app/src/main/res/layout/a.xml"], check.ANDROID),

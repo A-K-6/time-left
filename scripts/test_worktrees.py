@@ -107,6 +107,37 @@ class WorktreesTest(GitFixture):
         self.assertIn(self.branch, self.git("worktree", "list", "--porcelain"))
         self.assertTrue(moved.is_dir())
 
+    def test_nested_repository_history_survives_clean_outer_status(self):
+        module = self.worker / "module"
+        module.mkdir()
+        (module / "file").write_text("tracked")
+        self.git("add", "module", cwd=self.worker)
+        self.git("commit", "-qm", "module", cwd=self.worker)
+        self.git("merge", "--ff-only", self.branch)
+        self.git("init", "-qb", "private", cwd=module)
+        self.git("add", "file", cwd=module)
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.org",
+                 "commit", "-qm", "local history", cwd=module)
+        self.assertEqual(self.git("status", "--porcelain", "--ignored", cwd=self.worker), "")
+        self.refuse(head=self.git("rev-parse", "HEAD"))
+        self.assertTrue((module / ".git").is_dir())
+
+    def test_case_collisions_hidden_from_status_are_retained(self):
+        extra = self.worker / ".GitIgnore"
+        if extra.exists():
+            self.skipTest("requires a case-sensitive filesystem")
+        self.git("config", "core.ignoreCase", "true")
+        extra.write_text("private change")
+        self.refuse()
+        self.assertEqual(extra.read_text(), "private change")
+
+    def test_private_worktree_refs_are_preserved(self):
+        ref = "refs/worktree/private"
+        sha = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "private")
+        self.git("update-ref", ref, sha, cwd=self.worker)
+        self.refuse()
+        self.assertEqual(self.git("rev-parse", ref, cwd=self.worker), sha)
+
 
 if __name__ == "__main__":
     unittest.main()

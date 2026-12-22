@@ -49,7 +49,13 @@ def run(tasks, *, plan=False, offline=False, release=False):
         cmd.append("--offline")
     env = os.environ.copy()
     if ":desktop:test" in tasks:
+        env.pop("TIME_LEFT_TEST_WM", None)
         if (release and plan) or (sys.platform.startswith("linux") and shutil.which("xvfb-run")):
+            if shutil.which("openbox") and shutil.which("xprop"):
+                env["TIME_LEFT_TEST_WM"] = "openbox"
+                cmd = ["scripts/with-openbox.sh", *cmd]
+            else:
+                print("Focus tests need a window manager. Install Openbox and xprop for the private display.")
             cmd = ["xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", *cmd]
             env["TIME_LEFT_GESTURE_TESTS"] = "1"
         elif release:

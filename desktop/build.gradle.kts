@@ -28,4 +28,5 @@ tasks.jar {
 tasks.test {
     inputs.property("gestures", providers.environmentVariable("TIME_LEFT_GESTURE_TESTS").orElse("0"))
     inputs.property("display", providers.environmentVariable("DISPLAY").map { it.isNotBlank() }.orElse(false))
+    inputs.property("windowManager", providers.environmentVariable("TIME_LEFT_TEST_WM").orElse("none"))
 }

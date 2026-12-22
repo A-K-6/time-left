@@ -106,7 +106,9 @@ Time Left keeps 30 days of saved screen time locally. The separate **System hist
 
 ## Build and test
 
-On the development branch use Python 3.9+, Git, JDK 17 and the checked-in wrapper. Set `JAVA_HOME` and `ANDROID_HOME` in your shell profile once. Put `$JAVA_HOME/bin` first on `PATH`. Share the SDK and Gradle user home (default `~/.gradle`) across trusted worktrees. Keep each checkout's `.gradle`, build outputs and local properties separate. Linux window and gesture tests use `xvfb` and `xauth`.
+On the development branch use Python 3.9+, Git, JDK 17 and the checked-in wrapper. Set `JAVA_HOME` and `ANDROID_HOME` in your shell profile once. Put `$JAVA_HOME/bin` first on `PATH`. Share the SDK and Gradle user home (default `~/.gradle`) across trusted worktrees. Keep each checkout's `.gradle`, build outputs and local properties separate.
+
+On Linux, install `xvfb`, `xauth`, `openbox` and `x11-utils` (for `xprop`). The check script starts a private display and window manager for keyboard focus and gestures. Its temporary configuration leaves Alt+drag and Alt+Escape available to the tests. Bare Xvfb can fail to return focus after a dialog closes.
 
 ```sh
 # Once with Android command-line tools on PATH
