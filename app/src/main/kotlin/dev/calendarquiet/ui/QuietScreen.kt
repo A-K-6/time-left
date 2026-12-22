@@ -11,6 +11,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +66,15 @@ private data class Access(val calendar: Boolean, val reminderAccess: ReminderNot
 fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Unit, openTimerRequest: Int = 0,
     openCalendarAt: Long? = null, onCalendarOpened: () -> Unit = {}) {
     val app = context.quietApp
+    // Android permits a 24-hour clock in a 12-hour locale and vice versa. Refresh once on
+    // resume or clock changes, off the UI thread, and share the formatter with every label.
+    val locale = LocalConfiguration.current.locales[0]
+    val clock by produceState(LocalCalendarTime.current, locale, revision) {
+        value = withContext(Dispatchers.IO) {
+            val skeleton = if (DateFormat.is24HourFormat(context)) "Hm" else "hm"
+            DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+        }
+    }
     var attempt by remember { mutableIntStateOf(0) }
     val startup by produceState<Result<Pair<List<Rule>, Updates>>?>(null, app, attempt) {
         value = null
@@ -95,7 +106,9 @@ fun QuietScreen(context: Context, revision: Int, onRequestAccess: (String) -> Un
             if (app.timers.nearby.enabled) runCatching { dev.calendarquiet.NearbyService.start(context) }
         }
     }
-    QuietContent(context, revision, onRequestAccess, openTimerRequest, openCalendarAt, onCalendarOpened, ready.first, ready.second)
+    CompositionLocalProvider(LocalCalendarTime provides clock) {
+        QuietContent(context, revision, onRequestAccess, openTimerRequest, openCalendarAt, onCalendarOpened, ready.first, ready.second)
+    }
 }
 
 @Composable
@@ -799,5 +812,9 @@ private fun ruleSummary(rule: Rule) = buildList {
     if (rule.reminderText.isNotBlank()) add("Reminder ${rule.reminderLeadMinutes} min before")
     if (rule.hiddenPackages.isNotEmpty()) add("Snooze ${rule.hiddenPackages.size} app(s)")
 }.joinToString(" · ")
-private fun formatTime(millis: Long): String = DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm")
-    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(millis))
+@Composable
+private fun formatTime(millis: Long): String {
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(millis).atZone(zone).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+    return "$day · ${LocalCalendarTime.current.calendarClock(millis, zone)}"
+}

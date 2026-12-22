@@ -1,9 +1,18 @@
 package dev.calendarquiet.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
@@ -25,16 +34,18 @@ internal fun CalendarSource.displayName() = name.ifBlank { account.ifBlank { "Un
 
 internal val ZoneOffset.gmtLabel get() = if (this == ZoneOffset.UTC) "GMT+00:00" else "GMT$this"
 
-internal fun calendarClock(at: Long, zone: ZoneId, gutter: Boolean = false): String {
+internal val LocalCalendarTime = compositionLocalOf { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
+
+internal fun DateTimeFormatter.calendarClock(at: Long, zone: ZoneId, gutter: Boolean = false): String {
     val instant = Instant.ofEpochMilli(at).atZone(zone)
-    val time = instant.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val time = instant.format(this)
     val offsets = zone.rules.getValidOffsets(instant.toLocalDateTime())
     if (offsets.size < 2) return time
     if (gutter) return if (instant.offset == offsets.first()) "$time\nFirst" else "$time\nSecond"
     return "$time ${instant.offset.gmtLabel}"
 }
 
-internal fun calendarPeriod(start: Long, end: Long, allDay: Boolean, zone: ZoneId, day: LocalDate? = null): String {
+internal fun DateTimeFormatter.calendarPeriod(start: Long, end: Long, allDay: Boolean, zone: ZoneId, day: LocalDate? = null): String {
     val local = if (allDay) ZoneOffset.UTC else zone
     val from = Instant.ofEpochMilli(start).atZone(local).toLocalDate()
     val to = Instant.ofEpochMilli(if (allDay) end - 1 else end).atZone(local).toLocalDate()
@@ -57,11 +68,66 @@ internal fun calendarPeriod(start: Long, end: Long, allDay: Boolean, zone: ZoneI
 internal fun CalendarRow(event: CalendarEvent, source: CalendarSource?, date: LocalDate, onSelect: () -> Unit) {
     Surface(onClick = onSelect, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            val time = calendarPeriod(event.start, event.end, event.allDay, ZoneId.systemDefault(), date)
+            val time = LocalCalendarTime.current.calendarPeriod(event.start, event.end, event.allDay, ZoneId.systemDefault(), date)
             Text(listOfNotNull(time, source?.displayName()).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(event.displayTitle, style = MaterialTheme.typography.bodyMedium)
             if (event.declined) Text("Declined", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+internal fun AllDayRow(events: List<CalendarEvent>, sources: Map<Long, CalendarSource>, selected: CalendarEvent?,
+    zone: ZoneId, onEvent: (CalendarEvent) -> Unit, onOverflow: () -> Unit) {
+    val clock = LocalCalendarTime.current
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val gap = 8.dp
+    val ordered = remember(events, selected) {
+        if (selected == null || selected !in events) events else listOf(selected) + (events - selected)
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+        Text("All day", style = MaterialTheme.typography.labelMedium)
+        BoxWithConstraints(Modifier.weight(1f)) {
+            // Reserve overflow before each non-final chip. Stop measuring at the first one
+            // that won't fit, even on calendars containing hundreds of all-day events.
+            val widths = remember(ordered, maxWidth, style, measurer, density) {
+                fun width(label: String) = with(density) {
+                    // The two padding edges round independently at fractional densities.
+                    (measurer.measure(label, style, softWrap = false, maxLines = 1).size.width + 1).toDp()
+                }
+                val more = (width("+${ordered.size}") + 16.dp).coerceAtLeast(64.dp)
+                var left = maxWidth
+                buildList {
+                    for ((index, event) in ordered.withIndex()) {
+                        val room = if (index == ordered.lastIndex) left else left - gap - more
+                        val chip = (width(event.displayTitle) + 24.dp).coerceIn(64.dp, 208.dp)
+                        if (isNotEmpty() && chip > room) break
+                        add(chip.coerceAtMost(room).coerceAtLeast(48.dp))
+                        left -= chip + gap
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                widths.forEachIndexed { index, width ->
+                    val event = ordered[index]
+                    val source = sources[event.calendarId]?.displayName()
+                    val time = clock.calendarPeriod(event.start, event.end, true, zone)
+                    OutlinedButton(onClick = { onEvent(event) }, modifier = Modifier.width(width)
+                        .semantics { contentDescription = listOfNotNull(source, time).joinToString(", ") },
+                        border = if (selected == event) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                            else ButtonDefaults.outlinedButtonBorder(),
+                        contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Text(event.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (widths.size < events.size) TextButton(onClick = onOverflow, modifier = Modifier.semantics {
+                    contentDescription = "Show all ${events.size} all-day events"
+                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+${events.size - widths.size}") }
+            }
         }
     }
 }

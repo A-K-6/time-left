@@ -12,11 +12,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -30,12 +33,34 @@ import dev.calendarquiet.quietApp
 import kotlinx.coroutines.delay
 import java.time.*
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+
+@Composable
+internal fun PlannedSlotMessage(slot: PlannedSlot, modifier: Modifier, onView: () -> Unit, onDismiss: () -> Unit) {
+    val date = slot.date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+    val time = if (slot.allDay) "" else " · ${LocalCalendarTime.current.calendarClock(slot.start, slot.zone)}"
+    BoxWithConstraints(modifier.widthIn(max = 560.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Snackbar(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            actionOnNewLine = maxWidth < 320.dp * LocalDensity.current.fontScale,
+            action = {
+                TextButton(onClick = onView, colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.inversePrimary)) {
+                    Text(if (slot.allDay) "View day" else "View time")
+                }
+            },
+            dismissAction = {
+                IconButton(onClick = onDismiss) {
+                    Icon(painterResource(R.drawable.ic_plus_outline), "Dismiss planned slot", Modifier.size(28.dp).rotate(45f))
+                }
+            }) {
+            Text("Planned for $date$time")
+        }
+    }
+}
 
 @Composable
 internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: ZoneId) {
     Text(event.displayTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-    Text(calendarPeriod(event.start, event.end, event.allDay, zone), style = MaterialTheme.typography.bodyMedium)
+    Text(LocalCalendarTime.current.calendarPeriod(event.start, event.end, event.allDay, zone), style = MaterialTheme.typography.bodyMedium)
     if (source != null) {
         val label = listOf(source.displayName(), source.sourceLabel, source.account).filter { it.isNotBlank() }.distinct()
         Text(label.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
@@ -83,7 +108,7 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
         }
         if (active == null && current && !event.declined && !event.allDay && now in event.start until event.end) {
             TextButton(onClick = onCountdown, enabled = enabled) {
-                Text("Count down to ${calendarClock(event.end, original.zone)}")
+                Text("Count down to ${LocalCalendarTime.current.calendarClock(event.end, original.zone)}")
             }
         }
         HorizontalDivider()
@@ -155,7 +180,7 @@ private fun FocusAction(original: Occurrence, available: List<CalendarEvent>?, p
             maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 16.sp))
     }
     val whenText = if (offer.timing == FocusTiming.BEFORE) "Before this event" else "Starts now"
-    Text("$whenText · Ends ${calendarClock(now + offer.minutes * MINUTE, original.zone)}",
+    Text("$whenText · Ends ${LocalCalendarTime.current.calendarClock(now + offer.minutes * MINUTE, original.zone)}",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -175,7 +200,7 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
     val time = target.time
     val offsets = target.offsets(zone)
     val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
-    val timeFormat = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    val timeFormat = LocalCalendarTime.current
     val colors = MaterialTheme.colorScheme
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (grid) 12.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp)) {
@@ -206,9 +231,9 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
             if (span != null) {
                 val end = Instant.ofEpochMilli(span.end).atZone(zone).toLocalDate()
                 val summary = when {
-                    span.allDay -> calendarPeriod(span.start, span.end, true, zone, date)
-                    end != date -> "Ends ${end.format(dayFormat)} · ${calendarClock(span.end, zone)}"
-                    else -> "Ends ${calendarClock(span.end, zone)}"
+                    span.allDay -> timeFormat.calendarPeriod(span.start, span.end, true, zone, date)
+                    end != date -> "Ends ${end.format(dayFormat)} · ${timeFormat.calendarClock(span.end, zone)}"
+                    else -> "Ends ${timeFormat.calendarClock(span.end, zone)}"
                 }
                 Text(summary, style = MaterialTheme.typography.bodyMedium)
             }
@@ -232,7 +257,7 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
             Text(if (conflicts.allDay == 1) "1 busy all-day event" else "${conflicts.allDay} busy all-day events",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        val hint = if (grid && time != null) "Tap the grid to change the start. " else ""
+        val hint = if (grid && time != null) "Tap a time on the grid. " else ""
         Text("${hint}Choose a calendar at review. Guests aren’t copied.",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (error != null) ActionError(error, onRefresh)

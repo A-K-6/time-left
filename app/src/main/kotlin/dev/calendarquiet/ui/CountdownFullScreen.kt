@@ -46,9 +46,10 @@ internal fun CountdownFullScreen(timer: Countdown, boot: Int, foreground: Boolea
             onDispose { view.keepScreenOn = false }
         }
         BackHandler { onClose() }
-        val endLabel = remember(timer, environmentRevision) {
-            dayTime(timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot), LocalDate.now())
+        val end = remember(timer, environmentRevision) {
+            timer.finishTime(System.currentTimeMillis(), SystemClock.elapsedRealtime(), boot)
         }
+        val endLabel = dayTime(end, LocalDate.now())
         val accent = if (timer.kind == TimerKind.BREAK || timer.kind == TimerKind.LONG_BREAK) NightColors.tertiary else NightColors.primary
         val muted = NightColors.onSurfaceVariant
         Surface(Modifier.fillMaxSize(), color = NightColors.background, contentColor = NightColors.onSurface) {

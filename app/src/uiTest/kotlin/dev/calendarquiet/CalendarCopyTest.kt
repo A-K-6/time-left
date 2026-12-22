@@ -9,8 +9,10 @@ import dev.calendarquiet.ui.calendarPeriod
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.*
+import java.time.format.DateTimeFormatter
 
 class CalendarCopyTest {
+    private val clock = DateTimeFormatter.ofPattern("HH:mm")
     private val zone = ZoneId.of("America/New_York")
     private fun at(iso: String) = Instant.parse(iso).toEpochMilli()
     private fun event(iso: String, duration: Long = 75 * MINUTE) =
@@ -29,7 +31,7 @@ class CalendarCopyTest {
         val span = CopyTarget.nextDay(overnight, zone).resolve(overnight, zone)!!
         assertEquals(at("2026-03-08T04:30:00Z"), span.start)
         assertEquals(at("2026-03-08T09:30:00Z"), span.end)
-        assertTrue(calendarPeriod(span.start, span.end, false, zone).contains("Mar 8"))
+        assertTrue(clock.calendarPeriod(span.start, span.end, false, zone).contains("Mar 8"))
     }
 
     @Test fun fallOverlapRequiresAnExplicitOffsetAndEachGridSlotRoundTrips() {
@@ -41,11 +43,11 @@ class CalendarCopyTest {
             val resolved = target.copy(offset = offset).resolve(original, zone)!!
             assertEquals(at("2026-11-01T05:30:00Z") + i * HOUR, resolved.start)
             assertEquals(resolved, CopyTarget.atSlot(resolved.start, zone).resolve(original, zone))
-            assertTrue(calendarPeriod(resolved.start, resolved.end, false, zone).contains(offset.toString()))
+            assertTrue(clock.calendarPeriod(resolved.start, resolved.end, false, zone).contains(offset.toString()))
         }
         assertNull(target.copy(offset = ZoneOffset.UTC).resolve(original, zone))
         val london = ZoneId.of("Europe/London")
-        assertTrue(calendarClock(at("2026-10-25T01:30:00Z"), london).endsWith("GMT+00:00"))
+        assertTrue(clock.calendarClock(at("2026-10-25T01:30:00Z"), london).endsWith("GMT+00:00"))
     }
 
     @Test fun allDayUsesUtcDatesAndOnlyBusyAcceptedOverlapsConflict() {
