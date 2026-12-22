@@ -7,7 +7,7 @@ import org.junit.Test
 import java.text.Bidi
 
 class CalendarTitleTextTest {
-    private fun assertReadable(prefix: String, token: String) {
+    private fun assertReadable(prefix: String, token: String, isolate: Boolean = true) {
         val raw = prefix + token
         val display = calendarTitleText(raw)
         val first = display.indexOf(token)
@@ -18,7 +18,8 @@ class CalendarTitleTextTest {
         Bidi.reorderVisually(levels, 0, order, 0, order.size)
         val visible = order.filter { it in first until first + token.length }.map { display[it] }
         assertEquals(token, visible.joinToString(""))
-        assertEquals(prefix + "\u2066" + token + "\u2069", display)
+        if (isolate) assertEquals(prefix + "\u2066" + token + "\u2069", display)
+        else assertSame(raw, display)
     }
 
     @Test fun mixedTitleKeepsRangeInReadingOrder() {
@@ -27,6 +28,20 @@ class CalendarTitleTextTest {
 
     @Test fun persianPrefixKeepsAllDateComponentsInReadingOrder() {
         assertReadable("نسخه ", "2026-12-24")
+    }
+
+    @Test fun persianDigitsKeepTheirIdentifierOrder() {
+        assertReadable("طرح و مرور برنامه · ", "۲۴-۲")
+        assertReadable("جلسه ", "۱۲-۳")
+        assertReadable("جلسه ", "۱۲-3")
+    }
+
+    @Test fun persianDateKeepsItsYearMonthDayOrder() {
+        assertReadable("نسخه ", "۱۴۰۵-۱۰-۰۱")
+    }
+
+    @Test fun leftToRightTitlesAlreadyDisplayBothDigitSetsInOrder() {
+        for (token in listOf("24-2", "۲۴-۲", "۱۴۰۵-۱۰-۰۱")) assertReadable("Notes ", token, isolate = false)
     }
 
     @Test fun onlyAffectedTokensAreIsolatedAndRepeatedFormattingIsStable() {
@@ -39,7 +54,7 @@ class CalendarTitleTextTest {
     @Test fun unaffectedAndAlreadyIsolatedTitlesReuseTheOriginalString() {
         for (title in listOf("", "Planning 24-2", "مرور برنامه", "نسخه 24/2", "یادداشت 42",
             "جلسه · Room 12-3", "نسخه \u20662026-12-24\u2069", "طرح و مرور · 1 - 2",
-            "جلسه ۱۲-۳", "جلسه 1–9", "جلسه 1--9", "جلسه\n12-3", "שלום 3-4")) {
+            "جلسه \u2066۱۲-۳\u2069", "جلسه 1–9", "نسخه ۲۴–۲", "جلسه 1--9", "جلسه\n12-3", "שלום 3-4")) {
             assertSame(title, calendarTitleText(title))
         }
     }

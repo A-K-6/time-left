@@ -1,6 +1,9 @@
 package dev.calendarquiet.core
 
-/** Display only. After an Arabic letter, bidi layout can reverse the parts of an ASCII date or range. */
+// ASCII and Persian digits share the European Number bidi class. Arabic-Indic digits do not.
+private fun Char.isTitleDigit() = this in '0'..'9' || this in '\u06F0'..'\u06F9'
+
+/** Display only. After an Arabic letter, bidi layout can reverse hyphenated numeric identifiers. */
 fun calendarTitleText(title: String): String {
     if ('-' !in title) return title
     var arabic = false
@@ -14,12 +17,12 @@ fun calendarTitleText(title: String): String {
             code in 0x2066..0x2068 -> isolateDepth++ // LRI, RLI, FSI
             code == 0x2069 && isolateDepth > 0 -> isolateDepth--
             isolateDepth > 0 -> Unit
-            arabic && title[i] in '0'..'9' -> {
+            arabic && title[i].isTitleDigit() -> {
                 val start = i
                 var hyphenated = false
                 while (i < title.length) {
-                    if (title[i] == '-' && i + 1 < title.length && title[i + 1] in '0'..'9') hyphenated = true
-                    else if (title[i] !in '0'..'9') break
+                    if (title[i] == '-' && i + 1 < title.length && title[i + 1].isTitleDigit()) hyphenated = true
+                    else if (!title[i].isTitleDigit()) break
                     i++
                 }
                 if (hyphenated) {
