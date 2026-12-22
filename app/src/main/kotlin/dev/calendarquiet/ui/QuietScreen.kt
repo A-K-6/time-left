@@ -526,7 +526,7 @@ private fun SchedulePage(status: AutomationStatus, enabled: Boolean, exact: Bool
         }
         items(status.upcoming, key = { "${it.reminderKey}:${it.rule.id}" }) { session ->
             OutlinedCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(session.event.title, style = MaterialTheme.typography.titleMedium)
+                CalendarTitle(session.event.title, style = MaterialTheme.typography.titleMedium)
                 Text("${formatTime(session.event.start)} – ${formatTime(session.end)}")
                 Text("${session.rule.name} · ${ruleSummary(session.rule)}", style = MaterialTheme.typography.bodySmall)
                 if (status.active.any { it.reminderKey == session.reminderKey }) Text("Active now", color = MaterialTheme.colorScheme.primary)

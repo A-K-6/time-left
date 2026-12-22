@@ -11,13 +11,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
+import dev.calendarquiet.core.calendarTitleText
 import java.text.Bidi
 import java.time.Instant
 import java.time.LocalDate
@@ -28,6 +33,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 internal val CalendarEvent.displayTitle get() = title.ifBlank { "Untitled event" }
+
+// Directional isolates belong to the drawn text only. Accessibility keeps the original title.
+@Composable
+internal fun CalendarTitle(title: String, modifier: Modifier = Modifier, style: TextStyle,
+    maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip,
+    textDecoration: TextDecoration? = null, onTextLayout: ((TextLayoutResult) -> Unit)? = null) {
+    val display = remember(title) { calendarTitleText(title) }
+    val label = if (display == title) modifier else modifier.semantics { text = AnnotatedString(title) }
+    Text(display, label, style = style, maxLines = maxLines, overflow = overflow,
+        textDecoration = textDecoration, onTextLayout = onTextLayout)
+}
 
 // Mirror the controls but let each calendar label choose its own reading direction.
 // Numeric clock ranges need a left-to-right fallback when there is no strong character.
@@ -99,7 +115,7 @@ internal fun CalendarRow(event: CalendarEvent, source: CalendarSource?, date: Lo
             val label = if (event.allDay) time else time.clocksBeside(calendar)
             Text(listOfNotNull(label, calendar).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Text(event.displayTitle, style = MaterialTheme.typography.bodyMedium)
+            CalendarTitle(event.displayTitle, style = MaterialTheme.typography.bodyMedium)
             if (event.declined) Text("Declined", style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -132,7 +148,7 @@ internal fun AllDayRow(events: List<CalendarEvent>, sources: Map<Long, CalendarS
                 buildList {
                     for ((index, event) in ordered.withIndex()) {
                         val room = if (index == ordered.lastIndex) left else left - gap - more
-                        val chip = (width(event.displayTitle) + 24.dp).coerceIn(64.dp, 208.dp)
+                        val chip = (width(calendarTitleText(event.displayTitle)) + 24.dp).coerceIn(64.dp, 208.dp)
                         if (isNotEmpty() && chip > room) break
                         add(chip.coerceAtMost(room).coerceAtLeast(48.dp))
                         left -= chip + gap
@@ -149,7 +165,7 @@ internal fun AllDayRow(events: List<CalendarEvent>, sources: Map<Long, CalendarS
                         border = if (selected == event) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                             else ButtonDefaults.outlinedButtonBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Text(event.displayTitle, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        CalendarTitle(event.displayTitle, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (widths.size < events.size) TextButton(onClick = onOverflow, modifier = Modifier.semantics {

@@ -344,7 +344,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, r
             Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Text("Starts before your focus ends · ${dayTime(conflict.start, date)}", style = MaterialTheme.typography.labelLarge)
-                    Text(conflict.title.ifBlank { "Upcoming event" }, style = MaterialTheme.typography.bodyMedium,
+                    CalendarTitle(conflict.title.ifBlank { "Upcoming event" }, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
