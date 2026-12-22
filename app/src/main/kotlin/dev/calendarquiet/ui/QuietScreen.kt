@@ -122,6 +122,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
     val deviceHeading by context.quietApp.timers.deviceHeading.collectAsState()
     val calendarCache = context.quietApp.uiCalendars
     val revokedAt by calendarCache.revokedAt.collectAsState()
+    val directoryRevision by calendarCache.directoryRevision.collectAsState()
     val status by automation.status.collectAsState()
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
@@ -141,7 +142,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
         if (destination == 2) interruptedPage = null
         page = destination
     }
-    var calendars by remember(revokedAt) { mutableStateOf(calendarCache.peekSources().orEmpty()) }
+    var calendars by remember(revokedAt, directoryRevision) { mutableStateOf(calendarCache.peekSources().orEmpty()) }
     var calendarRevision by remember { mutableIntStateOf(0) }
     var choosingCalendars by rememberSaveable { mutableStateOf(false) }
     var calendarLoading by remember { mutableStateOf(false) }
@@ -232,7 +233,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             if (page == 1) error = "Couldn’t verify this calendar. Check access and refresh."
         }
     }
-    LaunchedEffect(revision, calendarRevision, access.calendar, revokedAt) {
+    LaunchedEffect(revision, calendarRevision, access.calendar, revokedAt, directoryRevision) {
         lifecycle.withVisibleUi {
             calendarError = null
             if (!access.calendar) { calendars = emptyList(); calendarLoading = false; return@withVisibleUi }
@@ -388,6 +389,7 @@ private fun QuietContent(context: Context, revision: Int, onRequestAccess: (Stri
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
+                        if (ids != selectedCalendars) calendarCache.selectionChanging()
                         context.quietApp.timers.selectCalendars(ids)
                         if (automation.store.eventReminders.enabled) automation.reconcile()
                     }

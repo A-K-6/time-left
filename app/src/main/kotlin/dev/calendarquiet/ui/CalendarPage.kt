@@ -61,6 +61,7 @@ import dev.calendarquiet.core.EventFocus
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.data.Occurrence
 import dev.calendarquiet.data.isUniqueIn
+import dev.calendarquiet.data.sameIdentity
 import dev.calendarquiet.ui.CalendarActions.Action
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.CancellationException
@@ -269,7 +270,8 @@ internal fun CalendarPage(
     }
     @Composable fun details(wide: Boolean) {
         if (selected == null || target != null) return
-        val current = ready && selected.event.isUniqueIn(dayEvents) && selected.source in calendars
+        val source = calendars.singleOrNull { selected.source.sameIdentity(it) }
+        val current = ready && selected.event.isUniqueIn(dayEvents) && source != null
         val available = if (current && timerState.active == null) {
             if (now >= calendarWindow.from && now + 4 * HOUR <= calendarWindow.until) monthEvents
             else {
@@ -291,7 +293,7 @@ internal fun CalendarPage(
                 onClose = actions::back, onCopy = { actions.place(CopyTarget.nextDay(selected.event, zone)) },
                 onEdit = { perform(Action.EDIT) }, onStart = { perform(Action.FOCUS, it) },
                 onCountdown = { perform(Action.COUNTDOWN) }, onViewTimer = onOpenTimer, onRefresh = ::refresh) {
-                QuietRules(selected.event, selected.source, rules, enabled, status, now, zone,
+                QuietRules(selected.event, source, rules, enabled, status, now, zone,
                     snoozeAccess, reminderAccess, onEditRule)
             }
         }

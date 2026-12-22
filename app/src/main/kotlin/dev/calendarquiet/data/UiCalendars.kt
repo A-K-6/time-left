@@ -26,8 +26,11 @@ internal fun CalendarEvent.isUniqueIn(events: List<CalendarEvent>) = events.sing
     it.calendarId == calendarId && it.id == id && it.start == start
 } == this
 
+/** Explicit selections may keep ordinary reminders when a calendar stops being visible or synced. */
+data class CalendarLoss(val removed: Set<Long>, val quietOnly: Set<Long>)
+
 /** UI-only snapshots. Automation always reads the provider directly. */
-class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: (Set<Long>?) -> Unit = {}) {
+class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: (CalendarLoss?) -> Unit = {}) {
     private val snapshots = CalendarSnapshots()
     private val reads = Mutex()
 
@@ -35,6 +38,8 @@ class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: 
     internal val editableIds = editable.asStateFlow()
     private val lastRevocation = MutableStateFlow(-1L)
     internal val revokedAt = lastRevocation.asStateFlow()
+    private val directoryChanges = MutableStateFlow(0L)
+    internal val directoryRevision = directoryChanges.asStateFlow()
 
     fun invalidate() = synchronized(snapshots) {
         snapshots.invalidate()
@@ -42,16 +47,23 @@ class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: 
     }
     internal fun generation() = snapshots.generation()
 
+    // Keep windows scoped to one selection. A previous selection may subsequently lose a source.
+    internal fun selectionChanging() = synchronized(snapshots) {
+        val sources = snapshots.sources()
+        snapshots.invalidate()
+        if (sources != null) snapshots.storeSources(generation(), sources)
+    }
+
     // Unlike a routine refresh, confirmed access loss must also discard remembered UI rows.
     // An action on an older snapshot cannot evict a newer one.
-    private fun revokeLocked(directory: CalendarDirectory? = null, lostIds: Set<Long>? = null) {
+    private fun revokeLocked(directory: CalendarDirectory? = null, loss: CalendarLoss? = null) {
         invalidate()
         val token = generation()
         if (directory != null) {
             snapshots.storeSources(token, directory.sources)
             editable.value = directory.editableIds
         }
-        onRevoked(lostIds)
+        onRevoked(loss)
         lastRevocation.value = token
     }
 
@@ -102,26 +114,44 @@ class UiCalendars(private val provider: DeviceCalendars, private val onRevoked: 
         requireEdit: Boolean = false) =
         withContext(Dispatchers.IO) {
             check(isCurrent(token))
+            val before = snapshots.sources().orEmpty()
             val directory = readCurrent(token) { provider.directory() }
             val sources = directory.sources
             val selected = selectCalendarSources(sources, original.selectedIds)
-            val byId = selected.groupBy(CalendarSource::id)
+            val byId = sources.groupBy(CalendarSource::id)
+            val previous = selectCalendarSources(before, original.selectedIds)
             // A missed change can revoke an advertised shortcut. Only a full refresh grants new ones.
             synchronized(snapshots) {
-                check(token == generation())
-                val previous = selectCalendarSources(snapshots.sources().orEmpty(), original.selectedIds)
-                val lost = previous.filterNot { it.sameIdentity(byId[it.id]?.singleOrNull()) }
-                if (lost.isNotEmpty()) {
-                    revokeLocked(directory, lost.map { it.id }.toSet())
-                    error("Calendar changed. Refresh and try again.")
+                check(token == generation() && before == snapshots.sources().orEmpty())
+                // The picker sees every identity. Quiet follows defaults even with a narrower Timer selection.
+                val removed = mutableSetOf<Long>()
+                val quietOnly = mutableSetOf<Long>()
+                for (old in before) {
+                    val current = byId[old.id]?.singleOrNull()
+                    if (!old.sameIdentity(current)) removed.add(old.id)
+                    else if (old.includedByDefault && current?.includedByDefault != true) {
+                        if (original.selectedIds == null) removed.add(old.id) else quietOnly.add(old.id)
+                    }
+                }
+                if (removed.isNotEmpty() || quietOnly.isNotEmpty()) {
+                    val loss = CalendarLoss(removed, quietOnly)
+                    if (previous.any { it.id in removed }) {
+                        revokeLocked(directory, loss)
+                        error("Calendar changed. Refresh and try again.")
+                    }
+                    // Refresh picker labels without invalidating the valid action in progress.
+                    snapshots.storeSources(token, sources)
+                    directoryChanges.value++
+                    if (before.any { it.includedByDefault && (it.id in removed || it.id in quietOnly) }) onRevoked(loss)
                 }
                 editable.value = editable.value.intersect(directory.editableIds)
                 check(!requireEdit || original.event.calendarId in editable.value)
             }
-            check(byId[original.event.calendarId]?.singleOrNull() == original.source)
+            check(original.source.sameIdentity(selected.singleOrNull { it.id == original.event.calendarId }))
             val busy = if (availability != null) {
                 check(availability.selectedIds == original.selectedIds)
-                check(selected.toSet() == selectCalendarSources(snapshots.sources().orEmpty(), original.selectedIds).toSet())
+                // Every previous identity survived. Do not silently widen the approved busy window.
+                check(selected.size == previous.size)
                 readCurrent(token) { provider.events(availability.from, availability.until, original.selectedIds, sources) }
             } else emptyList()
             // Validate a live event against the very same rows that establish its free window.

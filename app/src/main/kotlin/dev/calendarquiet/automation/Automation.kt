@@ -8,6 +8,7 @@ import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.RuleEngine
 import dev.calendarquiet.core.Session
 import dev.calendarquiet.core.selectCalendarSources
+import dev.calendarquiet.data.CalendarLoss
 import dev.calendarquiet.data.DeviceCalendars
 import dev.calendarquiet.data.EventReminderSettings
 import dev.calendarquiet.data.Store
@@ -54,12 +55,16 @@ class Automation(private val context: Context) {
     internal fun snoozeDeadline(packageName: String): Long? =
         if (canRunRules) snoozeWindows[packageName] else null
 
-    internal suspend fun calendarsRevoked(lostIds: Set<Long>?) {
+    internal suspend fun calendarsRevoked(loss: CalendarLoss?) {
         publication.withLock {
             sourceGeneration++
             snoozeWindows = emptyMap()
-            mutableStatus.value = AutomationStatus(loading = true)
-            reminders.clearRevoked(lostIds)
+            val current = mutableStatus.value
+            fun retained(session: Session) = loss != null && session.event.calendarId !in loss.removed &&
+                session.event.calendarId !in loss.quietOnly
+            mutableStatus.value = AutomationStatus(loading = true,
+                active = current.active.filter(::retained), upcoming = current.upcoming.filter(::retained))
+            reminders.clearRevoked(loss)
         }
         // Permission loss also needs the normal scheduler and notification cleanup.
         reconcile()
