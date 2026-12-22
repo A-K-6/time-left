@@ -209,6 +209,49 @@ class EventReminderDeliveryTest {
         assertEquals(ledger, delivered())
     }
 
+    @Test fun otherQuietSourceExplicitSelectionKeepsOrdinaryReminderWhenSyncStops() = runBlocking {
+        val cache = app.uiCalendars
+        val sources = cache.sources()
+        val ids = setOf(1L, 2L)
+        app.timers.selectCalendars(ids)
+        val work = event.copy(start = System.currentTimeMillis() - MINUTE, description = "#focus")
+        val personal = work.copy(calendarId = 2, id = 42, title = "Personal")
+        val ordinary = work.copy(id = 43, title = "Ordinary", description = "")
+        val rule = automation.store.rules().single().copy(reminderLeadMinutes = 0)
+        provider.events = listOf(work, personal, ordinary)
+        automation.store.saveRules(listOf(rule))
+        automation.setEnabled(true)
+        automation.setEventReminders(enabled.copy(leadMinutes = 0))
+        val kept = setOf(Session(rule, personal).reminderKey, EventReminders.key(ordinary))
+        assertEquals(kept + Session(rule, work).reminderKey, active().map { it.tag }.toSet())
+        val receipts = delivered()
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        provider.rejectWindow = { from, until ->
+            if (until - from > 2 * 24 * 60 * MINUTE) {
+                held.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            false
+        }
+        try {
+            provider.workSynced = false
+            val original = Occurrence(personal, sources.single { it.id == 2L }, ids, ZoneId.systemDefault())
+            cache.verify(original, cache.generation())
+            assertTrue("Quiet did not reconcile after verified sync loss", held.await(2, TimeUnit.SECONDS))
+            assertEquals(personal, automation.status.value.active.single().event)
+            assertEquals(kept, active().map { it.tag }.toSet())
+        } finally { release.countDown() }
+        withTimeout(2_000) { automation.status.first { !it.loading } }
+        assertEquals(kept, active().map { it.tag }.toSet())
+        // The custom alert already covered this instant. Record the ordinary receipt without reposting.
+        assertEquals(receipts + (EventReminders.key(work) to work.end), delivered())
+        val source = cache.sources().single { it.id == 1L }
+        assertFalse(source.syncEnabled)
+        val prior = sources.single { it.id == 1L }
+        assertTrue(cache.verify(Occurrence(ordinary, prior, ids, ZoneId.systemDefault()), cache.generation()).isEmpty())
+    }
+
     @Test fun offByDefaultThenOnlyBusySelectedOccurrencesSurviveWithoutQuietRules() = runBlocking {
         automation.reconcile()
         assertEquals(0, provider.reads)

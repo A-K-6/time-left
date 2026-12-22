@@ -18,12 +18,14 @@ import dev.calendarquiet.core.EventReminder
 import dev.calendarquiet.core.EventReminders
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.Session
+import dev.calendarquiet.data.CalendarLoss
 import java.util.concurrent.ConcurrentHashMap
 
 class ReminderNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
-    // Platform tags for ordinary reminders are opaque. Keep only the source ID for live alerts.
-    private val postedSources = ConcurrentHashMap<String, Long>()
+    // Platform tags are opaque. A visibility change can retire Quiet but keep an ordinary alert.
+    private data class Source(val id: Long, val quiet: Boolean)
+    private val postedSources = ConcurrentHashMap<String, Source>()
     enum class Access { READY, APP_BLOCKED, CHANNEL_BLOCKED }
 
     fun access(): Access = when {
@@ -96,7 +98,7 @@ class ReminderNotifications(private val context: Context) {
             .build()
         return try {
             manager.notify(key, ID, notification)
-            if (key != TEST) postedSources[key] = event.calendarId
+            if (key != TEST) postedSources[key] = Source(event.calendarId, template != null)
             true
         } catch (_: SecurityException) {
             // Access changed between the check and Android accepting the notification.
@@ -109,11 +111,12 @@ class ReminderNotifications(private val context: Context) {
         manager.cancel(key, ID)
     }
 
-    internal fun clearRevoked(lostIds: Set<Long>?) {
+    internal fun clearRevoked(loss: CalendarLoss?) {
         for (notice in manager.activeNotifications) {
             if (notice.id != ID || notice.notification.channelId != CHANNEL || notice.tag == TEST) continue
             val source = postedSources[notice.tag]
-            if (lostIds == null || source == null || source in lostIds) dismiss(notice.tag)
+            if (loss == null || source == null || source.id in loss.removed ||
+                (source.quiet && source.id in loss.quietOnly)) dismiss(notice.tag)
         }
     }
 
@@ -131,7 +134,7 @@ class ReminderNotifications(private val context: Context) {
                 val content = event.content(template)
                 if (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == content.title &&
                     extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == content.detail) {
-                    postedSources[key] = event.calendarId
+                    postedSources[key] = Source(event.calendarId, template != null)
                     stale.remove(key)
                 }
             }

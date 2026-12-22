@@ -16,6 +16,7 @@ import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
 import dev.calendarquiet.core.selectCalendarSources
+import dev.calendarquiet.data.DeviceCalendars
 import dev.calendarquiet.ui.CalendarActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -223,6 +224,94 @@ class CalendarAgendaCountdownTest : CalendarActivityFixture() {
     @Test fun quietSchedulePreservesAuthorizedDataOnTransientFailure() = checkQuietSchedule("transient", revoked = false) {
         unavailable = true
     }
+
+    // Quiet follows the default-visible directory even when Calendar only shows Personal.
+    // A successful review of Personal can be the first directory read that observes Work's loss.
+    private fun checkOtherQuietSource(reason: String, change: ReminderCalendars.() -> Unit) {
+        val work = live.copy(description = "#focus", start = now - MINUTE)
+        val personal = work.copy(id = 58, calendarId = 2, title = "Personal planning")
+        val automation = app.automation
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        fun reminders() = notifications.activeNotifications.filter { it.notification.category == Notification.CATEGORY_REMINDER }
+            .map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        automation.store.saveRules(listOf(automation.store.rules().single().copy(reminderLeadMinutes = 0)))
+        runBlocking { timers.selectCalendars(setOf(2L)) }
+        connect(listOf(work, personal)) { workAccount = owner }
+        ui.waitUntil(5_000) { exists(countdown and isEnabled()) }
+        ui.onNodeWithText(personal.title).assertIsDisplayed()
+        ui.onNodeWithText(work.title).assertDoesNotExist()
+        tap("Rules")
+        ui.onNodeWithContentDescription("Quiet automation").assertIsOff().performTouchInput { click() }
+        ui.waitUntil(5_000) { automation.status.value.active.size == 2 }
+        assertEquals(setOf(work, personal), automation.status.value.active.map { it.event }.toSet())
+        assertEquals(2, reminders().size)
+        assertTrue(reminders().any { work.title in it })
+        val receipts = automation.store.delivered(now)
+        switchTab(calendar = true)
+        ui.waitUntil(5_000) { exists(block(personal.title)) }
+        ui.onNode(block(personal.title)).assertIsDisplayed().performTouchInput { click() }
+        tap("Copy to…")
+        ui.waitUntil(5_000) { exists(review and isEnabled()) }
+        val actions = ui.runOnIdle { ViewModelProvider(ui.activity)[CalendarActions::class.java] }
+        val draft = requireNotNull(actions.target)
+        assertEquals(setOf(2L), actions.selected?.selectedIds)
+        assertEquals(owner, requireNotNull(app.uiCalendars.peekSources()).single { it.id == 1L }.account)
+        provider.change()
+        val reads = DeviceCalendars.sourceReads.get()
+        performCalendar(review)
+        val insert = singleIntent()
+        assertTrue("Review must read the changed directory", DeviceCalendars.sourceReads.get() > reads)
+        assertEquals(Intent.ACTION_INSERT, insert.action)
+        assertEquals(personal.title, insert.getStringExtra(CalendarContract.Events.TITLE))
+        assertEquals(personal, actions.selected?.event)
+        assertEquals(draft, actions.target)
+        tap("Setup")
+        ui.onNodeWithText("Choose calendars").performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        ui.onNodeWithText("Personal").assertIsDisplayed().assertIsOn()
+        // The picker may still show a hidden source for explicit selection, but must mark it hidden.
+        val oldOwner = hasText(owner, substring = true)
+        val staleLabel = if (provider.workVisible) exists(oldOwner)
+            else exists(oldOwner and !hasText("Hidden in device calendar display"))
+        render("other-sources-$reason")
+        tap("Done")
+        tap("Rules")
+        tap("View quiet schedule")
+        ui.waitUntil(5_000) { !automation.status.value.loading && exists(hasText(personal.title)) }
+        render("other-quiet-$reason")
+        val status = automation.status.value
+        val retained = mapOf(
+            "source picker label" to staleLabel,
+            "cached default source" to selectCalendarSources(app.uiCalendars.peekSources().orEmpty(), null)
+                .any { it.id == 1L && it.account == owner },
+            "schedule title" to exists(hasText(work.title)),
+            "upcoming" to status.upcoming.any { it.event == work },
+            "active" to status.active.any { it.event == work },
+            "posted reminder" to reminders().any { work.title in it },
+        )
+        assertTrue(status.active.any { it.event == personal })
+        assertEquals(1, reminders().count { personal.title in it })
+        // A manual refresh after the observation proves the synthetic provider really revoked Work.
+        tap("Refresh")
+        ui.waitUntil(5_000) { !automation.status.value.loading && !exists(hasText(work.title)) }
+        assertEquals(personal, automation.status.value.active.single().event)
+        assertTrue(personal.title in reminders().single())
+        assertEquals(receipts, automation.store.delivered(now))
+        val notice = notifications.activeNotifications.single { it.notification.category == Notification.CATEGORY_REMINDER }
+        notifications.cancel(notice.tag, notice.id)
+        runBlocking(Dispatchers.IO) { automation.reconcile() }
+        assertTrue("A delivered reminder was replayed", reminders().isEmpty())
+        assertTrue("$reason after successful Personal review, stale Work data in $retained", retained.values.none { it })
+    }
+
+    @Test fun otherQuietSourceRemovedDuringPersonalReview() = checkOtherQuietSource("removed") { workPresent = false }
+
+    @Test fun otherQuietSourceReplacedDuringPersonalReview() = checkOtherQuietSource("replaced") {
+        workAccount = "another@example.test"
+        events = events.filterNot { it.calendarId == 1L }
+    }
+
+    @Test fun otherQuietSourceHiddenDuringPersonalReview() = checkOtherQuietSource("hidden") { workVisible = false }
 
     @Test fun silentlyRemovedLiveRowCannotStartACountdown() = silentlyChange("removal") { events = emptyList() }
 

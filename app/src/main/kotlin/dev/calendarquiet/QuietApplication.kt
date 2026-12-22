@@ -15,8 +15,8 @@ class QuietApplication : Application() {
     val automation by lazy { Automation(this) }
     val timers by lazy { dev.calendarquiet.timer.TimerCoordinator(this) }
     val uiCalendars by lazy {
-        dev.calendarquiet.data.UiCalendars(dev.calendarquiet.data.DeviceCalendars(this)) { lostIds ->
-            scope.launch { automation.calendarsRevoked(lostIds) }
+        dev.calendarquiet.data.UiCalendars(dev.calendarquiet.data.DeviceCalendars(this)) { loss ->
+            scope.launch { automation.calendarsRevoked(loss) }
         }
     }
     override fun onCreate() {
