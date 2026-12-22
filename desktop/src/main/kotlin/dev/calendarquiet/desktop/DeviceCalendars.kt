@@ -95,8 +95,14 @@ internal fun saveDeviceEvent(old: Appointment?, next: Appointment) {
     val change = mapOf("calendar" to next.calendar.removePrefix(SYSTEM),
         "id" to old?.id, "version" to old?.etag, "title" to next.title,
         "start" to next.start, "end" to next.end, "allDay" to next.allDay)
-    val result = localOutput(listOf(requireNotNull(System.getProperty("timeleft.calendars"))),
-        Gson().toJson(mapOf("ranges" to emptyList<Int>(), "hidden" to emptyList<String>(), "change" to change)), 60)
+    val result = try {
+        localOutput(listOf(requireNotNull(System.getProperty("timeleft.calendars"))),
+            Gson().toJson(mapOf("ranges" to emptyList<Int>(), "hidden" to emptyList<String>(), "change" to change)), 60)
+    } catch (exit: HelperExit) {
+        // Only this no-argument helper invocation reports denied access before a save as exit 2.
+        if (exit.code != 2) throw exit
+        throw CalendarProblem("Allow calendar access in System Settings and refresh.", writeRejected = true)
+    }
     when (result.trim()) {
         "saved" -> Unit
         "changed" -> throw CalendarProblem("Event changed. Reopen it before saving.", writeRejected = true)

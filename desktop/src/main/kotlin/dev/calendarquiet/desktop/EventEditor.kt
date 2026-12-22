@@ -30,7 +30,7 @@ internal class EventEditor(
     private val startTime = JTextField(time(draft.start), 5)
     private val endDate = JTextField(local(draft.end - if (draft.allDay) 1 else 0).toLocalDate().toString(), 10)
     private val endTime = JTextField(time(draft.end), 5)
-    private val sources = model.sources.filter {
+    private var sources = model.sources.filter {
         if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
     }
     private val calendar = object : JComboBox<CalendarSource>(sources.toTypedArray()) {
@@ -109,6 +109,24 @@ internal class EventEditor(
         }
         calendar.addActionListener { showDestination() }
         showDestination()
+        fun sourcesChanged(ids: Set<String>) {
+            val origin = original ?: copyOf
+            if (origin != null && origin.calendar !in ids) {
+                calendar.hidePopup()
+                calendar.dismissCalendarTip()
+                dialog.dispose()
+                return
+            }
+            val remaining = sources.filter { it.id in ids }
+            if (remaining.size == sources.size) return
+            calendar.hidePopup()
+            calendar.dismissCalendarTip()
+            // Keep unrelated drafts. Never silently redirect a save when the chosen calendar disappears.
+            val selected = sources.getOrNull(calendar.selectedIndex)?.takeIf { it.id in ids }
+            sources = remaining
+            calendar.model = DefaultComboBoxModel(remaining.toTypedArray()).apply { selectedItem = selected }
+            showDestination()
+        }
         calendar.renderer = object : DefaultListCellRenderer() {
             private var fullName = ""
             init { putClientProperty("html.disable", true) }
@@ -202,7 +220,7 @@ internal class EventEditor(
         if (packedHeight > dialog.height) dialog.setSize(dialog.width, minOf(packedHeight, dialog.usableBounds().height))
         dialog.setLocationRelativeTo(parent)
         SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }
-        dialog.isVisible = true
+        model.watchingSources(::sourcesChanged) { dialog.isVisible = true }
         return savedLocal
     }
 
@@ -330,6 +348,15 @@ internal class EventEditor(
     }
 }
 
+internal fun JOptionPane.reviewForSources(parent: Component, heading: String, model: ScheduleModel,
+                                         required: Set<String>): Any? {
+    val review = createDialog(parent, heading)
+    model.watchingSources({ ids -> if (!ids.containsAll(required)) review.dispose() }) {
+        try { review.isVisible = true } finally { review.dispose() }
+    }
+    return value
+}
+
 // Quick drops and full edits share exactly the same external write and conflict review.
 internal fun reviewChange(parent: Component, model: ScheduleModel, change: CalendarChange,
                           source: CalendarSource, fromEditor: Boolean = false): Boolean {
@@ -361,8 +388,10 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
         }
         val confirm = if (old?.guests == true) "$verb and notify" else verb
         val heading = if (change.kind == EditKind.START || change.kind == EditKind.END) verb else "$verb event"
-        if (JOptionPane.showOptionDialog(parent, content, heading, JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, arrayOf(confirm, "Cancel"), "Cancel") != 0) return false
+        val pane = JOptionPane(content, JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION,
+            null, arrayOf(confirm, "Cancel"), "Cancel")
+        val required = change.originals.mapTo(mutableSetOf(source.id)) { it.calendar }
+        if (pane.reviewForSources(parent, heading, model, required) != confirm) return false
     }
     // A modal confirmation can run a nested event loop and consume a fresh provider snapshot.
     if (source !in model.sources || !model.visible(source) || !model.events.containsAll(change.originals) ||

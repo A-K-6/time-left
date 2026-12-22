@@ -1,10 +1,57 @@
 package dev.calendarquiet.desktop
 
+import com.google.gson.Gson
 import dev.calendarquiet.core.TimerSuggestions
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 class DeviceDataTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test fun appleSaveDenialBeforeTheOperationIsAnActionableRejection() =
+        checkSaveReply("exit 2", denied = true)
+
+    @Test fun appleSaveUnknownExitIsUnconfirmed() = checkSaveReply("exit 9")
+
+    @Test fun appleSaveEmptyReplyIsUnconfirmed() = checkSaveReply("exit 0")
+
+    @Test fun appleSaveInvalidReplyIsUnconfirmed() = checkSaveReply("echo malformed")
+
+    @Test fun appleSaveFailureAfterTheOperationIsUnconfirmed() = checkSaveReply("echo failed")
+
+    private fun checkSaveReply(reply: String, denied: Boolean = false) {
+        val helper = folder.newFile("calendar-helper")
+        helper.writeText("""
+            #!/bin/sh
+            test "$#" = 0 || exit 99
+            cat >/dev/null
+            echo request >> "$0.calls"
+            $reply
+        """.trimIndent())
+        assertTrue(helper.setExecutable(true))
+        // Keep the simulated platform and helper out of this Gradle worker and its Swing tests.
+        val classes = listOf(AppleSaveProbe::class.java, Appointment::class.java, TimerSuggestions::class.java,
+            Gson::class.java, Unit::class.java)
+        val classpath = classes.joinToString(File.pathSeparator) { File(it.protectionDomain.codeSource.location.toURI()).path }
+        val child = ProcessBuilder(File(System.getProperty("java.home"), "bin/java").path, "-cp", classpath,
+            "-Duser.home=${folder.root}", "-Dtimeleft.calendars=$helper", AppleSaveProbe::class.java.name)
+            .redirectErrorStream(true).start()
+        try {
+            assertTrue("Save did not finish", child.waitFor(10, TimeUnit.SECONDS))
+            val output = child.inputStream.bufferedReader().readText().trim()
+            assertEquals(output, 0, child.exitValue())
+            assertEquals("No replay", listOf("request"), File("$helper.calls").readLines())
+            val result = output.lines().last()
+            assertEquals("$reply returned $result", denied, result.startsWith("Rejected:"))
+            if (denied) assertTrue("Missing access guidance: $result",
+                listOf("access", "permission", "System Settings").any { result.contains(it, ignoreCase = true) })
+        } finally { child.destroyForcibly() }
+    }
+
     @Test fun useNativeCalendarColorsWhenAvailableWithoutRequiringANewHelper() {
         val sources = parseDeviceCalendars("""[
             {"id":"a","name":"Work","color":"#b58AEC","events":[]},
@@ -71,5 +118,20 @@ class DeviceDataTest {
         assertThrows(IllegalArgumentException::class.java) {
             gnomeUsage(data.replace("50", "2"), 20000, 60000)
         }
+    }
+}
+
+private object AppleSaveProbe {
+    @JvmStatic fun main(args: Array<String>) {
+        val os = System.getProperty("os.name")
+        try {
+            System.setProperty("os.name", "Mac OS X")
+            check(mac)
+        } finally { System.setProperty("os.name", os) }
+        val item = Appointment(SYSTEM + "test", "Synthetic", 100, 200)
+        val error = requireNotNull(runCatching { saveDeviceEvent(null, item) }.exceptionOrNull())
+        check(error is HelperExit || error is CalendarProblem) { error }
+        val outcome = if (error is CalendarProblem && error.writeRejected) "Rejected" else "Unconfirmed"
+        println("$outcome: ${error.javaClass.simpleName} ${error.message.orEmpty()}")
     }
 }

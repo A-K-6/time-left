@@ -222,8 +222,9 @@ internal class CalendarPanel(
         val event = timeline.selection.singleOrNull() ?: return
         if (model.working || !event.deletable) return
         val question = if (event.guests) "Delete this event and notify guests?" else "Delete this event?"
-        if (JOptionPane.showConfirmDialog(this, arrayOf(question, label(event.title.take(65))),
-                "Delete event", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION)
+        val pane = JOptionPane(arrayOf(question, label(event.title.take(65))),
+            JOptionPane.WARNING_MESSAGE, JOptionPane.OK_CANCEL_OPTION)
+        if (pane.reviewForSources(this, "Delete event", model, setOf(event.calendar)) == JOptionPane.OK_OPTION)
             model.edit(event, null, ::problem)
     }
 
@@ -391,11 +392,14 @@ internal class CalendarPanel(
         all.isEnabled = enabled && count < sources.size
         none.isEnabled = enabled && count > 0
         if (sourceChecks.keys.toList() != sources) {
+            sourceChecks.values.forEach { it.dismissCalendarTip() }
             calendars.removeAll()
             sourceChecks.clear()
             for (source in sources) {
                 val color = "#%06X".format(sourceColor(source.color).rgb and 0xffffff)
-                val check = JCheckBox().apply {
+                val check = object : JCheckBox() {
+                    override fun createToolTip() = CalendarToolTip(this)
+                }.apply {
                     putClientProperty("html.disable", true)
                     text = source.name
                     isOpaque = false
