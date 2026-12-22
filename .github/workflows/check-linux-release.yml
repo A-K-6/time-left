@@ -9,6 +9,8 @@ on:
       - 'desktop/**'
       - 'core/**'
       - 'scripts/check-linux-packages.sh'
+      - 'scripts/check-packaged-calendar.sh'
+      - 'scripts/CheckCalendar.java'
       - 'scripts/check-panel.sh'
       - 'scripts/check-desktop-upgrade.sh'
       - 'scripts/check-desktop-startup.py'
@@ -53,6 +55,8 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-panel.sh
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' scripts/check-linux-packages.sh artifacts/desktop
           dpkg-deb -x artifacts/desktop/*.deb "$RUNNER_TEMP/installed"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \
+            scripts/check-packaged-calendar.sh "$RUNNER_TEMP/installed/opt/time-left"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \
             python3 -IB scripts/check-desktop-startup.py "$RUNNER_TEMP/installed/opt/time-left"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

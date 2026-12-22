@@ -45,3 +45,23 @@ TIME_LEFT_GESTURE_TESTS=1 TIME_LEFT_GESTURE_EVIDENCE="$PWD/artifacts/calendar-ed
 ```
 
 The optional evidence directory receives local copy, group move, device copy, confirmation and refreshed result screenshots. Delayed fake-provider tests exercise stale reads, duplicate submission, external notifications and persistence. Physical Mac Option-drag, EventKit and provider round trips still need a live acceptance check.
+
+### Installed calendar
+
+The [package check](../scripts/check-packaged-calendar.sh) runs the installed Swing code on a dedicated display with a temporary home and synthetic calendar. Pass the application directory, such as `/Applications/Time Left.app` on macOS or the extracted `opt/time-left` directory on Linux. Use JDK 17. On macOS the script runs the test with the app’s bundled Java runtime. On Linux it uses the host JDK with the packaged JARs.
+
+The check uses the platform shortcut modifier for a next-day copy and Undo. It tests action visibility at two widths, Alt or Option during a drag, Escape, and the loss of calendar access while a duplicate is open. It fails on any attempt to write to the synthetic provider.
+
+The Mac source workflow also starts the installed `Calendars --watch` with closed input. Without calendar access it must exit with status 2 and no output. An already authorized watch can open and immediately close. Record that result as an unverified denial. This check never requests access or sends a calendar operation.
+
+### Native Mac acceptance
+
+Use a disposable Mac login with no personal accounts. Record the commit, OS version, CPU, display size and scale. Do the following on both Apple silicon and Intel. Keep test prompts, windows and recordings separate from real sessions.
+
+1. In **On this device**, create a long, mixed-language all-day event and two overlapping timed events. Include a short event. Open Day, then Week. Use **[** and **]** to select each. Check the full title, calendar, time, keyboard focus and available actions with VoiceOver.
+2. Press **⌘ Shift D** to copy to tomorrow. Check the day, the original and the copy. At a narrow width, check the entire **Undo local** label, warning and next busy time. Press **⌘ Z** and check only the copy disappears. Use **⌘ D** and **Esc** to cancel without changes.
+3. Begin dragging a timed event. Press **Option** during the drag. Release it before the pointer. Confirm one copy and no move. Undo it. Repeat with **Esc**, then test a move and both resize handles.
+4. Start focus twice on one selection. Check for one session, the offered end, a generic timer name and the original preset. Return, refresh and pause. Selecting another meeting must offer the existing timer. Confirm no calendar rows changed.
+5. Test EventKit separately only on a disposable, local **On My Mac** calendar. Stop if that isolated calendar is unavailable. Use synthetic entries without invitees and standard macOS permission controls. Check the denied state, the authorized read and a local-only copy. Remove access with details, a duplicate or its confirmation open. Check that the old title, calendar choices, tooltips and spoken labels disappear. Cancel and reopen. Check for zero writes from rejected actions and no extra row after restoring access.
+
+Record each unavailable check as blocked. In-process Swing key and mouse events cannot establish OS shortcut delivery, native permission behavior or VoiceOver output.

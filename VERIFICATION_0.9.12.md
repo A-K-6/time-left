@@ -71,6 +71,8 @@ For a paired desktop measurement, keep the same probe source and switch only the
 
 Exercise the [copy controls](docs/android.md#calendar) with a test event containing a guest and private note. Compare every original row, attendee and reminder after cancel and after an explicit editor save. Repeat with an event that spans midnight and one occurrence of a series. Check the resulting day on a narrow tablet split. Revoke calendar access while a preview is open. Verify the preview clears. Start focus twice rapidly, switch tabs and refresh. Check for one timer, one deadline and one completion.
 
+Also test revocation while a protected source has a selection, a draft or an open confirmation. Include a missed notification and an account change that reuses the same source ID. Check both visible and accessible text after the next verification. Keep a control with a temporary read failure and another with an unrelated draft. On desktop check a long all-day copy, Undo, and the full next-busy warning in Day and Week at 200 percent. Run the [installed checks and native Mac acceptance](docs/desktop-calendar-editing.md#installed-calendar) separately.
+
 For rollback, reopen the previous build with disposable test data. Check that the paused timer identity, time remaining, history, selected calendars and provider rows match. A real release correction requires a higher version. Follow the [release checks](docs/releasing.md) for signing, native packages, final upgrade checks and publication.
 
 ## Limits

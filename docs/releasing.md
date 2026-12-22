@@ -34,6 +34,10 @@ scripts/release.py verify           # repeat download checks only
 
 Record the commit, tag, build and workflow IDs, package hashes, upgrade results, coverage gaps and public checks in the version's verification notes. On a regression, stop further promotion, identify affected users and preserve the original downloads and evidence. Plan a corrected higher version with a new QA decision. Never replace published bytes or silently move a tag. Finish [workspace closeout](workspaces.md) after verification.
 
+### Calendar verification
+
+The source workflows run the [installed calendar checks](desktop-calendar-editing.md#installed-calendar) on both Linux architectures and on Intel and Apple silicon Macs after upgrading from 0.9.11. The tests use a synthetic source and temporary profile. Review the calendar step on each runner, including any failures or cancellations. Record [native input, VoiceOver and EventKit checks](desktop-calendar-editing.md#native-mac-acceptance) separately. A local review can qualify the source for authorized workflow runs while native acceptance remains open.
+
 ## Manual Android build and verification
 
 Use JDK 17, Android SDK platform 36 and Build Tools 35.0.0. The Gradle Wrapper pins Gradle 8.14.8 and checks the distribution checksum. Build the release from a clean checkout.
