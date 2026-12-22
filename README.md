@@ -65,6 +65,8 @@ Optional daily GitHub checks offer stable releases while the app is open. Enable
 
 ## Getting started
 
+**From source in 0.9.12** · Select an event to see how much focus time fits right now. On [Android](docs/android.md#calendar), use **Copy to…** to pick another day or time by touch. On [desktop](docs/desktop-calendar-editing.md), press **F** to start focus or drag with Option or Alt to copy. The stable downloads above are still 0.9.11.
+
 Start a focus right below the clock. If you have 45 minutes until a meeting, you can use the whole gap or leave five minutes after a focus and a break. [What’s new in 0.9.11](https://github.com/A-K-6/time-left/releases/tag/v0.9.11)
 
 ![Today on Linux showing 25 minutes of focus, 15 minutes of rest and 5 minutes spare](site/screenshots/0.9.5/today.png)

@@ -75,7 +75,21 @@ Timers are saved before scheduling. Running duration timers use elapsed realtime
 
 Tap **Now** to center the day on the current time. From Month or another date, tap **Today**. The app keeps your selected day and scroll position when you visit another tab. On a tablet, the month and agenda can stay beside the day.
 
-Tap **+ Event** or an empty spot in the day for a 30-minute draft. A tap uses the start of the selected quarter hour. To move an event, use the pencil in Today or select an event and choose **Move or edit in calendar app**. Review the date and calendar before saving there. The receiving app controls editing and repeating events. Time Left does not require calendar write access. Keyboard shortcuts include **T** for today, **C** or **N** for a new event and **D** or **M** for day or month.
+Tap **+** or an empty spot in the day for a 30-minute draft. A tap uses the start of the selected quarter hour. To move a writable event, use the pencil in Today or select the event and choose **Move or edit**. Review the date and calendar before saving in your calendar app. That app controls editing and repeating events. Time Left needs only calendar read access. Keyboard shortcuts include **T** for today, **C** or **N** for a new event and **D** or **M** for day or month.
+
+### Copy to another day in 0.9.12
+
+1. Tap an event. If several share a small space, tap the event count and choose by title, time and calendar.
+2. Tap **Copy to…**. The first suggestion is the next day at the same local time. Tap a time in the grid when visible, or use the date and time buttons. Check the end time. If the clock goes back, choose the first or second occurrence of the hour. **Cancel** or Back returns to the original.
+3. Choose **Review in calendar**. Pick a writable calendar in the receiving app and check its reminders before saving. Only the title, start, end and all-day setting go to the editor. The original, guests, notes and repeating series stay untouched.
+
+The editor owns the save. If you are unsure whether it saved, check the destination before trying again. To undo a saved copy, remove that new entry in the calendar app.
+
+### Focus from an event in 0.9.12
+
+Tap the event and check the minutes on **Start focus**. It starts immediately, even when the event is in the future. The suggestion uses whole minutes up to your preset. It ends by the start of a future event, the end of an ongoing event or the end of an all-day span. The next busy timed event in the selected calendars can shorten the suggestion. Check for an overlap warning if something else is in progress.
+
+The timer uses the name **Focus**, leaves your preset alone and starts no automatic break. A later calendar edit won't move its deadline. **View timer** takes you to a running or paused timer. For a live timed event, **Count down to** follows its scheduled finish instead. An ended or declined event, or less than a full minute available, leaves manual focus available from Timer.
 
 A calendar change refreshes suggestions while Today is open. Running countdowns keep their original deadline. Calendar sync freshness depends on the phone’s account. A duration timer recovered after a reboot uses its last saved wall-clock deadline.
 

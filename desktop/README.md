@@ -101,6 +101,8 @@ For system alerts, allow notifications on your desktop. Linux uses the desktop n
 
 ## Use the calendar
 
+In 0.9.12, select an event or use **[** and **]** to step through the day. Check the proposed minutes, then click **Start focus** or press **F**. Focus starts now. A future selection gives you time before the event. **View timer** opens an existing timer without replacing it. The [calendar guide](../docs/desktop-calendar-editing.md) covers busy times, copying and local Undo.
+
 ### Google Calendar on Mac
 
 In 0.9, select **Connect calendar** on the timer or calendar screen. If you have already connected a source, choose **Calendar accounts** in the calendar sidebar.

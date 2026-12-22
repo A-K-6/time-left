@@ -2,6 +2,14 @@
 
 **Hold Option on Mac or Alt on Linux and drag a timed event to copy it.** You can press the key partway through dragging. Once the preview says **Copy**, it stays a copy even if you release the key first. Check the date, time range and destination above the preview. Escape or dropping outside the grid cancels.
 
+## Select an event and focus in 0.9.12
+
+Click an event, or press **[** and **]** to step through events. For a crowded slot, open the count and choose the matching time and calendar. Review the selection before editing or starting a timer.
+
+**Start focus** or **F** starts a single focus now. It uses whole minutes up to your saved preset, the next visible busy timed event or the selected event's boundary, whichever comes first. That boundary is the start for a future event and the end for an ongoing event, including an all-day span. Check for a warning if another timed event is already underway. Declined and ended events and windows under one minute have no start action.
+
+Focus stays separate from the event. It uses a generic name, keeps the preset, schedules no automatic break and keeps its deadline across a calendar refresh. **View timer** opens a running or paused timer. The existing countdown action for a meeting in progress still uses the scheduled end.
+
 ## Feature map
 
 Time Left 0.4.2 opened the full form after dragging, resized from the bottom within a day and started duplicates on the local calendar. This change keeps the form for details and adds the following interactions to the shared desktop grid.
@@ -14,13 +22,13 @@ Time Left 0.4.2 opened the full form after dragging, resized from the bottom wit
 
 Use **Command** on Mac or **Ctrl** on Linux with the keys below.
 
-- **D** opens an editable duplicate for any date. **Shift+D** copies timed blocks one day forward. Repeat on the selected local copy to fill successive days.
+- **D** opens an editable duplicate for the next day. Pick another date or calendar in the form. **Shift+D** copies an event one day forward, including an all-day event. Repeat on the selected local copy to fill successive days.
 - **Left / Right** move a day. **Up / Down** move 15 minutes. **Shift+Up / Down** shorten or extend the end by 15 minutes.
 - **Z** undoes the last local change, including an entire group. The last 20 local edits are available during this session while **On this device** is shown. Provider writes have no local undo.
 
 ## Saving and sync
 
-- Local drops save immediately unless they overlap a loaded, visible busy event. Conflict checks exclude the blocks being moved, free events and touching endpoints. Hidden sources, unloaded dates and pending upstream changes can leave gaps in this check.
+- After a local create, edit or copy, the calendar selects the saved event unless you’ve already moved on. Local drops save immediately unless they overlap a loaded, visible busy event. Conflict checks exclude the blocks being moved, free events and touching endpoints. Hidden sources, unloaded dates and pending upstream changes can leave gaps in this check.
 - Quick external drops require confirmation. Copies keep the same writable calendar, including Google through Apple Calendar with local storage hidden. A read-only calendar requires an explicit destination. Changing calendars for a copy requires review. In the full form, Save is sufficient for a simple personal event.
 - Apple Calendar retains its permission, ID and revision checks. Meetings with attendees and recurring or detached events remain protected there. Direct Google uses its existing conditional writes and requires confirmation for guest notification or a single recurring occurrence. Linux device calendars and calendar files remain read-only.
 - A changed dragged event or calendar list cancels the gesture. Saves run off the UI thread, invalidate older reads and trigger a fresh read. During the post-save device read the sidebar shows **Saved · Refreshing…** and further device writes wait. Device notifications, app return and the periodic fallback refresh the calendar and timer suggestions. A running timer keeps its deadline.
