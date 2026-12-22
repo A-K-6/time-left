@@ -190,12 +190,12 @@ def review(args, directory, sha, version, sums):
 
     latest = {}
     if log.exists():
-        for line in log.read_text(encoding="utf-8").splitlines():
-            entry = json.loads(line)
-            reviewer = entry["by"].strip().casefold()
-            if entry["at"] == token:
-                validate(entry)
-            latest[reviewer] = entry
+        with log.open(encoding="utf-8") as entries:
+            for line in entries:
+                entry = json.loads(line)
+                if entry["at"] == token:
+                    validate(entry)
+                latest[entry["by"].strip().casefold()] = entry
     if args.step == "review":
         evidence = {area: getattr(args, area) for area in AREAS if getattr(args, area) is not None}
         if args.verdict:

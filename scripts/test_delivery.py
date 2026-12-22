@@ -158,6 +158,13 @@ esac''')
         self.cli(*self.publish, ok=False)
         self.assertFalse(self.calls.exists())
 
+    def test_pasted_evidence_preserves_unicode_line_and_paragraph_separators(self):
+        token = self.stage()
+        self.cli("review", "approve", "--by", "qa", "--at", token,
+                 "--android", "tablet\u2028تأیید\u2029phone", *EVIDENCE[2:])
+        self.assertIn("QA approved", self.cli("review"))
+        self.cli(*self.publish)
+
     def test_wrong_remote_tag_and_failed_download_have_distinct_recovery(self):
         self.approve(self.stage())
         wrong = self.root / "artifacts/wrong-tag"
