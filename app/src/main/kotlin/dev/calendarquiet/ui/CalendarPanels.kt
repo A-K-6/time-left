@@ -2,7 +2,6 @@ package dev.calendarquiet.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +20,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,7 +30,11 @@ import dev.calendarquiet.R
 import dev.calendarquiet.core.*
 import dev.calendarquiet.data.Occurrence
 import dev.calendarquiet.quietApp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
 
@@ -58,9 +62,22 @@ internal fun PlannedSlotMessage(slot: PlannedSlot, modifier: Modifier, onView: (
 }
 
 @Composable
-internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: ZoneId) {
-    Text(event.displayTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-    Text(LocalCalendarTime.current.calendarPeriod(event.start, event.end, event.allDay, zone), style = MaterialTheme.typography.bodyMedium)
+internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: ZoneId, collapsible: Boolean = false) {
+    var expanded by remember(event) { mutableStateOf(false) }
+    var overflow by remember(event) { mutableStateOf(false) }
+    Column {
+        Text(event.displayTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            maxLines = if (collapsible && !expanded) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+            onTextLayout = if (collapsible && !expanded) { layout ->
+                overflow = layout.isLineEllipsized(layout.lineCount - 1)
+            } else null)
+        if (overflow) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.heightIn(min = 48.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(if (expanded) "Collapse title" else "Show full title")
+        }
+    }
+    Text(LocalCalendarTime.current.calendarPeriod(event.start, event.end, event.allDay, zone),
+        style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading))
     if (source != null) {
         val label = listOf(source.displayName(), source.sourceLabel, source.account).filter { it.isNotBlank() }.distinct()
         Text(label.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
@@ -75,14 +92,15 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
     onCountdown: () -> Unit, onViewTimer: () -> Unit, onRefresh: () -> Unit, rules: @Composable () -> Unit) {
     val event = original.event
     val enabled = current && !pending
-    val now by detailClock()
+    val active = state.active
+    val now = if (active == null && current) detailClock().value else null
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (wide) TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 4.dp)) {
             Icon(painterResource(R.drawable.ic_earlier_outline), null, Modifier.size(20.dp))
             Text("Agenda")
         }
-        EventHeading(event, original.source, original.zone)
+        EventHeading(event, original.source, original.zone, collapsible = true)
         if (current && !editable) Text("Read-only", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!event.busy) Text("Marked free", style = MaterialTheme.typography.labelMedium)
@@ -90,10 +108,9 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
         if (!current && !loading) Text("This event changed or is unavailable. Reopen it from the calendar.",
             color = MaterialTheme.colorScheme.error)
         if (error != null) ActionError(error, onRefresh)
-        val active = state.active
         if (active != null) {
-            ActiveTimerSummary(active, state.mirrored, now, onViewTimer)
-        } else if (current) {
+            ActiveTimerSummary(active, state.mirrored, onViewTimer)
+        } else if (now != null) {
             FocusAction(original, available, state.focusMinutes, now, enabled, onStart)
         }
         PanelButtons(Arrangement.spacedBy(8.dp)) { secondary ->
@@ -106,7 +123,7 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
                 Text("Move or edit")
             }
         }
-        if (active == null && current && !event.declined && !event.allDay && now in event.start until event.end) {
+        if (now != null && !event.declined && !event.allDay && now in event.start until event.end) {
             TextButton(onClick = onCountdown, enabled = enabled) {
                 Text("Count down to ${LocalCalendarTime.current.calendarClock(event.end, original.zone)}")
             }
@@ -139,8 +156,17 @@ private fun detailClock(): State<Long> {
 }
 
 @Composable
-private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, now: Long, onView: () -> Unit) {
-    val context = LocalContext.current
+private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, onView: () -> Unit) {
+    val timers = LocalContext.current.quietApp.timers
+    val scope = rememberCoroutineScope()
+    var refreshFailed by remember(timer) { mutableStateOf(false) }
+    val left by rememberRemaining(timer, timers.bootCount(), LocalLifecycleOwner.current.lifecycle, visible = true) {
+        scope.launch {
+            try { withContext(Dispatchers.IO) { timers.refresh() } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { refreshFailed = true }
+        }
+    }
     val kind = when (timer.kind) {
         TimerKind.FOCUS -> "Focus"
         TimerKind.LONG_BREAK -> "Long break"
@@ -149,8 +175,8 @@ private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, now: Long, o
         TimerKind.FREE_TIME -> "Free time"
     }
     val phase = listOfNotNull(kind, "paused".takeIf { timer.isPaused }, "synced".takeIf { mirrored })
-    val left = timer.remaining(now, SystemClock.elapsedRealtime(), context.quietApp.timers.bootCount())
     Text("${phase.joinToString(" · ")} · ${formatCountdown(left)}", style = MaterialTheme.typography.titleMedium)
+    if (refreshFailed) Text("Couldn’t update the timer. Open Timer to retry.", color = MaterialTheme.colorScheme.error)
     Button(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("View timer") }
 }
 
@@ -170,7 +196,7 @@ private fun FocusAction(original: Occurrence, available: List<CalendarEvent>?, p
         }, style = MaterialTheme.typography.bodyMedium)
         return
     }
-    if (offer.busyNow) Text("Another busy event is in progress. Starting focus will overlap it.",
+    if (offer.busyNow) Text("Another busy event is in progress. Focus will overlap it.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     Button(onClick = { onStart(offer) }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
@@ -180,8 +206,11 @@ private fun FocusAction(original: Occurrence, available: List<CalendarEvent>?, p
             maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 16.sp))
     }
     val whenText = if (offer.timing == FocusTiming.BEFORE) "Before this event" else "Starts now"
-    Text("$whenText · Ends ${LocalCalendarTime.current.calendarClock(now + offer.minutes * MINUTE, original.zone)}",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val clock = LocalCalendarTime.current
+    val end = clock.calendarClock(now + offer.minutes * MINUTE, original.zone)
+    val limit = offer.limitingBusyStart?.let { "\nNext busy time at ${clock.calendarClock(it, original.zone)}" }.orEmpty()
+    Text("$whenText · Ends $end$limit", style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

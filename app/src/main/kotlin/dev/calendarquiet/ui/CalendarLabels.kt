@@ -11,11 +11,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
+import java.text.Bidi
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,6 +27,21 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 internal val CalendarEvent.displayTitle get() = title.ifBlank { "Untitled event" }
+
+// Mirror the controls but let each calendar label choose its own reading direction.
+// Numeric clock ranges need a left-to-right fallback when there is no strong character.
+@Composable
+internal fun calendarTypography(): Typography {
+    val type = MaterialTheme.typography
+    return remember(type) {
+        fun TextStyle.byContent() = copy(textDirection = TextDirection.ContentOrLtr)
+        with(type) {
+            copy(titleLarge = titleLarge.byContent(), titleMedium = titleMedium.byContent(),
+                bodyLarge = bodyLarge.byContent(), bodyMedium = bodyMedium.byContent(), bodySmall = bodySmall.byContent(),
+                labelLarge = labelLarge.byContent(), labelMedium = labelMedium.byContent(), labelSmall = labelSmall.byContent())
+        }
+    }
+}
 
 // A provider may supply conflicting versions of the same occurrence. They need distinct
 // layout keys so the list can still render and the occurrence check can reject the action.
@@ -45,11 +63,17 @@ internal fun DateTimeFormatter.calendarClock(at: Long, zone: ZoneId, gutter: Boo
     return "$time ${instant.offset.gmtLabel}"
 }
 
+// A date or calendar name can set the paragraph direction on either side of the
+// clocks. Keep the start and end together as one left-to-right run (LRI … PDI).
+private fun String.clocksBeside(label: String?): String =
+    if (label == null || Bidi(label, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()) this
+    else "\u2066$this\u2069"
+
 internal fun DateTimeFormatter.calendarPeriod(start: Long, end: Long, allDay: Boolean, zone: ZoneId, day: LocalDate? = null): String {
     val local = if (allDay) ZoneOffset.UTC else zone
     val from = Instant.ofEpochMilli(start).atZone(local).toLocalDate()
     val to = Instant.ofEpochMilli(if (allDay) end - 1 else end).atZone(local).toLocalDate()
-    val date = DateTimeFormatter.ofPattern(if (from.year != to.year) "MMM d, yyyy" else "EEE, MMM d")
+    val date = DateTimeFormatter.ofPattern(if (from.year != to.year) "MMM d, yyyy" else "EEE, MMM d", locale)
     if (allDay) return when {
         from != to -> "All day · ${from.format(date)} – ${to.format(date)}"
         from != day -> "All day · ${from.format(date)}"
@@ -59,7 +83,12 @@ internal fun DateTimeFormatter.calendarPeriod(start: Long, end: Long, allDay: Bo
     val last = calendarClock(end, zone)
     return when {
         from != to -> "${from.format(date)}, $first – ${to.format(date)}, $last"
-        from != day -> "${from.format(date)} · $first – $last"
+        from != day -> {
+            val label = from.format(date)
+            // A wrapped heading should keep each clock and its day period on the same line.
+            val range = "${first.replace(' ', '\u00a0')} – ${last.replace(' ', '\u00a0')}"
+            "$label · ${range.clocksBeside(label)}"
+        }
         else -> "$first – $last"
     }
 }
@@ -69,7 +98,9 @@ internal fun CalendarRow(event: CalendarEvent, source: CalendarSource?, date: Lo
     Surface(onClick = onSelect, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
             val time = LocalCalendarTime.current.calendarPeriod(event.start, event.end, event.allDay, ZoneId.systemDefault(), date)
-            Text(listOfNotNull(time, source?.displayName()).joinToString(" · "),
+            val calendar = source?.displayName()
+            val label = if (event.allDay) time else time.clocksBeside(calendar)
+            Text(listOfNotNull(label, calendar).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(event.displayTitle, style = MaterialTheme.typography.bodyMedium)
             if (event.declined) Text("Declined", style = MaterialTheme.typography.bodySmall)
@@ -121,12 +152,12 @@ internal fun AllDayRow(events: List<CalendarEvent>, sources: Map<Long, CalendarS
                         border = if (selected == event) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                             else ButtonDefaults.outlinedButtonBorder(),
                         contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Text(event.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(event.displayTitle, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (widths.size < events.size) TextButton(onClick = onOverflow, modifier = Modifier.semantics {
                     contentDescription = "Show all ${events.size} all-day events"
-                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+${events.size - widths.size}") }
+                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+${events.size - widths.size}", style = style) }
             }
         }
     }
