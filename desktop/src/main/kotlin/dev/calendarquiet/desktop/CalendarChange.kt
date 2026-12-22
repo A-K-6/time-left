@@ -8,6 +8,10 @@ internal enum class EditKind(val verb: String) {
     SAVE("Save"), CREATE("Create"), MOVE("Move"), START("Change start"), END("Change end"), COPY("Copy")
 }
 
+internal data class CalendarConflicts(val timed: Int, val allDay: Int) {
+    val any get() = timed > 0 || allDay > 0
+}
+
 internal data class CalendarChange(
     val kind: EditKind,
     val originals: List<Appointment>,
@@ -15,8 +19,15 @@ internal data class CalendarChange(
 ) {
     val replaced get() = if (kind == EditKind.COPY) emptyList() else originals
 
-    fun conflicts(events: List<Appointment>) = events.count { other ->
-        other.busy && other !in replaced && items.any { it.start < other.end && it.end > other.start }
+    fun conflicts(events: List<Appointment>): CalendarConflicts {
+        var timed = 0
+        var allDay = 0
+        for (other in events) {
+            if (!other.busy || other.declined || other in replaced) continue
+            if (items.none { it.start < other.end && it.end > other.start }) continue
+            if (other.allDay) allDay++ else timed++
+        }
+        return CalendarConflicts(timed, allDay)
     }
 }
 

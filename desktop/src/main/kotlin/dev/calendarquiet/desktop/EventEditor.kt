@@ -33,7 +33,9 @@ internal class EventEditor(
     private val sources = model.sources.filter {
         if (original == null) it.writable && model.visible(it) else it.id == draft.calendar
     }
-    private val calendar = JComboBox(sources.toTypedArray())
+    private val calendar = object : JComboBox<CalendarSource>(sources.toTypedArray()) {
+        override fun createToolTip() = CalendarToolTip(this)
+    }
     private val message = label("", 13, danger)
     private val actions = panel("insets 0 24 20 24, fillx, gap 8, wrap 3", "[grow,left][][]")
     private val fields = column("insets 20 24 8 24, wrap 3, gap 12 10, fillx", "[76!][grow,fill][92!,fill]")
@@ -90,11 +92,14 @@ internal class EventEditor(
         if (copyOf != null) calendar.selectedIndex = sources.indexOfFirst { it.id == draft.calendar }
         val destination = label("", 12, accent)
         fun showDestination() {
-            val target = sources.getOrNull(calendar.selectedIndex) ?: run {
+            val target = sources.getOrNull(calendar.selectedIndex)
+            calendar.toolTipText = target?.name
+            calendar.accessibleContext.accessibleDescription = target?.name
+            if (target == null) {
                 destination.text = "Choose where to save this copy"
                 return
             }
-            calendar.toolTipText = target.name
+            calendar.font = textFace(target.name, 14)
             val id = target.id
             destination.text = when {
                 id == LOCAL -> "Saves only in Time Left on this computer"
@@ -105,10 +110,22 @@ internal class EventEditor(
         calendar.addActionListener { showDestination() }
         showDestination()
         calendar.renderer = object : DefaultListCellRenderer() {
+            private var fullName = ""
             init { putClientProperty("html.disable", true) }
             override fun getListCellRendererComponent(list: JList<*>?, value: Any?, index: Int,
-                                                      selected: Boolean, focus: Boolean): Component =
-                super.getListCellRendererComponent(list, (value as? CalendarSource)?.name, index, selected, focus)
+                                                      selected: Boolean, focus: Boolean): Component {
+                fullName = (value as? CalendarSource)?.name.orEmpty()
+                super.getListCellRendererComponent(list, fullName, index, selected, focus)
+                font = textFace(fullName, 14)
+                getAccessibleContext().accessibleName = fullName
+                return this
+            }
+
+            // The UI delegate reserves the arrow and padding before sizing the renderer.
+            override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
+                super.setBounds(x, y, width, height)
+                if (width > 0) text = getFontMetrics(font).fitCalendarText(fullName, width - insets.left - insets.right - ui(2))
+            }
         }
         allDay.addActionListener { times() }
         times()
@@ -180,7 +197,10 @@ internal class EventEditor(
         }
         if (nextDay) move(0, nextDay = true)
         dialog.pack()
+        val packedHeight = dialog.height
         dialog.fit(500, if (original != null || copyOf != null) 530 else 470, 440, 340)
+        // Include the format and zone line, keeping the fields scrollable on a shorter display.
+        if (packedHeight > dialog.height) dialog.setSize(dialog.width, minOf(packedHeight, dialog.usableBounds().height))
         dialog.setLocationRelativeTo(parent)
         SwingUtilities.invokeLater { title.requestFocusInWindow(); title.selectAll() }
         dialog.isVisible = true
@@ -319,7 +339,7 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
     val conflicts = change.conflicts(model.events)
     val external = source.id != LOCAL
     val export = change.kind == EditKind.COPY && change.originals.any { it.calendar != source.id }
-    if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts > 0) {
+    if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts.any) {
         val verb = change.kind.verb
         val content = panel("insets 4, wrap, gapy 7", "[grow,fill]").apply {
             add(label(if (change.items.size == 1) event.title else "${change.items.size} events", 16, ink, true), "wmax 440")
@@ -328,8 +348,10 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
             if (change.kind == EditKind.COPY) add(label("Independent copy · No guests or invitations", 13, muted))
             if (old?.recurring == true) add(label("Only this occurrence will change."))
             if (old?.guests == true) add(label("Google will notify guests.", 14, warning, true))
-            if (conflicts > 0) add(label("Overlaps $conflicts busy " + if (conflicts == 1) "event." else "events.",
-                14, warning, true))
+            if (conflicts.timed > 0) add(label(if (conflicts.timed == 1) "Overlaps 1 busy event."
+                else "Overlaps ${conflicts.timed} busy events.", 14, warning, true))
+            if (conflicts.allDay > 0) add(label(if (conflicts.allDay == 1) "1 busy all-day event"
+                else "${conflicts.allDay} busy all-day events", 14, muted))
         }
         val confirm = if (old?.guests == true) "$verb and notify" else verb
         val heading = if (change.kind == EditKind.START || change.kind == EditKind.END) verb else "$verb event"

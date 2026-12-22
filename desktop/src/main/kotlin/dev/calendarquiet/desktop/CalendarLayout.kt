@@ -1,8 +1,34 @@
 package dev.calendarquiet.desktop
 
+import java.awt.Color
 import java.awt.FontMetrics
 import java.awt.Rectangle
 import java.util.regex.Pattern
+import javax.swing.JComponent
+import javax.swing.JLabel
+import javax.swing.JToolTip
+
+// Swing tooltips inherit neither the label's plain text setting nor its script-specific font.
+internal class CalendarToolTip(owner: JComponent) : JToolTip() {
+    init {
+        component = owner
+        putClientProperty("html.disable", true)
+    }
+
+    override fun setTipText(text: String?) {
+        font = textFace(text.orEmpty(), 14)
+        super.setTipText(text)
+    }
+}
+
+internal open class CalendarLabel(color: Color) : JLabel() {
+    init {
+        putClientProperty("html.disable", true)
+        foreground = color
+    }
+
+    override fun createToolTip() = CalendarToolTip(this)
+}
 
 internal data class CalendarTarget(val bounds: Rectangle, val items: List<Appointment>)
 

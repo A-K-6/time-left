@@ -57,6 +57,8 @@ internal class Timeline(
     private fun description(item: Appointment) = listOfNotNull(item.title.ifBlank { "Busy" }, item.period(),
         sources.firstOrNull { it.id == item.calendar }?.name).joinToString("   ·   ")
 
+    override fun createToolTip() = CalendarToolTip(this)
+
     private fun hint(items: List<Appointment>) = when (items.size) {
         0 -> null
         1 -> description(items.first())
@@ -101,6 +103,8 @@ internal class Timeline(
                 }
             })
         }
+
+        override fun createToolTip() = CalendarToolTip(this)
 
         override fun getToolTipText(e: MouseEvent): String? =
             if (e.x >= gutter && e.y >= allDayTop) hint(allDay[column(e.x)]) else null
@@ -495,8 +499,8 @@ internal class Timeline(
     private fun feedback(g: Graphics2D, current: Drag) {
         val change = draft
         val event = change?.items?.first()
-        val conflicts = change?.conflicts(events) ?: 0
-        val color = if (change == null || conflicts > 0) warning else accent
+        val conflicts = change?.conflicts(events) ?: CalendarConflicts(0, 0)
+        val color = if (change == null || conflicts.timed > 0) warning else accent
         var top = current.point.y - ui(12)
         var bottom = current.point.y + ui(12)
         val message = if (change == null || event == null) {
@@ -523,8 +527,9 @@ internal class Timeline(
             }
             val target = sources.singleOrNull { it.id == event.calendar }?.name ?: "Choose calendar"
             val count = if (change.items.size > 1) " ${change.items.size}" else ""
-            val warning = if (conflicts > 0) "   ·   $conflicts busy" else ""
-            change.kind.verb + count + "   ·   " + event.period() + warning + "   ·   " + target
+            val timed = if (conflicts.timed > 0) "   ·   ${conflicts.timed} busy" else ""
+            val days = if (conflicts.allDay > 0) "   ·   ${conflicts.allDay} busy all-day" else ""
+            change.kind.verb + count + "   ·   " + event.period() + timed + days + "   ·   " + target
         }
         g.font = textFace(message, 13, true)
         val margin = min(ui(6), width / 2)

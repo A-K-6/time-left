@@ -361,6 +361,111 @@ class CalendarGestureTest {
         assertNull(edt { dialog() })
     }
 
+    private val tuesday = original.adjust(days = 1).copy(id = "meeting", title = "Other meeting")
+    private val planningDay = Appointment(LOCAL, "Planning day", monday.plusDays(1).midnight(),
+        monday.plusDays(2).midnight(), allDay = true)
+
+    private fun copyToTuesday() {
+        press(0)
+        release()
+        await { grid.selected?.start == original.start }
+        robot.keyPress(VK_SHIFT)
+        try { command(VK_D) } finally { robot.keyRelease(VK_SHIFT) }
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+    }
+
+    private fun reviewLines() = edt {
+        dialog()!!.descendants().filterIsInstance<JLabel>().filter { it.isShowing && !it.text.isNullOrBlank() }
+            .map { it.text.trimEnd('.') to it.foreground }.toList()
+    }
+
+    @Test fun copyConflictReviewSeparatesAnAllDayNoticeFromATimedWarning() =
+        checkCopyReview(timed = 0, days = 1)
+
+    @Test fun copyConflictReviewKeepsTheTimedWarning() = checkCopyReview(timed = 1, days = 0)
+
+    @Test fun copyConflictReviewCountsAllDayAndTimedEventsSeparately() = checkCopyReview(timed = 2, days = 2)
+
+    private fun checkCopyReview(timed: Int, days: Int) {
+        val rows = listOf(original) + List(timed) { tuesday.copy(id = "meeting-$it") } +
+            List(days) { planningDay.copy(id = "day-$it") }
+        edt { model.editLocal(emptyList(), rows) {} }
+        await { model.events == rows }
+        copyToTuesday()
+        val lines = reviewLines()
+        screenshot("copy-timed-$timed-day-$days")
+        key(VK_ESCAPE)
+        await { dialog() == null }
+        assertEquals("Cancel changed the calendar", rows, edt { model.events })
+        val warnings = lines.filter { it.second == warning }.map { it.first }
+        val notes = lines.filter { "all-day" in it.first }
+        val expected = if (timed == 0) emptyList() else listOf("Overlaps $timed busy " + if (timed == 1) "event" else "events")
+        assertEquals("Timed warning in $lines", expected, warnings)
+        val dayText = if (days == 0) emptyList() else listOf("$days busy all-day " + if (days == 1) "event" else "events")
+        assertEquals("All-day notice in $lines", dayText, notes.map { it.first })
+        assertTrue("All-day count should be neutral", notes.none { it.second == warning || it.second == danger })
+    }
+
+    @Test fun copyConflictReviewIgnoresHiddenDeclinedAndFreeRowsAndWritesOnce() {
+        val source = original.copy(calendar = provider.id, etag = "source")
+        val ignored = listOf(tuesday, planningDay).flatMap {
+            listOf(it.copy(calendar = provider.id, id = it.id + "-declined", declined = true),
+                it.copy(calendar = provider.id, id = it.id + "-free", busy = false))
+        }
+        device.set(listOf(source) + ignored)
+        edt { model.editLocal(emptyList(), listOf(tuesday, planningDay)) {} }
+        await { model.events.size == 2 }
+        edt { model.useDevice(true) {} }
+        await { model.events == device.get() + listOf(tuesday, planningDay) }
+        edt { model.toggle(model.sources.single { it.id == LOCAL }) {} }
+        await { model.events == device.get() }
+        copyToTuesday()
+        val lines = reviewLines()
+        screenshot("copy-ignored")
+        click("Copy")
+        await { dialog() == null && writes > 0 && model.events == device.get() }
+        assertEquals("A single confirmation must submit once", 1, writes)
+        assertEquals(tuesday.start, device.get().last().start)
+        assertFalse("Hidden, declined or free events counted in $lines", lines.any { "busy" in it.first })
+    }
+
+    @Test fun copyConflictReviewRejectsAnAllDayEventChangingToATimedMeetingWhileOpen() {
+        val source = original.copy(calendar = provider.id, etag = "source")
+        val day = planningDay.copy(calendar = provider.id)
+        device.set(listOf(source, day))
+        edt { model.useDevice(true) {} }
+        await { model.events == device.get() }
+        copyToTuesday()
+        val refreshed = listOf(source, tuesday.copy(calendar = provider.id, id = day.id))
+        device.set(refreshed)
+        edt { model.refresh() }
+        await { model.events == refreshed }
+        click("Copy")
+        await { writes > 0 || dialog()?.descendants()?.filterIsInstance<JLabel>()?.any {
+            it.text.orEmpty().contains("Calendar changed")
+        } == true }
+        screenshot("copy-changed")
+        assertEquals("The reviewed all-day event became a timed meeting while the confirmation was open", 0, writes)
+        assertEquals(refreshed, device.get())
+    }
+
+    @Test fun copyConflictReviewDoesNotRetryAnUnconfirmedProviderSave() {
+        val source = original.copy(calendar = provider.id, etag = "source")
+        device.set(listOf(source, planningDay.copy(calendar = provider.id)))
+        edt { model.useDevice(true) {} }
+        await { model.events == device.get() }
+        press(0)
+        release()
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" }
+        click("Save")
+        await { dialog()?.title == "Copy event" }
+        loseResponse = true
+        click("Copy")
+        await { writes == 1 && model.events == device.get() }
+        assertUnconfirmed("Apple Calendar", "copy-conflict-lost-reply")
+    }
+
     @Test fun keyboardCopiesToTomorrowAndDoesNotMoveTheSource() {
         edt { model.edit(null, original) {} }
         await { model.events.size == 1 }

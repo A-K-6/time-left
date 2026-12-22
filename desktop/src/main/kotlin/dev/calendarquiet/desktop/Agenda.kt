@@ -10,6 +10,7 @@ import dev.calendarquiet.core.focusFit
 import dev.calendarquiet.core.laterToday
 import dev.calendarquiet.core.nextPlanUpdate
 import dev.calendarquiet.core.overlap
+import java.awt.Color
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -20,6 +21,22 @@ internal fun time(millis: Long): String = local(millis).format(DateTimeFormatter
 
 internal fun endLabel(end: Long, now: Long) = if (local(end).toLocalDate() == local(now).toLocalDate())
     time(end) else local(end).format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
+
+/** Fit the complete value again after the layout has reserved space for Edit or Details. */
+private class AgendaLabel(private val full: String, size: Int = 14, color: Color = ink, strong: Boolean = false) :
+    CalendarLabel(color) {
+    init {
+        font = textFace(full, size, strong)
+        text = full
+        toolTipText = full
+        getAccessibleContext().accessibleName = full
+        border = BorderFactory.createEmptyBorder(ui(2), 0, ui(2), 0)
+    }
+
+    override fun doLayout() {
+        text = getFontMetrics(font).fitCalendarText(full, width - ui(2))
+    }
+}
 
 internal class Agenda(
     private val model: ScheduleModel,
@@ -96,7 +113,7 @@ internal class Agenda(
                 isOpaque = true
                 border = BorderFactory.createMatteBorder(0, ui(4), 0, 0, source?.let { sourceColor(it.color) } ?: accent)
             }
-            val titleLabel = label(title, 16, strong = true).apply { toolTipText = title }
+            val titleLabel = AgendaLabel(title, 16, strong = true)
             if (ready && item != null) {
                 group.add(titleLabel, "split 2, growx, wmin 0")
                 val action = if (item.editable) "Edit" else "Details"
@@ -120,7 +137,7 @@ internal class Agenda(
             val whenText = endLabel(event.start, now) + " – " +
                 if (sameDay) time(event.end) else endLabel(event.end, now)
             val context = if (source == null) whenText else whenText + "  ·  " + source.name
-            group.add(label(context, 13, muted).apply { toolTipText = context }, "wmin 0")
+            group.add(AgendaLabel(context, 13, muted), "wmin 0")
             list.add(group, "wmin 0, gapbottom 4")
         }
         when {
@@ -197,7 +214,7 @@ internal class Agenda(
                     for (event in events.take(3)) {
                         later.add(label(time(event.start), 13, muted))
                         val title = event.title.ifBlank { "Busy" }
-                        later.add(label(title).apply { toolTipText = title }, "wmin 0")
+                        later.add(AgendaLabel(title), "wmin 0")
                     }
                     list.add(later, "wmin 0")
                 }
