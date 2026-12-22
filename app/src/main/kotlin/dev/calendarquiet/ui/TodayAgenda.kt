@@ -21,7 +21,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
     TimerSuggestions.from(filter { it.start < now + 7 * 24 * HOUR }, now, selected)
@@ -162,9 +161,10 @@ internal fun LazyListScope.agenda(
     }
 }
 
-private fun finishLabel(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+@Composable
+private fun finishLabel(at: Long) = LocalCalendarTime.current.calendarClock(at, ZoneId.systemDefault())
 
+@Composable
 internal fun dayTime(at: Long, today: LocalDate): String {
     val day = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
     return if (day == today) finishLabel(at)

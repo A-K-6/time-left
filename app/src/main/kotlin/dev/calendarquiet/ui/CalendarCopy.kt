@@ -35,6 +35,12 @@ internal data class CopyTarget(val date: LocalDate, val time: LocalTime?, val of
 
 internal data class CopyConflicts(val timed: Int, val allDay: Int)
 
+// Returning from the external editor says nothing about saving. Retain only the planned
+// time and the context in which it was reviewed, never an event identity or title.
+internal class PlannedSlot(val start: Long, val allDay: Boolean, val zone: ZoneId, val selectedIds: Set<Long>?) {
+    val date: LocalDate = Instant.ofEpochMilli(start).atZone(if (allDay) ZoneOffset.UTC else zone).toLocalDate()
+}
+
 internal data class CopySpan(val start: Long, val end: Long, val allDay: Boolean) {
     fun conflicts(events: List<CalendarEvent>, zone: ZoneId): CopyConflicts {
         var timed = 0

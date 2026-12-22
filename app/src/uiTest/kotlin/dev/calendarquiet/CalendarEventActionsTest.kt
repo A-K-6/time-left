@@ -6,8 +6,11 @@ import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Insets
 import android.os.Looper
 import android.provider.CalendarContract
+import android.provider.Settings
+import android.view.WindowInsets
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -204,6 +207,34 @@ class CalendarEventActionsTest {
         assertNull(shadowOf(ui.activity).nextStartedActivity)
     }
 
+    // The tablet's split window after its status bar and bottom taskbar.
+    @Test @Config(qualifiers = "w475dp-h520dp-port-xhdpi")
+    fun splitCopyFitsATappablePreviewAndTheFullReviewControls() {
+        val at = tomorrow.withHour(13).withMinute(0).toInstant().toEpochMilli()
+        val lunch = meeting.copy(start = at, end = at + 45 * MINUTE)
+        val destination = tomorrow.plusDays(1).withHour(13).withMinute(0).toInstant().toEpochMilli()
+        open(listOf(lunch, lunch.copy(id = 52, title = "Busy", start = destination, end = destination + 45 * MINUTE)))
+        beginCopy()
+        render("split-preview")
+        for (control in listOf(hasContentDescription("Change copy date"), hasContentDescription("Change copy start time"),
+            hasText("Cancel"), hasText("Review in calendar"))) {
+            val bounds = ui.onNode(control and hasClickAction()).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("A copy control is clipped at $bounds", bounds.height >= 48 * ui.density.density)
+        }
+        val preview = hasContentDescription("Copy preview", substring = true)
+        val footer = ui.onNode(hasText("Timer") and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
+        val review = ui.onNodeWithText("Review in calendar").fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("No copy preview with ${(footer - review) / ui.density.density}dp below Review",
+            ui.onNode(preview).isDisplayed())
+        val grid = ui.onNode(hasScrollAction() and hasAnyDescendant(preview)).assertIsDisplayed()
+        assertTrue("A useful split grid needs at least 128dp",
+            grid.fetchSemanticsNode().boundsInRoot.height >= 128 * ui.density.density)
+        ui.onNode(preview).performTouchInput { click(Offset(center.x, 58.dp.toPx())) }
+        ui.onNodeWithContentDescription("Copy preview, 1:30 PM", substring = true).assertIsDisplayed()
+        tap("Review in calendar")
+        assertCopy(destination + 30 * MINUTE, destination + 75 * MINUTE)
+    }
+
     private fun singleIntent(): Intent {
         val activity = shadowOf(ui.activity)
         ui.waitUntil(5_000) { activity.peekNextStartedActivity() != null }
@@ -224,6 +255,9 @@ class CalendarEventActionsTest {
         assertEquals(from, intent.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, -1))
         assertEquals(until, intent.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, -1))
         assertEquals(allDay, intent.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, !allDay))
+        val grants = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+        assertEquals("A copy must never grant access to a provider URI", 0, intent.flags and grants)
         assertNull(intent.clipData)
         assertNull(intent.component)
     }
@@ -326,11 +360,244 @@ class CalendarEventActionsTest {
         assertNull(shadowOf(ui.activity).nextStartedActivity)
     }
 
+    private val planned = hasText("Planned for", substring = true)
+
+    private fun noPlannedSlot() {
+        ui.onAllNodes(planned or hasText("View time") or hasText("View day")).assertCountEquals(0)
+        assertNull(shadowOf(ui.activity).nextStartedActivity)
+    }
+
+    private fun returnToApp(whileAway: () -> Unit = {}) {
+        val scenario = ui.activityRule.scenario
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        whileAway()
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ui.waitForIdle()
+    }
+
+    private fun reviewTomorrow() {
+        beginCopy()
+        tap("Review in calendar")
+        val expected = tomorrow.plusDays(1).toInstant().toEpochMilli()
+        assertCopy(expected, expected + 75 * MINUTE)
+        noPlannedSlot()
+    }
+
+    @Test @Config(qualifiers = "w475dp-h520dp-port-xhdpi")
+    fun plannedTimeIsOptionalAndJumpsOnceToTheRetargetedSlotWithoutAssumingASave() {
+        val date = tomorrow.plusDays(1)
+        val at = date.withHour(15).withMinute(15).toInstant().toEpochMilli()
+        val early = date.withMinute(15).toInstant().toEpochMilli()
+        // These are pre-existing appointments. The external editor makes no changes.
+        val marker = meeting.copy(id = 63, title = "Afternoon appointment", start = at, end = at + 45 * MINUTE)
+        open(listOf(meeting, meeting.copy(id = 62, title = "Early appointment", start = early, end = early + 30 * MINUTE), marker))
+        beginCopy()
+        pickTime(15, 15)
+        tap("Review in calendar")
+        assertCopy(at, at + 75 * MINUTE)
+        noPlannedSlot()
+        returnToApp()
+        ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(block(title)).assertIsDisplayed()
+        ui.onNodeWithText("Review in calendar").assertDoesNotExist()
+        render("planned-return")
+        ui.onNode(hasText("View time") and hasClickAction()).assertIsDisplayed().assertIsEnabled()
+        val day = date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        ui.onNode(planned).assertIsDisplayed().assert(hasText(day, substring = true) and
+            hasText("3:15", substring = true) and !hasText(title, substring = true))
+        ui.onAllNodes(hasText("Undo") or hasText("saved", substring = true, ignoreCase = true)).assertCountEquals(0)
+        tap("View time")
+        ui.waitUntil(5_000) { ui.onAllNodes(block(marker.title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(block(marker.title)).assertIsDisplayed()
+        ui.onNode(block(title)).assertDoesNotExist()
+        ui.onNodeWithContentDescription("Copy preview", substring = true).assertDoesNotExist()
+        render("planned-destination")
+        noPlannedSlot()
+        returnToApp()
+        noPlannedSlot()
+    }
+
+    @Test fun plannedDayUsesTheUtcCivilDateAndReadOnlyCopyStaysSourceFree() = inZone("Pacific/Honolulu") {
+        val day = LocalDate.now().plusDays(1)
+        val begin = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val holiday = meeting.copy(start = begin, end = begin + 24 * HOUR, allDay = true)
+        val destination = holiday.copy(id = 42, title = "Tomorrow only", start = holiday.end, end = holiday.end + 24 * HOUR)
+        open(listOf(holiday, destination), access = CalendarContract.Calendars.CAL_ACCESS_READ)
+        tap(title)
+        ui.onNodeWithText("Read-only").assertIsDisplayed()
+        tap("Copy to…")
+        tap("Review in calendar")
+        assertCopy(destination.start, destination.end, allDay = true)
+        noPlannedSlot()
+        returnToApp()
+        action(title).assertIsDisplayed()
+        render("planned-all-day")
+        ui.onNodeWithText("View day").assertIsDisplayed()
+        ui.onNodeWithText("View time").assertDoesNotExist()
+        ui.onNode(planned).assert(hasText(day.plusDays(1).format(DateTimeFormatter.ofPattern("EEE, MMM d")),
+            substring = true) and !hasText(":", substring = true))
+        tap("View day")
+        action(destination.title).assertIsDisplayed()
+        noPlannedSlot()
+    }
+
+    @Test fun plannedTimeDismissalPreservesTheOriginalScrollAndDoesNotReplay() {
+        open(listOf(meeting))
+        ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+        val card = ui.onNode(block(title))
+        val initial = card.fetchSemanticsNode().boundsInRoot
+        card.performTouchInput { swipe(center, center + Offset(0f, 60.dp.toPx()), 600) }
+        val original = card.fetchSemanticsNode().boundsInRoot
+        assertTrue(original.top > initial.top)
+        reviewTomorrow()
+        returnToApp()
+        ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(planned).assertIsDisplayed()
+        ui.onNode((hasContentDescription("Dismiss", substring = true) or hasText("Dismiss")) and hasClickAction())
+            .assertIsDisplayed().performTouchInput { click() }
+        assertEquals(original, card.fetchSemanticsNode().boundsInRoot)
+        noPlannedSlot()
+        ui.activityRule.scenario.recreate()
+        noPlannedSlot()
+    }
+
+    @Test fun plannedTimeClearsOnNavigationAndCannotReturnThroughTheBackStack() {
+        open(listOf(meeting))
+        reviewTomorrow()
+        returnToApp()
+        ui.onNode(planned).assertIsDisplayed()
+        tap("Timer")
+        tap("Calendar")
+        noPlannedSlot()
+        returnToApp()
+        noPlannedSlot()
+    }
+
+    private fun rejectLatePlan(changeBeforeTap: (() -> Unit) -> Unit) {
+        open(listOf(meeting))
+        reviewTomorrow()
+        returnToApp()
+        val viewTime = action("View time").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        ui.runOnIdle {
+            // Change the underlying state after drawing, before another frame can update the button.
+            changeBeforeTap { viewTime() }
+            viewTime()
+        }
+        noPlannedSlot()
+        ui.onNode(block(title)).assertIsDisplayed()
+    }
+
+    @Test fun plannedTimeRechecksAccessOnTapAndRejectsAnAlreadyConsumedAction() {
+        val application = app
+        rejectLatePlan { tap ->
+            shadowOf(application).denyPermissions(Manifest.permission.READ_CALENDAR)
+            try { tap() } finally { shadowOf(application).grantPermissions(Manifest.permission.READ_CALENDAR) }
+        }
+    }
+
+    @Test fun plannedTimeRechecksTheSystemZoneOnTap() = rejectLatePlan { tap ->
+        inZone(if (TimeZone.getDefault().id == "Asia/Tokyo") "UTC" else "Asia/Tokyo", tap)
+    }
+
+    @Test fun plannedTimeRechecksTheCalendarFilterOnTap() {
+        val timers = app.timers
+        rejectLatePlan { tap ->
+            val original = timers.calendarSelection.value
+            runBlocking { timers.selectCalendars(setOf(2L)) }
+            try { tap() } finally { runBlocking { timers.selectCalendars(original) } }
+        }
+    }
+
+    @Test fun aNewSelectionDiscardsTheOldPlannedTimeEvenIfItsActionIsStillQueued() {
+        open(listOf(meeting))
+        reviewTomorrow()
+        returnToApp()
+        val old = action("View time").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        ui.waitUntil(5_000) { ui.onAllNodes(hasContentDescription("Refresh calendar") and isEnabled())
+            .fetchSemanticsNodes().isNotEmpty() }
+        selectMeeting()
+        ui.runOnIdle { old() }
+        noPlannedSlot()
+        action("Copy to…").assertIsDisplayed()
+    }
+
+    private fun inZone(id: String, check: () -> Unit) {
+        val old = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone(id))
+            check()
+        } finally { TimeZone.setDefault(old) }
+    }
+
+    @Test @Config(qualifiers = "w475dp-h520dp-port-xhdpi")
+    fun plannedTimeKeepsTheChosenInstantOfARepeatedHour() = inZone("America/New_York") {
+        val local = LocalDate.now().plusDays(1).atTime(11, 45).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val second = Instant.parse("2027-11-07T06:30:00Z").toEpochMilli()
+        open(listOf(meeting.copy(start = local, end = local + 75 * MINUTE),
+            meeting.copy(id = 80, title = "Before fall back", start = second - HOUR, end = second - 45 * MINUTE),
+            meeting.copy(id = 81, title = "After fall back", start = second, end = second + 15 * MINUTE)))
+        beginCopy()
+        pickDate(LocalDate.of(2027, 11, 7))
+        pickTime(1, 30)
+        action("Second · GMT-05:00").performScrollTo().performTouchInput { click() }
+        action("Review in calendar").performScrollTo().performTouchInput { click() }
+        assertCopy(second, second + 75 * MINUTE)
+        returnToApp()
+        ui.onNode(planned).assertIsDisplayed().assert(hasText("GMT-05:00", substring = true))
+        tap("View time")
+        val later = block("After fall back")
+        ui.waitUntil(5_000) { ui.onAllNodes(later).fetchSemanticsNodes().isNotEmpty() }
+        val grid = ui.onNode(hasScrollAction() and hasAnyDescendant(later)).fetchSemanticsNode().boundsInRoot
+        val marker = ui.onNode(later).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The requested second occurrence should be the anchor", marker.top - grid.top < grid.height / 2)
+        noPlannedSlot()
+    }
+
+    @Test fun plannedSlotIsNeverCreatedByResumingAnUnsubmittedDraft() {
+        open(listOf(meeting))
+        beginCopy()
+        returnToApp()
+        action("Review in calendar").assertIsDisplayed()
+        noPlannedSlot()
+        tap("Cancel")
+        returnToApp()
+        noPlannedSlot()
+    }
+
+    @Test fun plannedSlotIsSuppressedIfPermissionIsLostWhileAway() {
+        open(listOf(meeting))
+        reviewTomorrow()
+        val application = app
+        returnToApp { shadowOf(application).denyPermissions(Manifest.permission.READ_CALENDAR) }
+        action("Allow calendar access").assertIsDisplayed()
+        noPlannedSlot()
+    }
+
+    @Test fun plannedSlotIsSuppressedIfTheCalendarSelectionChangesWhileAway() {
+        open(listOf(meeting))
+        reviewTomorrow()
+        val timers = app.timers
+        returnToApp { runBlocking { timers.selectCalendars(setOf(2L)) } }
+        noPlannedSlot()
+    }
+
+    @Test fun plannedSlotIsSuppressedIfTheTimeZoneChangesWhileAway() {
+        val old = TimeZone.getDefault()
+        try {
+            open(listOf(meeting))
+            reviewTomorrow()
+            returnToApp { TimeZone.setDefault(TimeZone.getTimeZone(if (old.id == "Asia/Tokyo") "UTC" else "Asia/Tokyo")) }
+            noPlannedSlot()
+        } finally { TimeZone.setDefault(old) }
+    }
+
     @Test fun editStillOpensTheOriginalOccurrence() {
         open(listOf(meeting))
         selectMeeting()
         tap("Move or edit")
         assertEditor(meeting)
+        returnToApp()
+        noPlannedSlot()
     }
 
     private fun assertEditor(event: CalendarEvent) {
@@ -479,6 +746,8 @@ class CalendarEventActionsTest {
         assertEquals(CalendarContract.Events.CONTENT_URI, intent.data)
         assertFalse(intent.hasExtra("editMode"))
         assertNull(intent.component)
+        returnToApp()
+        noPlannedSlot()
     }
 
     @Test fun failedEditorLeavesTheChangedDateAndTimeReadyForRetry() {
@@ -496,7 +765,8 @@ class CalendarEventActionsTest {
             ui.waitUntil(5_000) { ui.onAllNodesWithText("No calendar editor", substring = true)
                 .fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("11:45 PM").assertIsDisplayed()
-            assertNull(shadowOf(ui.activity).nextStartedActivity)
+            returnToApp()
+            noPlannedSlot()
         } finally { shadowOf(app).checkActivities(false) }
         action("Review in calendar").performScrollTo().performTouchInput { click() }
         val expected = day.withHour(23).withMinute(45).toInstant().toEpochMilli()
@@ -521,6 +791,8 @@ class CalendarEventActionsTest {
         action("Move or edit").assertIsDisplayed()
         assertEquals(original, ui.onNode(block(title)).fetchSemanticsNode().boundsInRoot)
         assertNull(shadowOf(ui.activity).nextStartedActivity)
+        returnToApp()
+        noPlannedSlot()
     }
 
     @Test fun recreatingTheActivityPreservesTheEditedCopyButRechecksTheSource() {
@@ -575,17 +847,45 @@ class CalendarEventActionsTest {
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun wideTabletShowsThreeShortAllDayChipsOnOneRowWithoutOverflow() {
+        val begin = tomorrow.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val entries = listOf("Studio day", "Out of office", "Reading week").mapIndexed { index, label ->
+            meeting.copy(id = index + 1L, title = label, start = begin, end = begin + 24 * HOUR, allDay = true)
+        }
+        open(entries + meeting)
+        ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+        render("wide-all-day")
+        val chips = hasContentDescription("Work, All day", substring = true) and hasClickAction()
+        ui.onAllNodes(chips).assertCountEquals(3)
+        val bounds = entries.map { event ->
+            ui.onNode(chips and hasText(event.title)).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+        }
+        assertTrue("All three chips should share one row of full targets: $bounds",
+            bounds.all { it.center.y == bounds.first().center.y && minOf(it.width, it.height) >= 48 * ui.density.density })
+        ui.onNodeWithContentDescription("Show all 3 all-day events").assertDoesNotExist()
+        ui.onNode(chips and hasText(entries.last().title)).performTouchInput { click() }
+        ui.onNode(hasText(entries.last().title) and !hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
     fun allDayOverflowShowsTheChosenSourceAndKeepsTheSelectionVisible() {
         val begin = tomorrow.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val first = meeting.copy(start = begin, end = begin + 24 * HOUR, allDay = true, title = "Studio day")
         val second = first.copy(calendarId = 2, title = "برنامه · Conference")
         val timed = (1L..8L).map { meeting.copy(id = it, start = start + it * 5 * MINUTE,
             end = start + (it + 1) * 5 * MINUTE, title = "Short call $it", displayColor = 0xff368151.toInt()) }
-        open(listOf(first, second) + timed)
-        val all = hasContentDescription("Show all 2 all-day events")
+        val others = (1L..8L).map { first.copy(id = 50 + it, title = "Long planning workshop $it") }
+        open(listOf(first) + others + second + timed)
+        val all = hasContentDescription("Show all 10 all-day events")
         ui.waitUntil(5_000) { ui.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
+        val visible = ui.onAllNodes(hasContentDescription(", All day", substring = true) and hasClickAction())
+            .fetchSemanticsNodes().size
+        assertTrue("A wide all-day row should fit multiple chips alongside the overflow", visible in 2..9)
+        ui.onNode(all).assertTextEquals("+${10 - visible}")
         ui.onNode(all).performTouchInput { click() }
-        ui.onNode(hasText(second.title) and hasText("Personal", substring = true) and hasAnyAncestor(isDialog()))
+        val chosen = hasText(second.title) and hasText("Personal", substring = true) and hasAnyAncestor(isDialog())
+        ui.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToNode(hasText(second.title))
+        ui.onNode(chosen)
             .performTouchInput { click() }
         ui.onNodeWithText("Personal · On this device").assertIsDisplayed()
         render("tablet-all-day")
@@ -702,13 +1002,90 @@ class CalendarEventActionsTest {
         }
     }
 
-    private fun pickTime(hour: Int, minute: Int) {
+    private fun pickTime(hour: Int, minute: Int, twentyFour: Boolean? = null) {
         ui.onNodeWithContentDescription("Change copy start time").performTouchInput { click() }
         ui.runOnIdle {
             val picker = ShadowDialog.getLatestDialog() as TimePickerDialog
+            if (twentyFour != null) assertEquals(twentyFour, shadowOf(picker).is24HourView)
             picker.updateTime(hour, minute)
             picker.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
         }
+    }
+
+    private fun withClock(setting: String, check: () -> Unit) {
+        val resolver = app.contentResolver
+        val key = Settings.System.TIME_12_24
+        val original = Settings.System.getString(resolver, key)
+        try {
+            Settings.System.putString(resolver, key, setting)
+            check()
+        } finally { Settings.System.putString(resolver, key, original) }
+    }
+
+    private fun evening(): CalendarEvent {
+        val at = tomorrow.withHour(22).withMinute(0).toInstant().toEpochMilli()
+        return meeting.copy(start = at, end = at + 45 * MINUTE)
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w412dp-h842dp-port-420dpi")
+    fun explicit24HourPickerMatchesCopyStartEndAndPreviewInUSLocale() = withClock("24") {
+        open(listOf(meeting.copy(end = start + 45 * MINUTE)))
+        beginCopy()
+        pickTime(22, 0, twentyFour = true)
+        render("clock-copy")
+        ui.onNodeWithContentDescription("Change copy start time").assertTextEquals("22:00")
+        ui.onNodeWithText("Ends 22:45").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Copy preview, 22:00 – 22:45").assertIsDisplayed()
+        ui.onNodeWithText("Copy · 22:00 – 22:45", useUnmergedTree = true).assertIsDisplayed()
+        tap("Review in calendar")
+        val at = tomorrow.plusDays(1).withHour(22).withMinute(0).toInstant().toEpochMilli()
+        assertCopy(at, at + 45 * MINUTE)
+        returnToApp()
+        ui.onNode(planned).assertIsDisplayed().assert(hasText("22:00", substring = true))
+    }
+
+    @Test @Config(qualifiers = "en-rGB-w392dp-h832dp-port-mdpi")
+    fun explicit12HourPickerOverridesA24HourLocale() = withClock("12") {
+        open(listOf(meeting.copy(end = start + 45 * MINUTE)))
+        beginCopy()
+        pickTime(22, 0, twentyFour = false)
+        render("clock-twelve")
+        ui.onNodeWithContentDescription("Change copy start time")
+            .assert(hasText("10:00", substring = true) and hasText("pm", substring = true, ignoreCase = true))
+        ui.onNodeWithText("Ends 10:45", substring = true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Copy preview, 10:00", substring = true).assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w412dp-h842dp-port-420dpi")
+    fun explicit24HourGridGutterAndEventDescriptionMatchAfterResume() {
+        open(listOf(evening()))
+        ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(block(title)).assert(hasContentDescription("10:00 PM", substring = true))
+        withClock("24") {
+            returnToApp()
+            ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
+            render("clock-grid")
+            ui.onNode(block(title)).assert(hasContentDescription("22:00 – 22:45", substring = true))
+            ui.onNodeWithText("22:00").assertIsDisplayed()
+            ui.onNodeWithText("22:00 – 22:45", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w412dp-h842dp-port-420dpi")
+    fun explicit24HourEventDetailsShowBothEndsOfTheOccurrence() = withClock("24") {
+        open(listOf(evening()))
+        selectMeeting()
+        render("clock-details")
+        ui.onNode(hasText(" – ", substring = true) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed().assert(hasText("22:00 – 22:45", substring = true))
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w1280dp-h800dp-land-mdpi")
+    fun explicit24HourTimerAgendaNamesTheNextEventTime() = withClock("24") {
+        connect(listOf(evening()))
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        render("clock-agenda")
+        ui.onNodeWithText("Next · ", substring = true).assertIsDisplayed().assert(hasText("22:00", substring = true))
     }
 
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
@@ -786,6 +1163,7 @@ class CalendarEventActionsTest {
         try {
             tap("Review in calendar")
             ui.waitUntil(5_000) { entered.count == 0L }
+            noPlannedSlot()
             tap("Cancel")
         } finally { proceed.countDown() }
         action("Move or edit").assertIsDisplayed()
@@ -846,6 +1224,7 @@ class CalendarEventActionsTest {
         selectMeeting()
         action("Copy to…").performScrollTo().performTouchInput { click() }
         render("short-copy")
+        ui.onNodeWithContentDescription("Copy preview", substring = true).assertDoesNotExist()
         ui.onNodeWithContentDescription("Change copy date").assertIsDisplayed()
         ui.onNodeWithContentDescription("Change copy start time").assertIsDisplayed()
         ui.runOnIdle { ui.activity.window.decorView.requestFocusFromTouch() }
@@ -939,15 +1318,134 @@ class CalendarEventActionsTest {
         assertNull(shadowOf(ui.activity).nextStartedActivity)
     }
 
+    private fun crowdedPhoneDay(): List<CalendarEvent> {
+        val begin = tomorrow.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val allDay = (1L..7L).map { meeting.copy(id = it, title = "Release week $it", allDay = true,
+            start = begin, end = begin + 24 * HOUR) }
+        return allDay + (1L..16L).map { meeting.copy(id = 20 + it, title = "Review $it") }
+    }
+
+    private fun selectLiveLunch() {
+        val now = System.currentTimeMillis()
+        val lunch = meeting.copy(title = "Lunch with Mira", start = now - 22 * MINUTE, end = now + 23 * MINUTE)
+        val begin = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val allDay = (1L..3L).map { meeting.copy(id = it, title = "Studio day $it", allDay = true,
+            start = begin, end = begin + 24 * HOUR) }
+        open(allDay + lunch, today = true)
+        ui.waitUntil(5_000) { ui.onAllNodes(block(lunch.title)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(block(lunch.title)).assertIsDisplayed().performTouchInput { click() }
+        action("Start focus").assertIsDisplayed()
+    }
+
+    private fun recreateSelectedSheet(name: String, qualifiers: String? = null) {
+        if (qualifiers != null) RuntimeEnvironment.setQualifiers(qualifiers)
+        RuntimeEnvironment.setFontScale(2f)
+        // Let the restored sheet measure while the fresh provider snapshot is still loading.
+        val entered = CountDownLatch(1)
+        val proceed = CountDownLatch(1)
+        val original = provider.onRead
+        provider.onRead = {
+            original?.invoke()
+            entered.countDown()
+            check(proceed.await(5, TimeUnit.SECONDS))
+        }
+        try {
+            ui.activityRule.scenario.recreate()
+            ui.waitUntil(5_000) { entered.count == 0L }
+            ui.mainClock.advanceTimeBy(600)
+        } finally {
+            provider.onRead = original
+            proceed.countDown()
+        }
+        ui.waitUntil(5_000) { ui.onAllNodes(hasContentDescription("Refresh calendar") and isEnabled())
+            .fetchSemanticsNodes().isNotEmpty() }
+        ui.waitForIdle()
+        render(name)
+        ui.onNode(hasText("Lunch with Mira") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        ui.onNode(hasText("Start focus", substring = true) and hasClickAction()).assertIsDisplayed().assertIsEnabled()
+        assertNull(shadowOf(ui.activity).nextStartedActivity)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h496dp-port-night-xhdpi")
+    fun selectedSheetKeepsItsActionsAfterLandscapeAndBackAtDoubleType() {
+        RuntimeEnvironment.setFontScale(2f)
+        selectLiveLunch()
+        render("sheet-before")
+        recreateSelectedSheet("sheet-landscape", "w520dp-h296dp-land-night-xhdpi")
+        recreateSelectedSheet("sheet-return", "w320dp-h496dp-port-night-xhdpi")
+        action("Copy to…").performScrollTo().performTouchInput { click() }
+        ui.onNodeWithContentDescription("Change copy start time").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w411dp-h842dp-port-420dpi")
+    fun selectedSheetSurvivesLargeTypeChangeAndRotationOnARegularPhone() {
+        selectLiveLunch()
+        recreateSelectedSheet("sheet-font-change")
+        recreateSelectedSheet("sheet-regular-landscape", "w818dp-h387dp-land-420dpi")
+        action("Close").performScrollTo().performTouchInput { click() }
+        ui.onNodeWithContentDescription("Next day").performTouchInput { click() }
+        ui.onNodeWithText("Today").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w568dp-h320dp-land-night-xhdpi")
+    fun selectedSheetKeepsTheFocusActionInsideTheLandscapeNavigationBarInset() {
+        RuntimeEnvironment.setFontScale(2f)
+        selectLiveLunch()
+        val right = with(ui.density) { 48.dp.roundToPx() }
+        val status = with(ui.density) { 24.dp.roundToPx() }
+        val usableRight = ui.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            // The modal has its own edge-to-edge window. Apply the same bars as the 568 × 320 dp device.
+            decor.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, status, 0, 0))
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, right, 0))
+                .setVisible(WindowInsets.Type.systemBars(), true).build())
+            decor.width - right
+        }
+        render("sheet-side-inset")
+        val bounds = action("Start focus").assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+        assertTrue("Focus action crosses the safe right edge at ${usableRight}px: $bounds", bounds.right <= usableRight)
+        assertTrue("The whole focus action should fit: $bounds", bounds.height >= 48 * ui.density.density)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h496dp-port-night-xhdpi")
+    fun rotatingTheCrowdedPhoneKeepsTheSameGroupVisibleWithoutRevisitingTheDay() = rotateCrowdedDay(false)
+
+    @Test @Config(qualifiers = "w320dp-h496dp-port-night-xhdpi")
+    fun rotatingAfterScrollingToALaterGroupDoesNotResetToTheFirstAppointment() = rotateCrowdedDay(true)
+
+    private fun rotateCrowdedDay(manualScroll: Boolean) {
+        RuntimeEnvironment.setFontScale(2f)
+        val early = meeting.copy(id = 81, title = "Staff briefing", start = start - 45 * MINUTE, end = start - 40 * MINUTE)
+        open(if (manualScroll) crowdedPhoneDay() + early else crowdedPhoneDay())
+        val group = hasText("16 events", substring = true) and hasClickAction()
+        ui.waitUntil(5_000) { ui.onAllNodes(group).fetchSemanticsNodes().isNotEmpty() }
+        if (manualScroll) {
+            ui.onNode(block(early.title)).assertIsDisplayed()
+            ui.onNode(group).assertIsNotDisplayed().performScrollTo()
+        }
+        ui.onNode(group).assertIsDisplayed()
+        val prefix = if (manualScroll) "rotate-scrolled" else "rotate"
+        render("$prefix-portrait")
+        RuntimeEnvironment.setQualifiers("w520dp-h296dp-land-night-xhdpi")
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(5_000) { ui.onAllNodes(hasContentDescription("Refresh calendar") and isEnabled())
+            .fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithContentDescription("Show all 7 all-day events").assertIsDisplayed()
+        render("$prefix-landscape")
+        val bounds = ui.onNode(group).fetchSemanticsNode().boundsInRoot
+        assertTrue("The 16-event group needs a visible 48dp target after rotation, got $bounds",
+            bounds.height >= 48 * ui.density.density)
+        ui.onNode(group).performTouchInput { click() }
+        ui.onNode(hasText("Review 1") and hasClickAction()).assertIsDisplayed()
+        assertNull(shadowOf(ui.activity).nextStartedActivity)
+    }
+
     // A 320 × 568 dp phone after the 24 dp status bar and 48 dp navigation bar.
     @Test @Config(qualifiers = "w320dp-h496dp-port-xhdpi")
     fun shortPhoneWithAllDayOverflowKeepsRoomForTimedEventsAtDoubleType() {
         RuntimeEnvironment.setFontScale(2f)
-        val begin = tomorrow.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val allDay = (1L..7L).map { meeting.copy(id = it, title = "Release week $it", allDay = true,
-            start = begin, end = begin + 24 * HOUR) }
-        val calls = (1L..16L).map { meeting.copy(id = 20 + it, title = "Review $it") }
-        open(allDay + calls)
+        open(crowdedPhoneDay())
         val group = hasText("16 events", substring = true) and hasClickAction()
         ui.waitUntil(5_000) { ui.onAllNodes(group).fetchSemanticsNodes().isNotEmpty() }
         render("short-phone-day")
@@ -1012,6 +1510,13 @@ class CalendarEventActionsTest {
         tap("Review in calendar")
         val expected = tomorrow.plusDays(1).toInstant().toEpochMilli()
         assertCopy(expected, expected + 75 * MINUTE)
+        returnToApp()
+        render("small-planned")
+        ui.onNode(planned).assertIsDisplayed()
+        val view = action("View time").assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("The whole View time target should fit: $view", view.height >= 48 * ui.density.density)
+        ui.onNodeWithContentDescription("Dismiss planned slot").assertIsDisplayed().performTouchInput { click() }
+        noPlannedSlot()
     }
 
     @Test fun aScrollGestureOnTheDraftNeverChangesItsTimeOrCreatesAnEvent() {

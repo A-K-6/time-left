@@ -1,7 +1,9 @@
 package dev.calendarquiet.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
 import dev.calendarquiet.core.EventFocus
@@ -19,7 +21,9 @@ internal class CalendarActions : ViewModel() {
         private set
     private var checking by mutableStateOf(false)
     private var inEditor by mutableStateOf(false)
+    private var reviewed by mutableStateOf<PlannedSlot?>(null)
     val pending get() = checking || inEditor
+    val planned get() = if (pending) null else reviewed
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -30,8 +34,18 @@ internal class CalendarActions : ViewModel() {
     }
 
     fun place(value: CopyTarget?) {
+        dismissPlan()
         target = value
         error = null
+    }
+
+    fun dismissPlan() { reviewed = null }
+
+    fun consumePlan(slot: PlannedSlot, context: Context): Boolean {
+        if (planned !== slot) return false
+        dismissPlan()
+        return slot.zone == ZoneId.systemDefault() && slot.selectedIds == context.quietApp.timers.calendarSelection.value &&
+            context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     }
 
     fun back() {
@@ -41,7 +55,10 @@ internal class CalendarActions : ViewModel() {
     // Keep the initiating control in place and disabled until the editor returns. Otherwise
     // the second tap of a double-tap can land on the empty grid and launch another insert.
     fun editorReturned() {
-        if (inEditor) select(null)
+        if (!inEditor) return
+        selected = null
+        target = null
+        inEditor = false
     }
 
     enum class Action { FOCUS, COUNTDOWN, EDIT, REVIEW }
@@ -74,6 +91,7 @@ internal class CalendarActions : ViewModel() {
                     Action.REVIEW -> {
                         val span = checkNotNull(draft?.resolve(event, original.zone))
                         context.startActivity(span.reviewIntent(event.title))
+                        reviewed = PlannedSlot(span.start, span.allDay, original.zone, original.selectedIds)
                         inEditor = true
                     }
                     Action.EDIT -> {

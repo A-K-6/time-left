@@ -76,10 +76,11 @@ private fun tiles(blocks: List<DayEventPlacement>, available: Dp, minimum: Dp): 
 
 @Composable
 internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone: ZoneId, now: Long,
-    dataReady: Boolean, scroll: ScrollState, positioned: Boolean, reminderAt: Long?, onPositioned: () -> Unit,
+    dataReady: Boolean, scroll: ScrollState, positioned: Boolean, anchorAt: Long?, onPositioned: () -> Unit,
     copying: Boolean, preview: CopySpan?, modifier: Modifier = Modifier,
     calendars: List<CalendarSource>, selected: CalendarEvent?, onAdd: (Long) -> Unit, onEvent: (CalendarEvent) -> Unit) {
     val density = LocalDensity.current
+    val clock = LocalCalendarTime.current
     val scale = density.fontScale.coerceIn(1f, 1.8f)
     val minuteHeight = density.minuteHeight
     // Hit geometry is separate from the occurrence times shown and sent to editors.
@@ -90,44 +91,37 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val addEvent by rememberUpdatedState(onAdd)
     val colors = MaterialTheme.colorScheme
-    LaunchedEffect(date, dataReady, zone, positioned, copying, preview) {
-        if (dataReady && (copying || !positioned)) {
-            withFrameNanos { }
-            val anchor = if (copying) preview?.start ?: now else reminderAt ?: now
+    // Keep the minute at the reading position, including after a manual scroll. The
+    // space above it can shrink to zero when a phone rotates below a tall all-day row.
+    var leadMinutes by rememberSaveable { mutableStateOf<Float?>(null) }
+    LaunchedEffect(date, dataReady, zone, positioned, anchorAt, copying, preview, scroll.viewportSize) {
+        if (!dataReady || scroll.viewportSize == 0) return@LaunchedEffect
+        withFrameNanos { }
+        val px = minuteHeight * density.density
+        val before = minOf(scroll.viewportSize / 3, (60 * px).roundToInt(),
+            with(density) { (scroll.viewportSize - 60.dp.roundToPx()).coerceAtLeast(-12.dp.roundToPx()) })
+        if (copying || !positioned) {
+            val anchor = if (copying) preview?.start ?: now else anchorAt ?: now
             val minute = if (anchor in timeline.start until timeline.end) (anchor - timeline.start).toFloat() / MINUTE
                 else timeline.events.firstOrNull()?.startMinute ?: 8 * 60f
-            val y = with(density) { (minute * minuteHeight).dp.roundToPx() }
-            // Keep a full touch target in view even below a tall all-day row on a landscape phone.
-            val before = minOf(scroll.viewportSize / 3, with(density) { (60 * minuteHeight).dp.roundToPx() },
-                with(density) { (scroll.viewportSize - 60.dp.roundToPx()).coerceAtLeast(-12.dp.roundToPx()) })
+            val y = (minute * px).roundToInt()
             val visible = y in scroll.value..(scroll.value + scroll.viewportSize - with(density) { 56.dp.roundToPx() })
             if (!copying || !visible) scroll.scrollTo((y - before).coerceAtLeast(0))
             if (!copying) onPositioned()
+        } else if (scroll.value > 0) {
+            val previous = leadMinutes?.let { (it * px).roundToInt() } ?: before
+            if (previous != before) scroll.scrollTo((scroll.value + previous - before).coerceAtLeast(0))
         }
+        if (!copying) leadMinutes = before / px
     }
     Column(modifier) {
         if (preview?.allDay == true) {
-            Text("Copy · ${calendarPeriod(preview.start, preview.end, true, zone, date)}",
+            Text("Copy · ${clock.calendarPeriod(preview.start, preview.end, true, zone, date)}",
                 Modifier.fillMaxWidth().background(colors.primaryContainer).padding(12.dp),
                 style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
         }
         if (allDay.isNotEmpty() && !copying) {
-            val first = selected?.takeIf { it in allDay } ?: allDay.first()
-            val source = sources[first.calendarId]?.displayName()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("All day", style = MaterialTheme.typography.labelMedium)
-                OutlinedButton(onClick = { onEvent(first) }, modifier = Modifier.weight(1f, fill = false)
-                    .semantics { contentDescription = listOfNotNull(source,
-                        calendarPeriod(first.start, first.end, true, zone)).joinToString(", ") },
-                    border = if (selected == first) BorderStroke(2.dp, colors.primary) else ButtonDefaults.outlinedButtonBorder(),
-                    contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(first.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (allDay.size > 1) TextButton(onClick = { group = allDay }, modifier = Modifier.semantics {
-                    contentDescription = "Show all ${allDay.size} all-day events"
-                }) { Text("+${allDay.size - 1}") }
-            }
+            AllDayRow(allDay, sources, selected, zone, onEvent) { group = allDay }
         }
         if (!copying && dataReady && events.isEmpty()) Text("Tap a time to add an event.",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
@@ -176,14 +170,14 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                 }
                 for (at in ticks) {
                     if (showingNow && kotlin.math.abs(at - now) < 18 * MINUTE) continue
-                    Text(calendarClock(at, zone, gutter = true),
+                    Text(clock.calendarClock(at, zone, gutter = true),
                         Modifier.gutterLabel(scroll, (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp)
                             .width(gutter - 6.dp), textAlign = TextAlign.End,
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
                 if (showingNow) {
                     val y = 12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight
-                    Text(calendarClock(now, zone, gutter = true),
+                    Text(clock.calendarClock(now, zone, gutter = true),
                         Modifier.gutterLabel(scroll, y.dp).width(gutter - 6.dp), textAlign = TextAlign.End,
                         color = colors.error, style = MaterialTheme.typography.labelSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -212,7 +206,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                     if (preview != null) {
                         val top = (12f + (preview.start - timeline.start).toFloat() / MINUTE * minuteHeight).dp
                         val duration = (minOf(preview.end, timeline.end) - preview.start).toFloat() / MINUTE
-                        val period = calendarPeriod(preview.start, preview.end, false, zone, date)
+                        val period = clock.calendarPeriod(preview.start, preview.end, false, zone, date)
                         CopyPreview(period, lane, (duration * minuteHeight).dp.coerceAtLeast(48.dp),
                             Modifier.offset(x = gutter + areaWidth - lane, y = top))
                     }
@@ -277,8 +271,9 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
     val accent = if (grouped) colors.primary else event.displayColor?.let { Color(it or 0xFF000000.toInt()) } ?: colors.primary
     val background = lerp(colors.surface, accent, if (isSystemInDarkTheme()) .26f else .14f)
     val title = if (grouped) "${tile.group.size} events" else event.displayTitle
-    val period = remember(tile, zone, date) {
-        calendarPeriod(event.start, tile.group.maxOfOrNull { it.end } ?: event.end, false, zone, date)
+    val format = LocalCalendarTime.current
+    val period = remember(tile, zone, date, format) {
+        format.calendarPeriod(event.start, tile.group.maxOfOrNull { it.end } ?: event.end, false, zone, date)
     }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()

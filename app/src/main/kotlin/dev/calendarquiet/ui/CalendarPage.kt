@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,15 +103,22 @@ internal fun CalendarPage(
 ) {
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var view by rememberSaveable { mutableStateOf("day") }
-    val actions = remember(context) { ViewModelProvider(context as ComponentActivity)[CalendarActions::class.java] }
+    val activity = context as ComponentActivity
+    val actions = remember(activity) { ViewModelProvider(activity)[CalendarActions::class.java] }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.editorReturned() }
+    DisposableEffect(activity) {
+        onDispose { if (!activity.isChangingConfigurations) actions.dismissPlan() }
+    }
     val scope = rememberCoroutineScope()
     val lifecycle = context.uiLifecycle()
     val timerState by context.quietApp.timers.state.collectAsState()
     val selectedCalendars by context.quietApp.timers.calendarSelection.collectAsState()
     val zone = ZoneId.systemDefault()
     val selected = actions.selected?.takeIf { hasAccess && it.selectedIds == selectedCalendars && it.zone == zone }
-    LaunchedEffect(hasAccess, selectedCalendars, zone) { if (selected == null) actions.select(null) }
+    val planned = actions.planned?.takeIf { hasAccess && it.selectedIds == selectedCalendars && it.zone == zone }
+    LaunchedEffect(hasAccess, selectedCalendars, zone) {
+        if (selected == null && planned == null) actions.select(null)
+    }
     val target = selected?.let { actions.target }
     val span = selected?.let { target?.resolve(it.event, zone) }
     val date = target?.date ?: LocalDate.parse(selectedDay)
@@ -159,24 +167,23 @@ internal fun CalendarPage(
     }
     val dayEvents = eventsByDay[date].orEmpty()
     var scrollRequest by rememberSaveable { mutableIntStateOf(0) }
-    var reminderAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var anchorAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    fun openDay(day: LocalDate, at: Long?) {
+        actions.select(null)
+        selectedDay = day.toString()
+        view = "day"
+        anchorAt = at
+        scrollRequest++
+    }
     LaunchedEffect(openCalendarAt) {
         if (openCalendarAt != null) {
-            actions.select(null)
-            selectedDay = Instant.ofEpochMilli(openCalendarAt).atZone(zone).toLocalDate().toString()
-            view = "day"
-            reminderAt = openCalendarAt
-            scrollRequest++
+            openDay(Instant.ofEpochMilli(openCalendarAt).atZone(zone).toLocalDate(), openCalendarAt)
             onCalendarOpened()
         }
     }
     fun goToNow() {
-        actions.select(null)
         now = System.currentTimeMillis()
-        selectedDay = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toString()
-        view = "day"
-        reminderAt = null
-        scrollRequest++
+        openDay(Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), null)
     }
     val ready = !loading && error == null && calendarCache.isCurrent(generation)
     val originalScroll = rememberDayScroll()
@@ -209,6 +216,7 @@ internal fun CalendarPage(
             displayedRevision, action, offer, onOpenTimer)
     }
     fun add(at: Long? = null) {
+        actions.dismissPlan()
         if (target == null && context.launchCalendarEditor(date, at = at)) actions.select(null)
     }
     @Composable fun details(wide: Boolean) {
@@ -248,12 +256,12 @@ internal fun CalendarPage(
         CopyPanel(selected, target, span, conflicts, ready && !actions.pending, actions.error ?: error, grid, modifier,
             onChange = actions::place, onCancel = actions::back, onReview = { perform(Action.REVIEW) }, onRefresh = ::refresh)
     }
-    BackHandler(enabled = selected != null, onBack = actions::back)
+    BackHandler(enabled = selected != null || planned != null, onBack = actions::back)
     val calendarModifier = modifier.fillMaxSize().onPreviewKeyEvent { key ->
         val event = key.nativeKeyEvent
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || !event.hasNoModifiers())
             return@onPreviewKeyEvent false
-        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && selected != null) {
+        if (event.keyCode == KeyEvent.KEYCODE_ESCAPE && (selected != null || planned != null)) {
             actions.back()
             return@onPreviewKeyEvent true
         }
@@ -298,13 +306,14 @@ internal fun CalendarPage(
                 }
             }
             @Composable fun refreshButton() {
-                IconButton(onClick = onRefreshCalendars, enabled = !loading, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { actions.dismissPlan(); onRefreshCalendars() }, enabled = !loading, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_refresh_outline), "Refresh calendar")
                 }
             }
             @Composable fun sources(modifier: Modifier) {
                 if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide).heightIn(min = 48.dp)) {
+                    TextButton(onClick = { actions.dismissPlan(); onChooseCalendars() },
+                        modifier = Modifier.weight(1f, fill = !wide).heightIn(min = 48.dp)) {
                         val ids = selectedCalendars
                         val label = when {
                             side || compact || short || scale > 1.4f -> "Calendars"
@@ -353,6 +362,10 @@ internal fun CalendarPage(
                 if (!inlineDate) dateNavigation(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth())
                 content()
             }
+            if (planned != null) PlannedSlotMessage(planned, Modifier.align(Alignment.BottomCenter),
+                onView = {
+                    if (actions.consumePlan(planned, context)) openDay(planned.date, planned.start.takeUnless { planned.allDay })
+                }, onDismiss = actions::dismissPlan)
         }
     }
     calendarLayout {
@@ -375,8 +388,10 @@ internal fun CalendarPage(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                 val wide = maxWidth >= 840.dp * scale && maxHeight >= 320.dp
-                val grid = wide || target == null || maxHeight >= 380.dp * scale.coerceAtMost(1.3f)
-                val panelHeight = if (grid) maxHeight * .58f else maxHeight
+                // Reserve the picker and review controls before offering a usable, tappable grid.
+                val minimumGrid = 128.dp + DividerDefaults.Thickness
+                val grid = wide || target == null || maxHeight >= minimumGrid + 212.dp * scale
+                val panelHeight = if (grid) maxHeight - minimumGrid else maxHeight
                 Column(Modifier.fillMaxSize()) {
                     if (grid) Row(Modifier.fillMaxWidth().weight(1f)) {
                         if (wide) {
@@ -388,7 +403,7 @@ internal fun CalendarPage(
                                     item {
                                         Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)),
                                             style = MaterialTheme.typography.titleLarge)
-                                        MonthGrid(month, date, eventsByDay, locale) { selectedDay = it.toString() }
+                                        MonthGrid(month, date, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString() }
                                     }
                                     if (dayEvents.isNotEmpty()) item {
                                         Text("Agenda", style = MaterialTheme.typography.titleMedium)
@@ -402,11 +417,12 @@ internal fun CalendarPage(
                         }
                         DayTimelineView(dayEvents, date, zone, now, ready, calendars = calendars, selected = selected?.event,
                             scroll = if (target == null) originalScroll else copyScroll, positioned = positioned == positionKey,
-                            reminderAt = reminderAt, onPositioned = { reminderAt = null; positioned = positionKey },
+                            anchorAt = anchorAt, onPositioned = { anchorAt = null; positioned = positionKey },
                             copying = target != null, preview = span,
                             modifier = Modifier.weight(1f).background(MaterialTheme.colorScheme.surface),
                             onAdd = { if (target == null) add(it) else if (target.time != null) actions.place(CopyTarget.atSlot(it, zone)) },
-                            onEvent = ::select)
+                            // A local function reference can retain the loading snapshot after an editor return.
+                            onEvent = { select(it) })
                     }
                     if (!wide && target != null) {
                         HorizontalDivider()
@@ -420,7 +436,7 @@ internal fun CalendarPage(
         } else {
             LazyColumn(Modifier.align(Alignment.CenterHorizontally).weight(1f).widthIn(max = 720.dp), state = monthScroll,
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { MonthGrid(month, date, eventsByDay, locale) { selectedDay = it.toString(); view = "day" } }
+                item { MonthGrid(month, date, eventsByDay, locale) { actions.dismissPlan(); selectedDay = it.toString(); view = "day" } }
                 if (!enabled) item { Text("Quiet automation is paused", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (enabled) item { Text(status.message, style = MaterialTheme.typography.bodySmall) }
                 item {
@@ -465,7 +481,16 @@ private fun CalendarDate(date: LocalDate, locale: Locale, day: Boolean, modifier
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    val density = LocalDensity.current
+    // The selection owns visibility. Animate a new sheet normally, but never restore a
+    // transient Hidden value into a still-selected event's new window.
+    fun state(initial: SheetValue) = SheetState(skipPartiallyExpanded = true, initialValue = initial,
+        positionalThreshold = { with(density) { 56.dp.toPx() } },
+        velocityThreshold = { with(density) { 125.dp.toPx() } })
+    val sheet = rememberSaveable(saver = Saver<SheetState, Boolean>(
+        save = { true }, restore = { state(SheetValue.Expanded) }
+    )) { state(SheetValue.Hidden) }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, contentWindowInsets = { WindowInsets.safeDrawing },
         containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.onPreviewKeyEvent {
             if (it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE && it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                 onClose()
@@ -525,7 +550,7 @@ private fun QuietRules(event: CalendarEvent, calendar: CalendarSource?, rules: L
     val quietAvailable = calendar?.includedByDefault != false
     val matching = if (quietAvailable) rules.filter { RuleEngine.matches(it, event, includeDisabled = true) } else emptyList()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val formatter = DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT).withZone(zone)
+        val clock = LocalCalendarTime.current
         if (matching.isEmpty()) {
             Text(when { event.declined -> "Declined - quiet rules do not run"
                 event.allDay -> "All-day event - quiet rules do not run"
@@ -557,7 +582,9 @@ private fun QuietRules(event: CalendarEvent, calendar: CalendarSource?, rules: L
             if (missing.isNotEmpty()) Text("Access needed: ${missing.joinToString(", ")}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (rule.hiddenPackages.isNotEmpty()) {
-                Text("Scheduled snooze start: ${formatter.format(Instant.ofEpochMilli(session.start))} · up to ${rule.hideMinutes ?: MAX_SNOOZE_MINUTES} min",
+                val date = Instant.ofEpochMilli(session.start).atZone(zone)
+                    .format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT))
+                Text("Scheduled snooze start: $date ${clock.calendarClock(session.start, zone)} · up to ${rule.hideMinutes ?: MAX_SNOOZE_MINUTES} min",
                     style = MaterialTheme.typography.bodySmall)
             }
         }
