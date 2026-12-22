@@ -76,11 +76,22 @@ class CalendarChangeTest {
         val next = changed.items.single()
         val free = item.copy(id = "f", busy = false)
         val touching = item.copy(id = "b", start = next.end, end = next.end + 1)
-        assertEquals(0, changed.conflicts(listOf(item, free, touching)))
-        assertEquals(1, changed.conflicts(listOf(item.copy(id = "different"))))
-        assertEquals(1, shiftBlocks(listOf(item), EditKind.COPY, 15, LOCAL)!!.conflicts(listOf(item)))
+        assertEquals(CalendarConflicts(0, 0), changed.conflicts(listOf(item, free, touching)))
+        assertEquals(CalendarConflicts(1, 0), changed.conflicts(listOf(item.copy(id = "different"))))
+        assertEquals(CalendarConflicts(1, 0), shiftBlocks(listOf(item), EditKind.COPY, 15, LOCAL)!!.conflicts(listOf(item)))
         assertNull(shiftBlocks(listOf(item), EditKind.START, 60))
         assertNull(shiftBlocks(listOf(item), EditKind.END, -60))
+    }
+
+    @Test fun conflictsCountEachVisibleBusyOccurrenceOnceAcrossAGroup() {
+        val second = item.copy(id = "second")
+        val change = shiftBlocks(listOf(item, second), EditKind.MOVE, 15)!!
+        val timed = item.copy(id = "meeting")
+        val date = local(item.start).toLocalDate()
+        val day = Appointment(LOCAL, "Planning day", date.midnight(), date.plusDays(2).midnight(), allDay = true)
+        val declined = timed.copy(id = "declined", declined = true)
+        val free = day.copy(id = "free", busy = false)
+        assertEquals(CalendarConflicts(1, 1), change.conflicts(listOf(item, second, timed, day, declined, free)))
     }
 
     @Test fun civilGridRejectsGapsAndRetainsRepeatedHourOffset() {

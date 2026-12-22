@@ -51,6 +51,7 @@ internal class CalendarCommands(private val owner: JPanel) {
         }
         val list = object : JList<Command>() {
             override fun getScrollableTracksViewportWidth() = true
+            override fun createToolTip() = CalendarToolTip(this)
         }.apply {
             fixedCellHeight = ui(if (events) 60 else 38)
             fixedCellWidth = ui(if (events) 480 else 390)

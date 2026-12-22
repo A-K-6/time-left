@@ -15,17 +15,24 @@ import org.junit.rules.TemporaryFolder
 import java.awt.*
 import java.awt.event.InputEvent.BUTTON1_DOWN_MASK
 import java.awt.event.KeyEvent.*
+import java.awt.event.MouseEvent
+import java.awt.font.TextLayout
+import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 import javax.imageio.ImageIO
 import javax.swing.*
+import javax.swing.plaf.basic.BasicHTML
 
 class CalendarSelectionTest {
     @get:Rule val folder = TemporaryFolder()
@@ -93,9 +100,9 @@ class CalendarSelectionTest {
         button.locationOnScreen.apply { translate(button.width / 2, button.height / 2) }
     })
 
-    private fun screenshot(name: String) {
+    private fun screenshot(name: String, target: Window = window) {
         val output = System.getenv("TIME_LEFT_GESTURE_EVIDENCE") ?: return
-        ImageIO.write(robot.createScreenCapture(edt { window.bounds }), "png", File(output, "$name.png"))
+        ImageIO.write(robot.createScreenCapture(edt { target.bounds }), "png", File(output, "$name.png"))
     }
 
     private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false, focusMinutes: Int = 17) {
@@ -157,6 +164,50 @@ class CalendarSelectionTest {
         val json = JsonParser.parseString(Files.readString(store.directory.resolve("calendar.json"))).asJsonObject
         assertEquals(rows, Gson().fromJson(json["appointments"], Array<Appointment>::class.java).toList())
         return rows
+    }
+
+    @Test fun editorHintVisibleWhenCreating() = checkEditorHint("New event")
+    @Test fun editorHintVisibleWhenEditing() = checkEditorHint("Edit event")
+    @Test fun editorHintVisibleWhenDuplicating() = checkEditorHint("Duplicate event")
+    @Test fun editorHintReachableWithTheWheelInAShortDialog() = checkEditorHint("New event", short = true)
+
+    private fun checkEditorHint(title: String, short: Boolean = false) {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        when (title) {
+            "New event" -> key(VK_N)
+            "Edit event" -> key(VK_E)
+            "Duplicate event" -> command(VK_D)
+        }
+        await { dialog()?.title == title && dialog()?.focusOwner is JTextField }
+        val editor = edt { requireNotNull(dialog()) }
+        if (short) {
+            edt { editor.size = editor.minimumSize }
+            robot.waitForIdle()
+            val point = edt {
+                val scroll = editor.descendants().filterIsInstance<JScrollPane>().single()
+                assertTrue(scroll.verticalScrollBar.isShowing)
+                scroll.locationOnScreen.apply { translate(scroll.width / 2, scroll.height / 2) }
+            }
+            robot.mouseMove(point.x, point.y)
+            robot.mouseWheel(12)
+        }
+        robot.waitForIdle()
+        screenshot("hint-" + if (short) "short" else title.substringBefore(' '), editor)
+        edt {
+            val hint = editor.descendants().filterIsInstance<JLabel>().single {
+                it.text.contains("YYYY-MM-DD") && it.text.contains("HH:mm") && it.text.contains(ZoneId.systemDefault().id)
+            }
+            assertTrue("$title at ${editor.size} shows ${hint.visibleRect} of ${hint.size} for '${hint.text}'",
+                hint.isShowing && hint.visibleRect.size == hint.size && hint.height >= hint.preferredSize.height &&
+                    hint.width >= hint.preferredSize.width)
+            for (name in listOf("Save", "Cancel")) {
+                val button = editor.descendants().filterIsInstance<JButton>().single { it.text == name }
+                assertTrue("$title clipped $name", button.isShowing && button.visibleRect.size == button.size)
+            }
+        }
+        key(VK_ESCAPE)
+        await { dialog() == null }
     }
 
     @Test fun localEditorCreateSelectsThePersistedRowAndEnablesFocus() {
@@ -355,6 +406,198 @@ class CalendarSelectionTest {
         assertEquals(17 * MINUTE, timer.durationMillis)
         assertNull(timer.plannedBreakMinutes)
         assertEquals(17, timers.focusMinutes)
+    }
+
+    @Test fun agendaTitleAfterFocusFitsBesideEdit() =
+        checkAgendaTitle("Project brief · مرور طرح و برنامه هفته آینده", "mixed")
+
+    @Test fun agendaTitleAfterFocusKeepsPersianLegible() =
+        checkAgendaTitle("بررسی برنامه و تصمیم‌های گروه در جلسه هفته آینده", "persian")
+
+    @Test fun agendaTitleAfterFocusPreservesJoinedEmojiAndCombiningMarks() =
+        checkAgendaTitle("👩🏽‍💻e\u0301".repeat(14), "emoji")
+
+    private val literal = "<html><b>Team & plan</b> · مرور"
+
+    @Test fun agendaTitleAfterFocusKeepsMarkupLiteral() = checkAgendaTitle(literal, "literal")
+
+    private fun checkAgendaTitle(title: String, capture: String) {
+        val now = System.currentTimeMillis()
+        val live = Appointment(LOCAL, title, now - 15 * MINUTE, now + 65 * MINUTE)
+        openWeek(listOf(live), small = true)
+        edt { (window.contentPane as CalendarPanel).reveal(live) }
+        await { grid.selected == live && buttons().any { it.text.startsWith("Start focus") } }
+        key(VK_F)
+        await { window.contentPane !is CalendarPanel && window.rootPane.defaultButton?.text == "Pause" }
+        robot.waitForIdle()
+        screenshot("agenda-$capture")
+        fun checkRow() = edt {
+            val edit = buttons().single { it.text == "Edit" }
+            val label = edit.parent.components.filterIsInstance<JLabel>().single { it.toolTipText.orEmpty().contains(title) }
+            assertTrue("Clipped Edit ${edit.visibleRect} of ${edit.bounds}",
+                edit.visibleRect.size == edit.size && edit.width >= edit.preferredSize.width)
+            assertFalse("Title ${label.bounds} overlaps Edit ${edit.bounds}", label.bounds.intersects(edit.bounds))
+            assertFittedLabel(label, title)
+            assertPlainTip(label, title)
+        }
+        checkRow()
+        for (width in listOf(790, 1310)) {
+            edt {
+                window.setSize(minOf(ui(width), window.usableBounds().width), window.height)
+                window.setLocationRelativeTo(null)
+            }
+            robot.waitForIdle()
+            checkRow()
+        }
+    }
+
+    private fun assertFittedLabel(label: JLabel, full: String) {
+        val metrics = label.getFontMetrics(label.font)
+        val text = Rectangle()
+        val visible = SwingUtilities.layoutCompoundLabel(label, metrics, label.text, label.icon,
+            label.verticalAlignment, label.horizontalAlignment, label.verticalTextPosition, label.horizontalTextPosition,
+            label.visibleRect, Rectangle(), text, label.iconTextGap)
+        assertTrue("Empty calendar label for '$full'", visible.isNotBlank())
+        // Font metrics include leading. Only ink outside the visible line is clipped.
+        val ink = TextLayout(visible, label.font, metrics.fontRenderContext)
+            .getPixelBounds(null, text.x.toFloat(), (text.y + metrics.ascent).toFloat())
+        val prefix = visible.removeSuffix("…")
+        val fits = metrics.stringWidth(visible) <= label.visibleRect.width && label.visibleRect.contains(ink)
+        val complete = visible == full || metrics.stringWidth(full) > label.visibleRect.width &&
+            visible.endsWith("…") && prefix.isNotEmpty() && full.startsWith(prefix) &&
+            Pattern.compile("\\X").matcher(full).results().anyMatch { it.end() == prefix.length }
+        assertTrue("'${label.text}' needs ${metrics.stringWidth(label.text)} px in ${label.visibleRect}, Swing lays out '$visible' at $ink",
+            fits && complete && visible == label.text)
+        assertNull(label.getClientProperty(BasicHTML.propertyKey))
+        assertTrue("Missing full accessible name", full in label.accessibleContext.accessibleName.orEmpty())
+    }
+
+    private fun assertPlainTip(component: JComponent, full: String, text: String? = component.toolTipText) {
+        assertTrue("Incomplete tooltip '$text'", full in text.orEmpty())
+        val tip = component.createToolTip().apply { tipText = text }
+        assertNull("Tooltip parsed '$text' as HTML", tip.getClientProperty(BasicHTML.propertyKey))
+        if ("مرور" in full) assertPersianGlyphs(tip.font)
+    }
+
+    @Test fun calendarTextInNarrowGridKeepsTheEventTooltipLiteral() {
+        openWeek(listOf(event.copy(title = literal)), small = true)
+        clickMondayMorning()
+        edt { assertPlainTip(grid, literal) }
+    }
+
+    @Test fun calendarTextInNarrowFooterKeepsTheFullLiteralTitleAndTime() {
+        val item = event.copy(title = literal + " · مرور طرح و برنامه هفته آینده 👩🏽‍💻".repeat(3))
+        openWeek(listOf(item), small = true)
+        clickMondayMorning()
+        screenshot("literal-footer")
+        edt {
+            val footer = window.contentPane.descendants().filterIsInstance<CalendarActions>().single()
+            val labels = footer.components.filterIsInstance<JLabel>()
+            val title = labels.single { item.title in it.toolTipText.orEmpty() }
+            assertFittedLabel(title, item.title)
+            assertFalse(labels.any { it !== title && it.bounds.intersects(title.bounds) })
+            assertTrue(item.period() in title.accessibleContext.accessibleName)
+            assertPlainTip(title, item.title)
+        }
+    }
+
+    @Test fun calendarTextInCrowdedChooserKeepsTheEventTooltipLiteral() {
+        val items = List(5) { event.copy(id = "event-$it", title = "$literal $it") }
+        openWeek(items, small = true)
+        clickMondayMorning()
+        await { dialog()?.title == "Choose an event" }
+        screenshot("literal-chooser", edt { dialog()!! })
+        edt {
+            val list = dialog()!!.descendants().filterIsInstance<JList<*>>().single()
+            val cell = list.getCellBounds(0, 0)
+            val hover = MouseEvent(list, MouseEvent.MOUSE_MOVED, 0, 0, cell.centerX.toInt(), cell.centerY.toInt(), 0, false)
+            val name = list.accessibleContext.getAccessibleChild(0).accessibleContext.accessibleName
+            assertTrue(items.first().title in name && items.first().period() in name)
+            assertPlainTip(list, items.first().title, list.getToolTipText(hover))
+        }
+    }
+
+    private fun openImportedAgenda(): String {
+        val source = folder.newFile("<html><b>Studio · " + "مرور طرح گروه 👩🏽‍💻 ".repeat(4) + ".ics")
+        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(java.time.ZoneOffset.UTC)
+        source.writeText("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:studio
+            SUMMARY:Planning
+            DTSTART:${stamp.format(Instant.now().plusSeconds(3600))}
+            DURATION:PT1H
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent())
+        openWeek(emptyList(), small = true)
+        edt { model.schedule.link(source.path) {} }
+        await { !model.schedule.loading && model.schedule.events.singleOrNull()?.calendar == FILE }
+        command(VK_1)
+        await { buttons().any { it.text == "Details" } }
+        robot.waitForIdle()
+        return source.name
+    }
+
+    @Test fun calendarTextInAgendaFitsALongCalendarNameAfterTheTimes() {
+        val source = openImportedAgenda()
+        screenshot("literal-calendar-agenda")
+        edt {
+            val row = buttons().single { it.text == "Details" }.parent
+            val context = row.components.filterIsInstance<JLabel>().single { source in it.toolTipText.orEmpty() }
+            val item = model.schedule.events.single()
+            assertTrue(time(item.start) in context.text && time(item.end) in context.text)
+            assertFittedLabel(context, context.toolTipText)
+            assertPlainTip(context, source)
+        }
+    }
+
+    private fun openImportedEditor(): JComboBox<*> {
+        val source = openImportedAgenda()
+        clickButton { it.text == "Details" }
+        await { dialog()?.title == "Event details" }
+        robot.waitForIdle()
+        return edt {
+            val calendar = dialog()!!.descendants().filterIsInstance<JComboBox<*>>().single()
+            assertEquals(source, (calendar.selectedItem as CalendarSource).name)
+            calendar
+        }
+    }
+
+    @Test fun calendarTextInEditorKeepsCalendarTooltipLiteral() {
+        val calendar = openImportedEditor()
+        edt { assertPlainTip(calendar, (calendar.selectedItem as CalendarSource).name) }
+    }
+
+    @Test fun calendarTextInEditorFitsTheSelectedSourceBeforeTheArrow() {
+        val calendar = openImportedEditor()
+        edt {
+            val source = (calendar.selectedItem as CalendarSource).name
+            val image = BufferedImage(calendar.width, calendar.height, BufferedImage.TYPE_INT_ARGB)
+            val graphics = image.createGraphics()
+            try { calendar.paint(graphics) } finally { graphics.dispose() }
+            val label = calendar.renderer as JLabel
+            val arrow = calendar.components.filterIsInstance<AbstractButton>().single()
+            val space = arrow.x - calendar.insets.left
+            val width = label.getFontMetrics(label.font).stringWidth(label.text)
+            assertTrue("Calendar '${label.text}' needs $width px before the arrow at $space",
+                width <= space && label.text.endsWith("…") && source.startsWith(label.text.dropLast(1)))
+            assertEquals(source, calendar.accessibleContext.accessibleDescription)
+        }
+    }
+
+    @Test fun calendarTextInEditorUsesAvailablePersianGlyphsForTheCalendar() {
+        val calendar = openImportedEditor()
+        screenshot("literal-calendar-editor", edt { dialog()!! })
+        edt { assertPersianGlyphs((calendar.renderer as? JLabel)?.font ?: calendar.font) }
+    }
+
+    private fun assertPersianGlyphs(font: Font) {
+        val script = "مرور طرح گروه"
+        if (Font(Font.SANS_SERIF, Font.PLAIN, font.size).canDisplayUpTo(script) == -1) {
+            assertEquals("Calendar renderer draws missing glyphs with $font", -1, font.canDisplayUpTo(script))
+        }
     }
 
     @Test fun returningFromTimerKeepsTheSelectedOccurrenceAndScrollPosition() {

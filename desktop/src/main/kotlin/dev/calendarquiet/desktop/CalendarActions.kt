@@ -16,8 +16,8 @@ internal class CalendarActions(
     edit: () -> Unit, copy: () -> Unit, delete: () -> Unit, undoLocal: () -> Unit,
     shortcuts: () -> Unit, listEvents: () -> Unit,
 ) : JPanel(null) {
-    private val title = label("", 14, ink, true)
-    private val source = label("", 13, muted)
+    private val title = CalendarLabel(ink)
+    private val source = CalendarLabel(muted)
     private var fullTitle = ""
     private var fullSource = ""
     private val period = label("", 12, accent, true)
