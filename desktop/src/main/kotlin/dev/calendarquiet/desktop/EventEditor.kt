@@ -337,9 +337,10 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
     val event = change.items.first()
     val old = change.replaced.singleOrNull()
     val conflicts = change.conflicts(model.events)
+    val covered = model.coversConflicts(change.items)
     val external = source.id != LOCAL
     val export = change.kind == EditKind.COPY && change.originals.any { it.calendar != source.id }
-    if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts.any) {
+    if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts.any || !covered) {
         val verb = change.kind.verb
         val content = panel("insets 4, wrap, gapy 7", "[grow,fill]").apply {
             add(label(if (change.items.size == 1) event.title else "${change.items.size} events", 16, ink, true), "wmax 440")
@@ -352,6 +353,12 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
                 else "Overlaps ${conflicts.timed} busy events.", 14, warning, true))
             if (conflicts.allDay > 0) add(label(if (conflicts.allDay == 1) "1 busy all-day event"
                 else "${conflicts.allDay} busy all-day events", 14, muted))
+            if (!covered) {
+                val first = local(change.items.minOf { it.start }).toLocalDate()
+                val last = local(change.items.maxOf { it.end } - 1).toLocalDate()
+                val dates = if (first == last) "$first" else "$first – $last"
+                add(label("Conflicts may be missing for $dates.", 14, warning, true))
+            }
         }
         val confirm = if (old?.guests == true) "$verb and notify" else verb
         val heading = if (change.kind == EditKind.START || change.kind == EditKind.END) verb else "$verb event"
@@ -361,7 +368,7 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
     // A modal confirmation can run a nested event loop and consume a fresh provider snapshot.
     if (source !in model.sources || !model.visible(source) || !model.events.containsAll(change.originals) ||
         change.kind == EditKind.COPY && (!model.canCopy(source.id) || change.originals.any { !model.canCopy(it.calendar) }) ||
-        change.conflicts(model.events) != conflicts) {
+        model.coversConflicts(change.items) != covered || change.conflicts(model.events) != conflicts) {
         JOptionPane.showMessageDialog(parent, "Calendar changed. Reopen the event before saving.")
         return false
     }

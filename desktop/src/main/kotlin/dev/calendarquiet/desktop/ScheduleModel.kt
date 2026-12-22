@@ -28,6 +28,7 @@ private data class SyncResult(
     val deviceRead: Boolean = true,
     val fileRead: Boolean = true,
     val googleRead: Boolean = true,
+    val ranges: List<DateRange> = emptyList(),
 )
 
 internal class ScheduleModel(
@@ -48,7 +49,6 @@ internal class ScheduleModel(
     private var file = initialFile
     private var sync = SyncResult(emptyList(), emptyList(), emptyList(), null)
     private var current = LocalDate.now()
-    private var cached: DateRange? = null
     private var loader: SwingWorker<SyncResult, Unit>? = null
     private var writer: SwingWorker<*, *>? = null
     private val readers = Executors.newFixedThreadPool(4) { task ->
@@ -129,6 +129,12 @@ internal class ScheduleModel(
     fun canCopy(calendar: String) = calendar == LOCAL || currentSource(calendar) &&
         !loading && !working && !debounce.isRunning && System.currentTimeMillis() - confirmedReadStart in 0 until MINUTE
 
+    // The local book is complete. A distant calendar view and the upcoming agenda can have a gap.
+    fun coversConflicts(items: List<Appointment>) =
+        sources.none { it.id != LOCAL && visible(it) } || items.all { item ->
+            sync.ranges.any { item.start >= it.startMillis && item.end <= it.endMillis }
+        }
+
     fun checkedForReminder(at: Long, now: Long) =
         confirmedReadStart in at..now && !deviceChanges.isRunning
 
@@ -174,7 +180,8 @@ internal class ScheduleModel(
     fun visit(date: LocalDate) {
         current = date
         if (connected || hasFile || usingDevice) {
-            if (cached?.contains(DateRange(date.minusDays(6), date.plusDays(7))) != true || loading) debounce.restart()
+            val needed = DateRange(date.minusDays(6), date.plusDays(7))
+            if (loading || sync.ranges.none { it.contains(needed) }) debounce.restart()
             else debounce.stop()
         }
     }
@@ -276,7 +283,8 @@ internal class ScheduleModel(
                 if (loader !== this || isCancelled) return
                 loader = null
                 if (refreshPending) return refresh()
-                sync = get()
+                val result = get()
+                sync = if (result.issue == null) result.copy(ranges = ranges) else result
                 unconfirmedProviders.removeIf { if (it.startsWith(SYSTEM)) sync.deviceRead else sync.googleRead }
                 confirmedReadStart = lastRefresh
                 if (sync.deviceRead) awaitingDeviceRead = false
@@ -293,7 +301,6 @@ internal class ScheduleModel(
                         }
                     }
                 }
-                cached = range.takeIf { sync.issue == null }
                 changed()
             }
         }

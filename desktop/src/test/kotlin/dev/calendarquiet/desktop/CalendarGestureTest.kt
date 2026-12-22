@@ -379,6 +379,144 @@ class CalendarGestureTest {
             .map { it.text.trimEnd('.') to it.foreground }.toList()
     }
 
+    private val distant = monday.plusWeeks(6)
+
+    private fun includeBusyFile(): File {
+        val file = folder.newFile("busy.ics")
+        file.writeText(buildString {
+            appendLine("BEGIN:VCALENDAR")
+            appendLine("VERSION:2.0")
+            for (day in listOf(monday.plusDays(1), distant)) {
+                val date = day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                appendLine("BEGIN:VEVENT")
+                appendLine("UID:$date@example.invalid")
+                appendLine("SUMMARY:File meeting")
+                appendLine("DTSTART:${date}T091500")
+                appendLine("DTEND:${date}T094500")
+                appendLine("END:VEVENT")
+            }
+            appendLine("END:VCALENDAR")
+        })
+        val far = file.inputStream().use { fileEvents(it, distant.midnight(), distant.plusDays(1).midnight()).single() }
+        assertTrue(far.busy && far.start == distant.atTime(9, 15).gridTime() && far.end == distant.atTime(9, 45).gridTime())
+        edt { model.link(file.absolutePath) {} }
+        await { model.events.singleOrNull()?.start == tuesday.start + 15 * MINUTE }
+        return file
+    }
+
+    private fun openLocalCopy() {
+        edt { model.edit(null, original) {} }
+        await { original in model.events }
+        press(0)
+        release()
+        await { grid.selected == original }
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+    }
+
+    private fun submitCopyDate(day: LocalDate) {
+        val fields = edt {
+            dialog()!!.descendants().filterIsInstance<JLabel>().filter { it.text == "Starts" || it.text == "Ends" }
+                .map { it.labelFor as JTextField }.toList()
+        }
+        assertEquals(2, fields.size)
+        for (field in fields) {
+            edt { field.requestFocusInWindow() }
+            await { field.isFocusOwner }
+            command(VK_A)
+            for (c in day.toString()) key(if (c == '-') VK_MINUS else VK_0 + c.digitToInt())
+            assertEquals(day.toString(), edt { field.text })
+        }
+        command(VK_ENTER)
+        await { dialog()?.let { it.title != "Duplicate event" && it.isFocused } ?: true }
+    }
+
+    @Test fun copyEditorWarnsBeforeSavingOutsideTheLoadedDatesOfAnIncludedFile() {
+        val file = includeBusyFile()
+        val calendar = file.readText()
+        openLocalCopy()
+        val book = folder.root.resolve("calendar.json")
+        val before = book.readText()
+        command(VK_ENTER)
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+        assertTrue(reviewLines().any { it.first == "Overlaps 1 busy event" })
+        screenshot("copy-range-near")
+        click("Cancel")
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        assertEquals(before, book.readText())
+        submitCopyDate(distant)
+        screenshot("copy-range-distant")
+        val local = edt { model.events.filter { it.calendar == LOCAL } }
+        assertTrue("Expected review before saving $distant against the 09:15–09:45 file event. Local rows: " +
+            local.map { it.period() }, local == listOf(original) && book.readText() == before)
+        assertEquals("Copy event", edt { dialog()?.title })
+        val lines = reviewLines()
+        assertTrue(lines.any { it.first == original.adjust(days = 42).period() })
+        assertTrue("Missing conflict warning in $lines", lines.any { (text, color) ->
+            color == warning && (text.contains("conflict", ignoreCase = true) || text.startsWith("Overlaps"))
+        })
+        key(VK_ESCAPE)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        key(VK_ESCAPE)
+        await { dialog() == null && grid.selected == original }
+        assertEquals(before, book.readText())
+        assertEquals(calendar, file.readText())
+        assertEquals(0, writes)
+    }
+
+    @Test fun copyEditorSavesACoveredFreeDateInOneStep() {
+        includeBusyFile()
+        checkSingleCopy(monday.plusDays(2))
+    }
+
+    @Test fun copyEditorSavesADistantDateInOneStepWhenTheFileIsHidden() {
+        includeBusyFile()
+        edt { model.toggle(model.sources.single { it.id == FILE }) {} }
+        await { model.events.isEmpty() }
+        checkSingleCopy(distant)
+    }
+
+    @Test fun copyEditorSavesADistantLocalOnlyDateInOneStep() = checkSingleCopy(distant)
+
+    private fun checkSingleCopy(day: LocalDate) {
+        openLocalCopy()
+        submitCopyDate(day)
+        assertNull("Unexpected confirmation for $day", edt { dialog()?.title })
+        val rows = edt { model.events.filter { it.calendar == LOCAL } }
+        assertEquals(2, rows.size)
+        assertTrue(original in rows)
+        assertEquals(day.atTime(9, 0).gridTime(), rows.single { it.id != original.id }.start)
+        assertEquals(0, writes)
+    }
+
+    @Test fun copyEditorRejectsALocalCalendarHiddenDuringReview() = changeDestinationDuringReview(local = true)
+
+    @Test fun copyEditorRejectsADisconnectedDestinationDuringReview() = changeDestinationDuringReview(local = false)
+
+    private fun changeDestinationDuringReview(local: Boolean) {
+        if (local) includeBusyFile() else {
+            edt { model.useDevice(true) {} }
+            await { provider in model.sources }
+        }
+        openLocalCopy()
+        if (!local) edt { dialog()!!.descendants().filterIsInstance<JComboBox<*>>().single().selectedItem = provider }
+        command(VK_ENTER)
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+        edt {
+            if (local) model.toggle(model.sources.single { it.id == LOCAL }) {}
+            else model.useDevice(false) {}
+        }
+        await { if (local) original !in model.events else provider !in model.sources }
+        val book = folder.root.resolve("calendar.json")
+        val before = book.readText()
+        click("Copy")
+        await { dialog()?.descendants()?.filterIsInstance<JLabel>()?.any {
+            it.text.orEmpty().contains("Calendar changed")
+        } == true }
+        assertEquals(before, book.readText())
+        assertEquals(0, writes)
+    }
+
     @Test fun copyConflictReviewSeparatesAnAllDayNoticeFromATimedWarning() =
         checkCopyReview(timed = 0, days = 1)
 
