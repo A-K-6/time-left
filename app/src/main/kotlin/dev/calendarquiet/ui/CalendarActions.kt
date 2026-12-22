@@ -61,7 +61,7 @@ internal class CalendarActions : ViewModel() {
                 check(current())
                 // Focus verifies both the occurrence and availability in one coordinator operation.
                 if (action != Action.FOCUS) {
-                    cache.verify(original, token)
+                    cache.verify(original, token, requireEdit = action == Action.EDIT)
                     check(current())
                 }
                 when (action) {

@@ -50,6 +50,7 @@ class ReminderCalendars : ContentProvider() {
     @Volatile var events = emptyList<CalendarEvent>()
     @Volatile var unavailable = false
     @Volatile var workName = "Work"
+    @Volatile var workAccess: Int? = CalendarContract.Calendars.CAL_ACCESS_EDITOR
     @Volatile var onRead: (() -> Unit)? = null
     var reads = 0
 
@@ -59,10 +60,26 @@ class ReminderCalendars : ContentProvider() {
         onRead?.invoke()
         if (unavailable) return null
         return MatrixCursor(requireNotNull(columns)).apply {
-            if (uri == CalendarContract.Calendars.CONTENT_URI) {
-                addRow(arrayOf<Any>(1L, workName, "", "LOCAL", 1, 1))
-                addRow(arrayOf<Any>(2L, "Personal", "", "LOCAL", 1, 1))
-                addRow(arrayOf<Any>(3L, "Hidden", "", "LOCAL", 0, 1))
+            if (uri.pathSegments.first() == "calendars") {
+                val requested = uri.lastPathSegment?.toLongOrNull()
+                fun source(id: Long, name: String, visible: Int, access: Int?) {
+                    if (requested != null && id != requested) return
+                    addRow(columnNames.map { column ->
+                        when (column) {
+                            CalendarContract.Calendars._ID -> id
+                            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME -> name
+                            CalendarContract.Calendars.ACCOUNT_NAME -> ""
+                            CalendarContract.Calendars.ACCOUNT_TYPE -> "LOCAL"
+                            CalendarContract.Calendars.VISIBLE -> visible
+                            CalendarContract.Calendars.SYNC_EVENTS -> 1
+                            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL -> access
+                            else -> error("Unexpected calendar projection: $column")
+                        }
+                    })
+                }
+                source(1, workName, 1, workAccess)
+                source(2, "Personal", 1, CalendarContract.Calendars.CAL_ACCESS_OWNER)
+                source(3, "Hidden", 0, CalendarContract.Calendars.CAL_ACCESS_EDITOR)
             } else {
                 check(uri.pathSegments.first() == "instances")
                 reads++

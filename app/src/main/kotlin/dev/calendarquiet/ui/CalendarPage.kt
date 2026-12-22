@@ -28,6 +28,8 @@ import dev.calendarquiet.R
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.calendarquiet.automation.AutomationStatus
@@ -116,6 +118,7 @@ internal fun CalendarPage(
     val month = YearMonth.from(date)
     val locale = Locale.getDefault()
     val calendarCache = context.quietApp.uiCalendars
+    val editableIds by calendarCache.editableIds.collectAsState()
     val calendarWindow = remember(month, zone, selectedCalendars) { CalendarWindow(
         month.atDay(1).minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
         month.plusMonths(1).atDay(1).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selectedCalendars?.toSet()) }
@@ -227,7 +230,8 @@ internal fun CalendarPage(
             }
         } else null
         key(selected) {
-            EventDetails(selected, timerState, available, current, loading, actions.pending, actions.error, wide,
+            EventDetails(selected, timerState, available, current, selected.event.calendarId in editableIds,
+                loading, actions.pending, actions.error, wide,
                 onClose = actions::back, onCopy = { actions.place(CopyTarget.nextDay(selected.event, zone)) },
                 onEdit = { perform(Action.EDIT) }, onStart = { perform(Action.FOCUS, it) },
                 onCountdown = { perform(Action.COUNTDOWN) }, onViewTimer = onOpenTimer, onRefresh = ::refresh) {
@@ -238,14 +242,14 @@ internal fun CalendarPage(
     }
     @Composable fun copyPanel(modifier: Modifier, grid: Boolean) {
         if (selected == null || target == null) return
-        val conflicts = remember(ready, monthEvents, span) {
-            if (ready && span != null) monthEvents.count { span.conflicts(it, zone) } else null
+        val conflicts = remember(ready, monthEvents, span, zone) {
+            if (ready) span?.conflicts(monthEvents, zone) else null
         }
         CopyPanel(selected, target, span, conflicts, ready && !actions.pending, actions.error ?: error, grid, modifier,
             onChange = actions::place, onCancel = actions::back, onReview = { perform(Action.REVIEW) }, onRefresh = ::refresh)
     }
     BackHandler(enabled = selected != null, onBack = actions::back)
-    Column(modifier.fillMaxSize().onPreviewKeyEvent { key ->
+    val calendarModifier = modifier.fillMaxSize().onPreviewKeyEvent { key ->
         val event = key.nativeKeyEvent
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || !event.hasNoModifiers())
             return@onPreviewKeyEvent false
@@ -262,80 +266,96 @@ internal fun CalendarPage(
             else -> return@onPreviewKeyEvent false
         }
         true
-    }) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+    }
+    @Composable fun calendarLayout(content: @Composable ColumnScope.() -> Unit) {
+        BoxWithConstraints(calendarModifier) {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
             val width = maxWidth - 24.dp
             val short = maxHeight < 410.dp && width >= 520.dp
-            val wide = short || width >= 720.dp * scale
-            // In a short landscape window, use the spare toolbar width for date navigation.
             val inlineDate = target == null && short && width >= 450.dp + 180.dp * scale
-            val showEventLabel = !inlineDate && width >= 356.dp * scale
+            // At phone landscape heights even two fixed rows can consume the whole day.
+            val side = target == null && !inlineDate && maxHeight < 250.dp && maxWidth >= 476.dp
+            val wide = !side && (short || width >= 720.dp * scale)
+            val compact = !wide && !side && maxHeight < 460.dp && width < 340.dp * scale
+            val showEventLabel = !side && !inlineDate && width >= 356.dp * scale
             @Composable fun dateNavigation(modifier: Modifier) {
                 Row(modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { step(-1) }) {
+                    IconButton(onClick = { step(-1) }, modifier = Modifier.size(48.dp)) {
                         Icon(painterResource(R.drawable.ic_earlier_outline),
                             if (dayView) "Previous day" else "Previous month", Modifier.size(24.dp))
                     }
-                    val pattern = when {
-                        !dayView -> if (inlineDate) "MMM yyyy" else "MMMM yyyy"
-                        inlineDate -> "MMM d, yyyy"
-                        else -> "EEE, MMM d, yyyy"
-                    }
-                    Text(date.format(DateTimeFormatter.ofPattern(pattern, locale)), Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    IconButton(onClick = { step(1) }) {
+                    CalendarDate(date, locale, dayView, Modifier.weight(1f))
+                    IconButton(onClick = { step(1) }, modifier = Modifier.size(48.dp)) {
                         Icon(painterResource(R.drawable.ic_later_outline),
                             if (dayView) "Next day" else "Next month", Modifier.size(24.dp))
                     }
                 }
             }
+            @Composable fun today() {
+                TextButton(onClick = ::goToNow, modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(if (view == "day" && date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Now" else "Today")
+                }
+            }
+            @Composable fun refreshButton() {
+                IconButton(onClick = onRefreshCalendars, enabled = !loading, modifier = Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_refresh_outline), "Refresh calendar")
+                }
+            }
             @Composable fun sources(modifier: Modifier) {
                 if (hasAccess) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide)) {
+                    TextButton(onClick = onChooseCalendars, modifier = Modifier.weight(1f, fill = !wide).heightIn(min = 48.dp)) {
                         val ids = selectedCalendars
                         val label = when {
-                            short || scale > 1.4f -> "Calendars"
+                            side || compact || short || scale > 1.4f -> "Calendars"
                             ids == null -> "All visible calendars · Change"
                             else -> "${calendarSelectionLabel(ids.size)} · Change"
                         }
                         Text(label, modifier = if (wide) Modifier else Modifier.fillMaxWidth())
                     }
-                    IconButton(onClick = onRefreshCalendars, enabled = !loading) {
-                        Icon(painterResource(R.drawable.ic_refresh_outline), "Refresh calendar")
+                    if (compact) today() else refreshButton()
+                }
+            }
+            @Composable fun RowScope.switches() {
+                Segments(listOf("Day", "Month"), if (view == "day") 0 else 1,
+                    if (side) Modifier.fillMaxWidth() else Modifier.width(if (showEventLabel) 184.dp else 164.dp)) {
+                    changeView(if (it == 0) "day" else "month")
+                }
+                if (inlineDate) dateNavigation(Modifier.weight(1f))
+                if (wide) sources(Modifier.widthIn(max = 360.dp))
+                Row(if (side) Modifier.fillMaxWidth() else Modifier, horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (compact && hasAccess) refreshButton() else today()
+                    if (showEventLabel) {
+                        Button(onClick = { add() },
+                            modifier = Modifier.semantics { contentDescription = "New event in calendar app" },
+                            contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Icon(painterResource(R.drawable.ic_plus_outline), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Event")
+                        }
+                    } else FilledIconButton(onClick = { add() }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(R.drawable.ic_plus_outline), "New event in calendar app")
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth()) {
-                if (target == null) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-                    Segments(listOf("Day", "Month"), if (view == "day") 0 else 1,
-                        Modifier.width(if (showEventLabel) 184.dp else 164.dp)) {
-                        changeView(if (it == 0) "day" else "month")
-                    }
-                    if (inlineDate) dateNavigation(Modifier.weight(1f))
-                    if (wide) sources(Modifier.widthIn(max = 360.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = ::goToNow, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                            Text(if (view == "day" && date == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) "Now" else "Today")
-                        }
-                        if (showEventLabel) {
-                            Button(onClick = { add() },
-                                modifier = Modifier.semantics { contentDescription = "New event in calendar app" },
-                                contentPadding = PaddingValues(horizontal = 12.dp)) {
-                                Icon(painterResource(R.drawable.ic_plus_outline), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Event")
-                            }
-                        } else FilledIconButton(onClick = { add() }) {
-                            Icon(painterResource(R.drawable.ic_plus_outline), "New event in calendar app")
-                        }
-                    }
-                }
-                if (target == null && !wide) sources(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+            @Composable fun controls() {
+                val row = Modifier.fillMaxWidth().padding(horizontal = if (side) 8.dp else 12.dp)
+                if (inlineDate) Row(row, verticalAlignment = Alignment.CenterVertically) { switches() }
+                else FlowRow(row, horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) { switches() }
+                if (!wide) sources(row)
+            }
+            val sideWidth = if (side) 216.dp else 0.dp
+            if (side) Column(Modifier.width(sideWidth).verticalScroll(rememberScrollState())) { controls() }
+            Column(Modifier.fillMaxSize().padding(start = sideWidth)) {
+                if (!side && target == null) controls()
                 if (!inlineDate) dateNavigation(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth())
+                content()
             }
         }
+    }
+    calendarLayout {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (target == null) error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         if (!hasAccess) {
@@ -420,6 +440,26 @@ internal fun CalendarPage(
         }
     }
     if (!dayView && selected != null) EventSheet(actions::back) { details(false) }
+}
+
+@Composable
+private fun CalendarDate(date: LocalDate, locale: Locale, day: Boolean, modifier: Modifier) {
+    val style = MaterialTheme.typography.titleMedium
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val full = date.format(DateTimeFormatter.ofPattern(if (day) "EEE, MMM d, yyyy" else "MMMM yyyy", locale))
+        val label = remember(date, locale, day, style, measurer, constraints.maxWidth) {
+            val formats = if (day) listOf("EMMMd", "yMMMd", "MMMd", "Md") else listOf("yMMM", "yM")
+            val local = formats.asSequence().map {
+                date.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, it), locale))
+            }
+            (sequenceOf(full) + local).firstOrNull {
+                measurer.measure(it, style, softWrap = false).size.width <= constraints.maxWidth
+            } ?: local.last()
+        }
+        Text(label, Modifier.fillMaxWidth().semantics { contentDescription = full }, style = style,
+            textAlign = TextAlign.Center, maxLines = 1)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

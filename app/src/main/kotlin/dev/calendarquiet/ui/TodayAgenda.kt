@@ -27,7 +27,8 @@ internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
     TimerSuggestions.from(filter { it.start < now + 7 * 24 * HOUR }, now, selected)
 
 @Composable
-private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean, edit: (CalendarEvent) -> Unit) {
+private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean, editable: Boolean,
+    edit: (CalendarEvent) -> Unit) {
     val title = event.title.ifBlank { "Untitled event" }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val accent = event.displayColor?.let { androidx.compose.ui.graphics.Color(it or 0xFF000000.toInt()) }
@@ -37,8 +38,10 @@ private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(whenText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (ready && !editable) Text("Read-only", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = { edit(event) }, enabled = ready) {
+        if (editable) IconButton(onClick = { edit(event) }, enabled = ready) {
             Icon(painterResource(R.drawable.ic_edit_outline), "Move or edit $title in calendar app", Modifier.size(20.dp))
         }
     }
@@ -47,7 +50,7 @@ private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean
 internal fun LazyListScope.agenda(
     suggestions: TimerSuggestions, now: Long, date: LocalDate, calendars: List<CalendarSource>,
     events: List<CalendarEvent>, selected: Set<Long>?, access: Boolean, loading: Boolean, error: String?,
-    canStart: Boolean, wide: Boolean, suggestFocus: Boolean,
+    canStart: Boolean, wide: Boolean, editableIds: Set<Long>, suggestFocus: Boolean,
     onConnect: () -> Unit, onCalendar: () -> Unit, onNewEvent: () -> Unit, onRefresh: () -> Unit, onChoose: () -> Unit,
     onEdit: (CalendarEvent) -> Unit, onFocus: (Int) -> Unit, onEvent: (CalendarEvent) -> Unit, onFree: (Long) -> Unit,
 ) {
@@ -81,7 +84,7 @@ internal fun LazyListScope.agenda(
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgendaHeading(event, "Now · ${(event.end - now + MINUTE - 1) / MINUTE} min left · ends ${dayTime(event.end, date)}",
-                    actionable, onEdit)
+                    actionable, event.calendarId in editableIds, onEdit)
                 calendars.firstOrNull { it.id == event.calendarId }?.let {
                     Text(it.description, style = MaterialTheme.typography.bodySmall)
                 }
@@ -96,7 +99,7 @@ internal fun LazyListScope.agenda(
                 val source = calendars.firstOrNull { it.id == next.calendarId }?.name
                 val whenText = listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · ")
                 val actionable = ready && remember(events, next) { next.isUniqueIn(events) }
-                AgendaHeading(next, whenText, actionable, onEdit)
+                AgendaHeading(next, whenText, actionable, next.calendarId in editableIds, onEdit)
                 val until = suggestions.freeUntil
                 if (until != null && actionable && canStart) {
                     val fit = suggestions.focusFit(now).takeIf { suggestFocus }

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -96,7 +97,9 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
             val minute = if (anchor in timeline.start until timeline.end) (anchor - timeline.start).toFloat() / MINUTE
                 else timeline.events.firstOrNull()?.startMinute ?: 8 * 60f
             val y = with(density) { (minute * minuteHeight).dp.roundToPx() }
-            val before = minOf(scroll.viewportSize / 3, with(density) { (60 * minuteHeight).dp.roundToPx() })
+            // Keep a full touch target in view even below a tall all-day row on a landscape phone.
+            val before = minOf(scroll.viewportSize / 3, with(density) { (60 * minuteHeight).dp.roundToPx() },
+                with(density) { (scroll.viewportSize - 60.dp.roundToPx()).coerceAtLeast(-12.dp.roundToPx()) })
             val visible = y in scroll.value..(scroll.value + scroll.viewportSize - with(density) { 56.dp.roundToPx() })
             if (!copying || !visible) scroll.scrollTo((y - before).coerceAtLeast(0))
             if (!copying) onPositioned()
@@ -174,14 +177,14 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                 for (at in ticks) {
                     if (showingNow && kotlin.math.abs(at - now) < 18 * MINUTE) continue
                     Text(calendarClock(at, zone, gutter = true),
-                        Modifier.offset(y = (4f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp)
+                        Modifier.gutterLabel(scroll, (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp)
                             .width(gutter - 6.dp), textAlign = TextAlign.End,
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
                 if (showingNow) {
-                    val y = 4f + (now - timeline.start).toFloat() / MINUTE * minuteHeight
+                    val y = 12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight
                     Text(calendarClock(now, zone, gutter = true),
-                        Modifier.offset(y = y.dp).width(gutter - 6.dp), textAlign = TextAlign.End,
+                        Modifier.gutterLabel(scroll, y.dp).width(gutter - 6.dp), textAlign = TextAlign.End,
                         color = colors.error, style = MaterialTheme.typography.labelSmall,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
@@ -224,6 +227,19 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
             itemsIndexed(group, key = ::calendarRowKey) { _, event ->
                 CalendarRow(event, sources[event.calendarId], date) { group = emptyList(); onEvent(event) }
             }
+        }
+    }
+}
+
+// While a tick is visible, keep its whole label inside the viewport. Only placement changes on scroll.
+private fun Modifier.gutterLabel(scroll: ScrollState, tick: Dp) = layout { measurable, constraints ->
+    val label = measurable.measure(constraints)
+    val y = tick.roundToPx()
+    layout(label.width, label.height) {
+        val top = scroll.value
+        val bottom = top + scroll.viewportSize
+        if (y in top until bottom && label.height <= scroll.viewportSize) {
+            label.placeRelative(0, (y - label.height / 2).coerceIn(top, bottom - label.height))
         }
     }
 }
@@ -278,8 +294,10 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
         constraints = Constraints(maxWidth = available.coerceAtLeast(1)))
     val titleLine = with(density) { heading.size.height.toDp() }
     val timeLine = with(density) { clock.size.height.toDp() }
-    val showTime = clock.size.width <= available && height >= titleLine + timeLine + 8.dp
-    val titleLines = if (height >= titleLine * 2 + (if (showTime) timeLine else 0.dp) + 8.dp) 2 else 1
+    // The automatic scroll leaves up to a third of the screen and the top inset before the event.
+    val labelRoom = minOf(height, with(density) { (scroll.viewportSize * 2 / 3).toDp() - 12.dp })
+    val showTime = clock.size.width <= available && labelRoom >= titleLine + timeLine + 8.dp
+    val titleLines = if (labelRoom >= titleLine * 2 + (if (showTime) timeLine else 0.dp) + 8.dp) 2 else 1
     val labelHeight = titleLine * titleLines + (if (showTime) timeLine else 0.dp) + 8.dp
     val maxOffset = with(density) { (height - labelHeight).coerceAtLeast(0.dp).roundToPx() }
     val topPx = with(density) { top.roundToPx() }

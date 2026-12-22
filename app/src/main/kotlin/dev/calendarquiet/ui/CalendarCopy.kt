@@ -33,7 +33,18 @@ internal data class CopyTarget(val date: LocalDate, val time: LocalTime?, val of
     }
 }
 
+internal data class CopyConflicts(val timed: Int, val allDay: Int)
+
 internal data class CopySpan(val start: Long, val end: Long, val allDay: Boolean) {
+    fun conflicts(events: List<CalendarEvent>, zone: ZoneId): CopyConflicts {
+        var timed = 0
+        var days = 0
+        for (event in events) if (conflicts(event, zone)) {
+            if (event.allDay) days++ else timed++
+        }
+        return CopyConflicts(timed, days)
+    }
+
     fun conflicts(other: CalendarEvent, zone: ZoneId): Boolean {
         if (other.declined || !other.busy || other.end <= other.start) return false
         fun boundary(at: Long, wholeDay: Boolean) = if (!wholeDay) at else Instant.ofEpochMilli(at)
