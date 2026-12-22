@@ -45,7 +45,7 @@ internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: Z
 
 @Composable
 internal fun EventDetails(original: Occurrence, state: TimerState, available: List<CalendarEvent>?,
-    current: Boolean, loading: Boolean, pending: Boolean, error: String?, wide: Boolean,
+    current: Boolean, editable: Boolean, loading: Boolean, pending: Boolean, error: String?, wide: Boolean,
     onClose: () -> Unit, onCopy: () -> Unit, onEdit: () -> Unit, onStart: (EventFocus) -> Unit,
     onCountdown: () -> Unit, onViewTimer: () -> Unit, onRefresh: () -> Unit, rules: @Composable () -> Unit) {
     val event = original.event
@@ -58,6 +58,8 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
             Text("Agenda")
         }
         EventHeading(event, original.source, original.zone)
+        if (current && !editable) Text("Read-only", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!event.busy) Text("Marked free", style = MaterialTheme.typography.labelMedium)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (!current && !loading) Text("This event changed or is unavailable. Reopen it from the calendar.",
@@ -72,7 +74,7 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
         PanelButtons(Arrangement.spacedBy(8.dp)) { secondary ->
             FilledTonalButton(onClick = onCopy, enabled = enabled, modifier = secondary.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) { Text("Copy to…") }
-            OutlinedButton(onClick = onEdit, enabled = enabled, modifier = secondary.heightIn(min = 48.dp),
+            if (editable) OutlinedButton(onClick = onEdit, enabled = enabled, modifier = secondary.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
                 Icon(painterResource(R.drawable.ic_edit_outline), null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -164,7 +166,7 @@ private fun ActionError(message: String, onRefresh: () -> Unit) {
 }
 
 @Composable
-internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?, conflicts: Int?,
+internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?, conflicts: CopyConflicts?,
     enabled: Boolean, error: String?, grid: Boolean, modifier: Modifier, onChange: (CopyTarget) -> Unit,
     onCancel: () -> Unit, onReview: () -> Unit, onRefresh: () -> Unit) {
     val context = LocalContext.current
@@ -222,12 +224,16 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
                 }
             }
         }
-        if (conflicts != null && conflicts > 0) {
-            Text(if (conflicts == 1) "Overlaps 1 busy event" else "Overlaps $conflicts busy events",
+        if (conflicts != null && conflicts.timed > 0) {
+            Text(if (conflicts.timed == 1) "Overlaps 1 busy event" else "Overlaps ${conflicts.timed} busy events",
                 style = MaterialTheme.typography.labelLarge, color = colors.error)
         }
-        Text(if (grid && time != null) "Tap the grid to change the start. Guests aren’t copied."
-            else "Choose a calendar and save there. Guests aren’t copied.",
+        if (conflicts != null && conflicts.allDay > 0) {
+            Text(if (conflicts.allDay == 1) "1 busy all-day event" else "${conflicts.allDay} busy all-day events",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        val hint = if (grid && time != null) "Tap the grid to change the start. " else ""
+        Text("${hint}Choose a calendar at review. Guests aren’t copied.",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         if (error != null) ActionError(error, onRefresh)
         PanelButtons(Arrangement.SpaceBetween) { review ->

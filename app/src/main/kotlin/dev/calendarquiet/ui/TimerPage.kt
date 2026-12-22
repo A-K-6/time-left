@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import dev.calendarquiet.R
 import dev.calendarquiet.core.*
+import dev.calendarquiet.data.Occurrence
 import dev.calendarquiet.quietApp
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -59,6 +60,7 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
     revealTimer: Boolean, onRevealed: () -> Unit) {
     val timers = context.quietApp.timers
     val calendarCache = context.quietApp.uiCalendars
+    val editableIds by calendarCache.editableIds.collectAsState()
     val state by timers.state.collectAsState()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -403,17 +405,36 @@ internal fun TimerPage(context: Context, revision: Int, calendarRevision: Int, c
         }
     }
 
+    val displayedGeneration = calendarCache.generation()
+    fun edit(event: CalendarEvent) {
+        if (busy) return
+        val source = calendars.singleOrNull { it.id == event.calendarId }
+        fun current() = calendarCache.isCurrent(displayedGeneration) && zone == java.time.ZoneId.systemDefault() &&
+            timers.calendarSelection.value == calendarWindow.selectedIds &&
+            calendarCache.peekEvents(calendarWindow)?.contains(event) == true
+        busy = true
+        scope.launch {
+            try {
+                check(current())
+                val original = Occurrence(event, checkNotNull(source), calendarWindow.selectedIds, zone)
+                calendarCache.verify(original, displayedGeneration, requireEdit = true)
+                check(current())
+                context.launchCalendarEditor(date, event)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "Calendar changed. Refresh and try again."
+            } finally { busy = false }
+        }
+    }
+
     fun LazyListScope.schedule(wide: Boolean) {
         agenda(suggestions, now, date, calendars, events, selected, calendarAccess, loading, calendarError, canStart, wide,
+            editableIds = editableIds,
             suggestFocus = chosenKind == TimerKind.FOCUS && state.completed == null && plannedRest == null,
             onConnect = { requestAccess("calendar") }, onCalendar, onNewEvent = { context.launchCalendarEditor(LocalDate.now()) },
             onRefreshCalendars, onChooseCalendars,
-            onEdit = { event ->
-                if (timers.calendarSelection.value != calendarWindow.selectedIds ||
-                    calendarCache.peekEvents(calendarWindow)?.contains(event) != true) {
-                    error = "Calendar changed. Refresh and try again."
-                } else context.launchCalendarEditor(date, event)
-            },
+            onEdit = ::edit,
             onFocus = { minutes ->
                 val title = focusTitle
                 calendarAction { fresh ->

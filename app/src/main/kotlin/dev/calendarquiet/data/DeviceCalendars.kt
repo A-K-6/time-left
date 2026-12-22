@@ -10,26 +10,42 @@ import dev.calendarquiet.core.CalendarSource
 import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.selectCalendarSources
 
+internal data class CalendarDirectory(val sources: List<CalendarSource>, val editableIds: Set<Long>)
+
 class DeviceCalendars(private val context: Context) {
     fun hasPermission() = context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
-    fun calendars(): List<CalendarSource> {
-        if (!hasPermission()) return emptyList()
+    fun calendars(): List<CalendarSource> = directory().sources
+
+    internal fun directory(): CalendarDirectory {
+        if (!hasPermission()) return CalendarDirectory(emptyList(), emptySet())
         return measuredRead("TimeLeft.CalendarSources", sourceReads) { readSources() }
     }
 
-    private fun readSources(): List<CalendarSource> {
+    private fun readSources(): CalendarDirectory {
         val columns = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
             CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE,
-            CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS)
-        return buildList {
+            CalendarContract.Calendars.VISIBLE, CalendarContract.Calendars.SYNC_EVENTS,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+        val editable = mutableSetOf<Long>()
+        val sources = buildList {
             val result = context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, null, null,
                 "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} COLLATE NOCASE ASC")
             checkNotNull(result) { "Calendar sources unavailable. Refresh to try again." }.use { cursor ->
-                while (cursor.moveToNext()) add(CalendarSource(cursor.getLong(0), cursor.getString(1).orEmpty(),
-                    cursor.getString(2).orEmpty(), cursor.getString(3).orEmpty(), cursor.getInt(4) != 0, cursor.getInt(5) != 0))
+                val access = cursor.getColumnIndex(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    add(CalendarSource(id, cursor.getString(1).orEmpty(), cursor.getString(2).orEmpty(),
+                        cursor.getString(3).orEmpty(), cursor.getInt(4) != 0, cursor.getInt(5) != 0))
+                    // Editing an existing occurrence requires an explicit grant. Unknown levels fail closed.
+                    if (access >= 0 && !cursor.isNull(access)) when (cursor.getInt(access)) {
+                        CalendarContract.Calendars.CAL_ACCESS_EDITOR, CalendarContract.Calendars.CAL_ACCESS_OWNER,
+                        CalendarContract.Calendars.CAL_ACCESS_ROOT -> editable += id
+                    }
+                }
             }
         }
+        return CalendarDirectory(sources, editable)
     }
 
     fun events(now: Long): List<CalendarEvent> = events(now - 24 * HOUR, now + 7 * 24 * HOUR).filterNot { it.declined }

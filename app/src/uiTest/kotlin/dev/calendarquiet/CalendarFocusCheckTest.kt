@@ -1,6 +1,7 @@
 package dev.calendarquiet
 
 import android.Manifest
+import android.os.Looper
 import android.provider.CalendarContract
 import dev.calendarquiet.core.*
 import dev.calendarquiet.data.Occurrence
@@ -61,6 +62,39 @@ class CalendarFocusCheckTest {
         val before = provider.reads
         start()
         assertEquals("The approved live occurrence and conflicts must share a snapshot", 1, provider.reads - before)
+    }
+
+    @Test @Config(sdk = [33, 35])
+    fun editingExistingEventsRequiresAnExplicitProviderGrant() = runBlocking {
+        val grants = setOf(CalendarContract.Calendars.CAL_ACCESS_EDITOR, CalendarContract.Calendars.CAL_ACCESS_OWNER,
+            CalendarContract.Calendars.CAL_ACCESS_ROOT)
+        val denied = listOf(null, CalendarContract.Calendars.CAL_ACCESS_READ, CalendarContract.Calendars.CAL_ACCESS_RESPOND,
+            CalendarContract.Calendars.CAL_ACCESS_OVERRIDE, CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR, 999)
+        for (access in denied + grants) {
+            provider.workAccess = access
+            cache.invalidate()
+            assertTrue(cache.editableIds.value.isEmpty())
+            cache.sources()
+            val result = runCatching { cache.verify(selected, cache.generation(), requireEdit = true) }
+            assertEquals("Calendar access $access", access in grants, result.isSuccess)
+            assertEquals(access in grants, event.calendarId in cache.editableIds.value)
+        }
+    }
+
+    @Test fun oneSourceAndOneInstanceQueryLoadALargeReadOnlyCalendarOffTheMainThread() = runBlocking {
+        cache.invalidate()
+        provider.workAccess = CalendarContract.Calendars.CAL_ACCESS_READ
+        provider.events = (1L..100L).map { event.copy(id = it) }
+        var queries = 0
+        provider.onRead = {
+            assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+            queries++
+        }
+        val window = CalendarWindow(now - HOUR, now + 2 * HOUR, null)
+        assertEquals(100, cache.events(window).size)
+        assertEquals(100, cache.events(window).size)
+        assertEquals(2, queries)
+        assertFalse(event.calendarId in cache.editableIds.value)
     }
 
     @Test fun aSlowProviderCannotBlockOrReplaceAnIndependentManualTimer() = runBlocking {
