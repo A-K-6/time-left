@@ -1,6 +1,7 @@
 package dev.calendarquiet.desktop
 
 import dev.calendarquiet.core.FocusTiming
+import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.formatCountdown
 import java.awt.Dimension
@@ -21,6 +22,8 @@ internal class CalendarActions(
     private var fullSource = ""
     private val period = label("", 12, accent, true)
     private val note = label("", 13, muted)
+    private val detail = label("", 13, ink)
+    private var estimateMinute: Long? = null
     private val details = compactButton("Edit", edit)
     private val duplicate = compactButton("Copy…", copy).apply {
         toolTipText = "Choose a date and calendar for an independent copy"
@@ -54,6 +57,7 @@ internal class CalendarActions(
         add(source)
         add(period)
         add(note)
+        add(detail)
         add(actions)
         add(tools)
     }
@@ -82,7 +86,17 @@ internal class CalendarActions(
         val inline = !single || actions.preferredSize.width + buttons.width + gap <= right - left
         val toolY = if (inline) below + (ui(48) - buttons.height) / 2 else top + ui(22)
         tools.setBounds(right - buttons.width, toolY, buttons.width, buttons.height)
-        note.setBounds(left, top + ui(22), right - left - if (inline) 0 else buttons.width + gap, buttons.height)
+        val noteRoom = right - left - if (inline) 0 else buttons.width + gap
+        val detailX = note.preferredSize.width + ui(14)
+        if (detail.text.isEmpty() || detailX + detail.preferredSize.width <= noteRoom) {
+            note.setBounds(left, top + ui(22), minOf(noteRoom, note.preferredSize.width), buttons.height)
+            detail.setBounds(left + detailX, top + ui(22), detail.preferredSize.width, buttons.height)
+        } else {
+            // Undo can move the tool buttons up. Keep both lines inside the fixed footer.
+            val lineHeight = (below - top - ui(20)) / 2
+            note.setBounds(left, top + ui(20), noteRoom, lineHeight)
+            detail.setBounds(left, below - lineHeight, noteRoom, lineHeight)
+        }
         actions.setBounds(left, below, right - left - if (inline) buttons.width + gap else 0, ui(48))
     }
 
@@ -126,6 +140,31 @@ internal class CalendarActions(
         state = current
         if (changed) update(now)
         else if (current.timers.active != null && selection.size == 1 && pending == null) note.text = phase(now)
+        else if (estimateMinute != null && now / MINUTE != estimateMinute) {
+            // Update only the clock. The offer schedules its own availability checks.
+            offer?.let { showEstimate(it, now) }
+        }
+    }
+
+    private fun showEstimate(request: CalendarFocus, now: Long) {
+        estimateMinute = now / MINUTE
+        val proposal = request.proposal
+        val timing = if (proposal.timing == FocusTiming.BEFORE) "Before this event" else "Starts now"
+        val end = time(now + proposal.minutes * MINUTE)
+        val reason = when (val limit = request.limit) {
+            null -> ""
+            request.item.start -> "Event starts at ${time(limit)}"
+            request.item.end -> "Event ends at ${time(limit)}"
+            else -> "Next busy time at ${time(limit)}"
+        }
+        if (proposal.busyNow) {
+            note.text = "$timing · Another event is in progress"
+            detail.text = "Focus ends $end" + if (reason.isEmpty()) "" else " · $reason"
+        } else {
+            note.text = "$timing · ends $end"
+            detail.text = reason
+        }
+        focus.accessibleContext.accessibleDescription = "Start focus now (F). ${note.text}. ${detail.text}".trim()
     }
 
     private fun phase(now: Long): String {
@@ -161,9 +200,13 @@ internal class CalendarActions(
             else -> ""
         }
         focus.toolTipText = if (minutes > 0) "Start focus now (F)" else null
+        focus.accessibleContext.accessibleDescription = null
+        estimateMinute = null
+        detail.text = ""
         note.foreground = if (proposal?.busyNow == true || event != null && active == null && minutes == 0 &&
             pending == null) warning else muted
-        note.text = when {
+        if (minutes > 0) showEstimate(requireNotNull(offer), now)
+        else note.text = when {
             selection.size > 1 -> "Drag to move   ·   $copyKey-drag to copy"
             event == null -> "Drag to create   ·   $copyKey-drag to copy   ·   Shift-click local events to group"
             pending != null -> "Saving timer…"
@@ -172,11 +215,7 @@ internal class CalendarActions(
                 else "Refresh to check availability."
             proposal.timing == FocusTiming.DECLINED -> "You declined this event."
             proposal.timing == FocusTiming.ENDED -> "This event has ended."
-            proposal.timing == FocusTiming.TOO_SHORT -> "Less than a minute available."
-            else -> {
-                val timing = if (proposal.timing == FocusTiming.BEFORE) "Before this event" else "Starts now"
-                if (proposal.busyNow) "$timing · Another event is in progress" else "$timing · Press F to start focus"
-            }
+            else -> "Less than a minute available."
         }
         offer?.nextUpdate()?.let { at ->
             if (at != Long.MAX_VALUE) {
@@ -209,6 +248,8 @@ internal class CalendarActions(
         if (error != null && previous?.item == selection.singleOrNull() && state.timers.active == null &&
             offer?.proposal?.busyNow != true) {
             note.text = error
+            detail.text = ""
+            estimateMinute = null
             note.foreground = danger
         }
     }

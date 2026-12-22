@@ -93,7 +93,9 @@ class CalendarGestureTest {
             val panel = CalendarPanel(model, {}, { true }, {})
             window = JFrame().apply {
                 contentPane = panel
-                setBounds(15, 15, ui(1180), ui(780))
+                // Match TimerWindow so the window manager doesn't move an oversized frame under Robot.
+                fit(1180, 780, 790, 560)
+                setLocationRelativeTo(null)
                 isVisible = true
             }
             grid = panel.descendants().filterIsInstance<Timeline>().single()
@@ -251,6 +253,15 @@ class CalendarGestureTest {
             robot.mousePress(BUTTON1_DOWN_MASK)
             release()
             robot.waitForIdle()
+            // A display narrower than a full week can collapse both lanes into one selectable count.
+            if (edt { window.width < ui(1180) && dialog()?.title == "Choose an event" }) {
+                await { dialog()?.isFocused == true }
+                assertEquals(items.size, edt { dialog()!!.descendants().filterIsInstance<JList<*>>().single().model.size })
+                if (lane == 0) screenshot("scaled-overlap-picker")
+                repeat(lane) { key(VK_DOWN) }
+                key(VK_ENTER)
+                await { dialog() == null }
+            }
             assertEquals(item, edt { grid.selected })
             val labels = edt { window.descendants().filterIsInstance<JLabel>().filter { it.isShowing }.map { it.text }.toList() }
             assertTrue("Selection missing title or time", labels.any { item.title in it } &&
@@ -377,7 +388,7 @@ class CalendarGestureTest {
         press(0, 540)
         point(0, 600)
         release()
-        await { dialog()?.title == "New event" }
+        await { dialog()?.title == "New event" && dialog()?.isFocused == true }
         edt {
             val fields = dialog()!!.descendants()
             assertEquals(provider, fields.filterIsInstance<JComboBox<*>>().single().selectedItem)

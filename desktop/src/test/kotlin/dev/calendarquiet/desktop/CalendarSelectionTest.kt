@@ -2,6 +2,7 @@ package dev.calendarquiet.desktop
 
 import com.formdev.flatlaf.fonts.inter.FlatInterFont
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
@@ -67,6 +68,14 @@ class CalendarSelectionTest {
         robot.waitForIdle()
     }
 
+    private fun command(code: Int) {
+        val modifier = if (mac) VK_META else VK_CONTROL
+        robot.keyPress(modifier)
+        key(code)
+        robot.keyRelease(modifier)
+        robot.waitForIdle()
+    }
+
     private fun click(point: Point) {
         robot.mouseMove(point.x, point.y)
         robot.mousePress(BUTTON1_DOWN_MASK)
@@ -89,12 +98,12 @@ class CalendarSelectionTest {
         ImageIO.write(robot.createScreenCapture(edt { window.bounds }), "png", File(output, "$name.png"))
     }
 
-    private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false) {
+    private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false, focusMinutes: Int = 17) {
         assumeTrue("Robot needs a dedicated test display",
             !GraphicsEnvironment.isHeadless() && System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
         robot = Robot().apply { autoDelay = 35 }
         store = StateStore(folder.root.toPath())
-        store.save(DesktopState(timers = TimerState(focusMinutes = 17), dark = dark))
+        store.save(DesktopState(timers = TimerState(focusMinutes = focusMinutes), dark = dark))
         savePrivate(store.directory.resolve("calendar.json"), Gson().toJson(mapOf("appointments" to items)))
         model = DesktopModel(store)
         edt {
@@ -128,6 +137,198 @@ class CalendarSelectionTest {
             translate(ui(57) + (grid.width - ui(57)) / 14, (9 * 60 + 15) * ui(64) / 60)
         }
     })
+
+    private fun dragMonday(hour: Int, minute: Int, days: Int, minutes: Int) {
+        val column = edt { (grid.width - ui(57)) / 7 }
+        val p = edt { grid.locationOnScreen.apply {
+            translate(ui(57) + column / 2, (hour * 60 + minute) * ui(64) / 60)
+        } }
+        robot.mouseMove(p.x, p.y)
+        robot.mousePress(BUTTON1_DOWN_MASK)
+        robot.mouseMove(p.x + days * column, p.y + minutes * ui(64) / 60)
+        robot.mouseRelease(BUTTON1_DOWN_MASK)
+        robot.waitForIdle()
+    }
+
+    private fun saveLocal(count: Int): List<Appointment> {
+        command(VK_ENTER)
+        await { dialog() == null && model.schedule.canUndo && model.schedule.events.size == count }
+        val rows = edt { model.schedule.events }
+        val json = JsonParser.parseString(Files.readString(store.directory.resolve("calendar.json"))).asJsonObject
+        assertEquals(rows, Gson().fromJson(json["appointments"], Array<Appointment>::class.java).toList())
+        return rows
+    }
+
+    @Test fun localEditorCreateSelectsThePersistedRowAndEnablesFocus() {
+        openWeek(emptyList(), small = true)
+        dragMonday(9, 0, days = 0, minutes = 60)
+        await { dialog()?.title == "New event" && dialog()?.isFocused == true }
+        listOf(VK_S, VK_T, VK_U, VK_D, VK_I, VK_O).forEach(::key)
+        val saved = saveLocal(1).single()
+        assertEquals("studio", saved.title)
+        assertEquals(start, saved.start)
+        screenshot("local-create")
+        assertSame("Create lost the saved appointment", saved, edt { grid.selected })
+        key(VK_F)
+        await { window.rootPane.defaultButton?.text == "Pause" }
+        assertEquals(TimerKind.FOCUS, store.load().timers.active?.kind)
+    }
+
+    @Test fun localEditorCancelAfterDraggingEmptyTimeKeepsThePreviousSelection() {
+        openWeek(listOf(event), small = true)
+        clickMondayMorning()
+        val selected = edt { grid.selected }
+        assertEquals(event, selected)
+        dragMonday(10, 30, days = 0, minutes = 30)
+        await { dialog()?.title == "New event" && dialog()?.isFocused == true }
+        key(VK_ESCAPE)
+        await { dialog() == null }
+        assertSame("Cancel lost the previous selection", selected, edt { grid.selected })
+        assertEquals(listOf(event), edt { model.schedule.events })
+        assertFalse(edt { model.schedule.canUndo })
+    }
+
+    @Test fun localEditorCopyEditsTheNewOccurrenceAndKeepsItOnCancelUntilUndo() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val rows = saveLocal(2)
+        assertTrue(event in rows)
+        val copy = rows.single { it.id != event.id }
+        assertEquals(event.adjust(days = 1).start, copy.start)
+        screenshot("local-copy")
+        key(VK_E)
+        await { dialog()?.title == "Edit event" && dialog()?.isFocused == true }
+        val date = edt { dialog()!!.descendants().filterIsInstance<JTextField>().elementAt(1).text }
+        key(VK_ESCAPE)
+        await { dialog() == null }
+        assertEquals("E edited the wrong occurrence after Duplicate", monday.plusDays(1).toString(), date)
+        assertSame(copy, edt { grid.selected })
+        command(VK_Z)
+        await { !model.schedule.working && model.schedule.events == listOf(event) }
+        assertNull(edt { grid.selected })
+    }
+
+    @Test fun localEditorEditSelectsTheChangedTime() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        key(VK_E)
+        await { dialog()?.title == "Edit event" && dialog()?.isFocused == true }
+        clickDialogButton("+15 min")
+        val saved = saveLocal(1).single()
+        assertEquals(event.adjust(15), saved)
+        screenshot("local-edit")
+        assertSame("Edit lost the updated occurrence", saved, edt { grid.selected })
+    }
+
+    @Test fun localEditorOpeningShortcutCannotTypeIntoTheFocusedField() {
+        openWeek(listOf(event))
+        clickMondayMorning()
+        for (code in listOf(VK_E, VK_N, VK_C, VK_L)) {
+            // Hold the opening letter through key repeat, then type normally in the focused field.
+            robot.keyPress(code)
+            try { robot.delay(950) } finally { robot.keyRelease(code) }
+            await { dialog()?.focusOwner is JTextField }
+            val field = edt { dialog()!!.focusOwner as JTextField }
+            assertEquals("The opening shortcut entered text", if (code == VK_E) event.title else "", edt { field.text })
+            key(VK_F)
+            assertEquals("f", edt { field.text })
+            key(VK_ESCAPE)
+            await { dialog() == null && grid.isFocusOwner }
+            assertEquals(event, edt { grid.selected })
+            assertNull(store.load().timers.active)
+        }
+    }
+
+    @Test fun localEditorCopyOutsideWeekRevealsTheNewMondayInWeekView() {
+        val sunday = event.adjust(days = 6)
+        openWeek(listOf(sunday), small = true)
+        key(VK_CLOSE_BRACKET)
+        await { grid.selected == sunday }
+        edt { (grid.parent as JViewport).viewPosition = Point(0, 15 * ui(64)) }
+        clickButton { it.text.startsWith("Copy") }
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val copy = saveLocal(2).single { it.id != sunday.id }
+        assertEquals(event.adjust(days = 7).start, copy.start)
+        screenshot("local-copy-next-week")
+        assertSame("Copy did not follow Sunday into next week", copy, edt { grid.selected })
+        assertTrue(edt { buttons().single { it.text == "Week" }.isSelected })
+        assertTrue("Saved time out of view", edt { grid.visibleRect.contains(ui(80), 9 * ui(64) + ui(16)) })
+        clickMondayMorning()
+        assertSame(copy, edt { grid.selected })
+    }
+
+    private fun moveWhile(interrupt: () -> Unit): Appointment? {
+        // Queue the later interaction on the EDT before the real local writer can post its completion.
+        var intervened = false
+        var selection: Appointment? = null
+        edt {
+            val schedule = model.schedule
+            val update = schedule.onChange
+            schedule.onChange = {
+                update()
+                if (schedule.working) {
+                    schedule.onChange = update
+                    SwingUtilities.invokeLater {
+                        interrupt()
+                        selection = grid.selected
+                        intervened = schedule.working
+                    }
+                }
+            }
+        }
+        dragMonday(9, 30, days = 1, minutes = 0)
+        await { model.schedule.canUndo && event.adjust(days = 1) in model.schedule.events }
+        assertTrue("Interaction must precede the save callback", intervened)
+        return selection
+    }
+
+    @Test fun delayedLocalMoveDoesNotReplaceANewerSelection() {
+        val other = event.adjust(days = 3).copy(id = "other", title = "Other")
+        openWeek(listOf(event, other))
+        val selected = moveWhile {
+            val panel = window.contentPane as CalendarPanel
+            val next = panel.actionMap.get(KeyStroke.getKeyStroke(VK_CLOSE_BRACKET, 0))
+            next.actionPerformed(java.awt.event.ActionEvent(panel, 0, "next"))
+        }
+        assertEquals(other, selected)
+        assertSame("Move replaced the newer selection", selected, edt { grid.selected })
+    }
+
+    @Test fun delayedLocalMoveDoesNotFollowAfterNavigatingAwayAndBack() {
+        openWeek(listOf(event))
+        val selected = moveWhile {
+            buttons().single { it.toolTipText == "Next (→)" }.doClick(0)
+            buttons().single { it.toolTipText == "Previous (←)" }.doClick(0)
+        }
+        assertNull(selected)
+        assertNull("Move followed after week navigation", edt { grid.selected })
+    }
+
+    @Test fun delayedLocalMoveDoesNotFollowAfterBrowsingAnotherMonth() {
+        openWeek(listOf(event))
+        moveWhile { buttons().single { it.toolTipText == "Next month" }.doClick(0) }
+        assertNull("Move followed after browsing the next month", edt { grid.selected })
+    }
+
+    @Test fun delayedLocalMoveDoesNotFollowAcrossATimerRoundTrip() {
+        openWeek(listOf(event))
+        moveWhile {
+            buttons().single { it.text.startsWith("‹") && "Timer" in it.text }.doClick(0)
+            buttons().single { it.text == "Open calendar" }.doClick(0)
+        }
+        assertNull("Move followed after leaving the calendar", edt { grid.selected })
+    }
+
+    @Test fun delayedLocalMoveDoesNotFollowAfterHidingAndReopeningTheWindow() {
+        openWeek(listOf(event))
+        moveWhile {
+            window.isVisible = false
+            window.showWindow()
+        }
+        assertNull("Move followed after the window was hidden", edt { grid.selected })
+    }
 
     @Test fun selectedEventOffersFocusAndStartsAPrivateSessionWithTheSavedPreset() {
         openWeek(listOf(event), small = true)
@@ -450,6 +651,91 @@ class CalendarSelectionTest {
             if (::window.isInitialized) edt { dialog()?.dispose() }
             TimeZone.setDefault(savedZone)
         }
+    }
+
+    private fun focusNote(selected: Appointment, minutes: Int, screenshotName: String, vararg others: Appointment,
+                          withUndo: Boolean = false): String {
+        openWeek(listOf(selected, *others), small = true, focusMinutes = 41)
+        if (withUndo) {
+            edt { model.schedule.edit(null, event.duplicate().adjust(days = 2)) {} }
+            await { model.schedule.canUndo }
+        }
+        val before = System.currentTimeMillis()
+        edt { (window.contentPane as CalendarPanel).reveal(selected) }
+        val action = "Start focus · $minutes min"
+        await { grid.selected == selected && buttons().any { it.text == action } }
+        robot.waitForIdle()
+        screenshot(screenshotName)
+        return edt {
+            val footer = window.contentPane.descendants().filterIsInstance<CalendarActions>().single()
+            val labels = footer.descendants().filterIsInstance<JLabel>().filter {
+                it.isShowing && it.text.isNotBlank() && it.text != selected.period() && it.text != selected.title
+            }.toList()
+            for (label in labels) {
+                assertTrue("Clipped footer '${label.text}' in ${window.size}",
+                    label.visibleRect.size == label.size && label.width >= label.preferredSize.width &&
+                        label.height >= label.preferredSize.height)
+                assertFalse("Overlapping footer bounds for '${label.text}'", labels.any {
+                    it !== label && it.bounds.intersects(label.bounds)
+                })
+            }
+            val note = labels.joinToString(" ") { it.text }
+            val focus = buttons().single { it.text == action }
+            assertTrue("Unavailable F shortcut in $note", " F " in note || "(F)" in focus.toolTipText.orEmpty() ||
+                "(F)" in focus.accessibleContext.accessibleDescription.orEmpty())
+            assertFalse("Another event leaked into the footer", others.any { it.title in note })
+            // A minute may turn between the click and the frame we inspect.
+            val ends = setOf(time(before + minutes * MINUTE), time(System.currentTimeMillis() + minutes * MINUTE))
+            assertTrue("Expected a visible focus end $ends for $action, saw '$note'", ends.any { it in note })
+            note
+        }
+    }
+
+    @Test fun focusEstimateExplainsWhyTheNextBusyEventShortensThePreset() {
+        val now = System.currentTimeMillis()
+        val selected = event.copy(start = now - 15 * MINUTE, end = now + 65 * MINUTE)
+        val busy = Appointment(LOCAL, "Private commitment", now + 12 * MINUTE + 45_000, now + 50 * MINUTE)
+        val note = focusNote(selected, 12, "estimate-before-busy", busy)
+        assertTrue(note, listOf("busy", "schedule", "next event").any { note.contains(it, ignoreCase = true) })
+    }
+
+    @Test fun focusEstimateExplainsWhenTheSelectedEndShortensThePreset() {
+        val now = System.currentTimeMillis()
+        val selected = event.copy(start = now - 15 * MINUTE, end = now + 9 * MINUTE + 45_000)
+        val note = focusNote(selected, 9, "estimate-selected-end")
+        assertTrue(note, note.contains("event", ignoreCase = true) && note.contains("end", ignoreCase = true))
+    }
+
+    @Test fun focusEstimateKeepsFutureMeaningAndBusyNowWarningAtMinimumWidth() {
+        val now = System.currentTimeMillis()
+        val selected = event.copy(start = now + 7 * MINUTE + 45_000, end = now + 60 * MINUTE)
+        val live = Appointment(LOCAL, "Private meeting", now - MINUTE, now + 4 * MINUTE)
+        val note = focusNote(selected, 7, "estimate-before-selected", live)
+        assertTrue(note, "Before this event" in note && "in progress" in note)
+    }
+
+    @Test fun focusEstimateDistinguishesTheNextBusyCutoffFromTheOngoingConflict() {
+        val now = System.currentTimeMillis()
+        val live = Appointment(LOCAL, "Private meeting", now - MINUTE, now + 4 * MINUTE)
+        val next = Appointment(LOCAL, "Private deadline", now + 7 * MINUTE + 45_000, now + 25 * MINUTE)
+        val note = focusNote(event, 7, "estimate-before-busy-with-warning", live, next, withUndo = true)
+        assertTrue(note, "Before this event" in note && "in progress" in note)
+        assertTrue(note, listOf("next", "schedule", "busy at").any { note.contains(it, ignoreCase = true) })
+    }
+
+    @Test fun focusEstimateShowsTheFinishForTheFullPresetBeforeAFutureEvent() {
+        val note = focusNote(event, 41, "estimate-full-preset")
+        assertTrue(note, "Before this event" in note)
+        val idle = store.load()
+        edt {
+            val footer = window.contentPane.descendants().filterIsInstance<CalendarActions>().single()
+            val at = System.currentTimeMillis() + MINUTE
+            footer.tick(at, idle)
+            assertTrue("A full-length offer kept the previous minute's finish", footer.descendants()
+                .filterIsInstance<JLabel>().any { it.isShowing && time(at + 41 * MINUTE) in it.text &&
+                    it.text != event.period() })
+        }
+        assertNull(store.load().timers.active)
     }
 
     @Test fun futureSelectionShowsBusyWarningAndCapAndRejectsAnInvalidatedRequest() {
