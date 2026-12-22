@@ -64,6 +64,17 @@ class CalendarFocusCheckTest {
         assertEquals("The approved live occurrence and conflicts must share a snapshot", 1, provider.reads - before)
     }
 
+    @Test fun aMovedBusyStartRejectsApprovalEvenWithinTheSameWholeMinute() = runBlocking {
+        val next = event.copy(id = 46, start = now + 19 * MINUTE + 45_000)
+        proposal = eventFocus(event, listOf(event, next), now, selected.zone, 35)
+        assertEquals(next.start, proposal.limitingBusyStart)
+        provider.events = listOf(event, next.copy(start = next.start + 1_000))
+        val current = eventFocus(event, provider.events, now, selected.zone, 35)
+        assertEquals(proposal.minutes, current.minutes)
+        assertEquals(next.start + 1_000, current.limitingBusyStart)
+        reject()
+    }
+
     @Test @Config(sdk = [33, 35])
     fun editingExistingEventsRequiresAnExplicitProviderGrant() = runBlocking {
         val grants = setOf(CalendarContract.Calendars.CAL_ACCESS_EDITOR, CalendarContract.Calendars.CAL_ACCESS_OWNER,

@@ -5,20 +5,18 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Insets
 import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.WindowInsets
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.core.view.drawToBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.MINUTE
@@ -26,17 +24,14 @@ import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.TimerKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
-import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.LocalDate
@@ -47,39 +42,14 @@ import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Drive the real activity against a read-only, synthetic CalendarContract provider. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w392dp-h832dp-port-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class CalendarEventActionsTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+class CalendarEventActionsTest : CalendarActivityFixture() {
     private val title = "Design review · طراحی"
     private val tomorrow = LocalDate.now().plusDays(1).atTime(11, 45).atZone(ZoneId.systemDefault())
     private val start = tomorrow.toInstant().toEpochMilli()
     private val meeting = CalendarEvent(41, 1, title, "Private notes", start, start + 75 * MINUTE)
-
-    private lateinit var provider: ReminderCalendars
-    private val app get() = ui.activity.quietApp
-
-    private fun render(name: String) {
-        val dir = System.getenv("TIME_LEFT_CALENDAR_EVIDENCE") ?: return
-        val images = ui.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
-            listOfNotNull(ui.activity.window.decorView, dialog?.window?.decorView).map { it.drawToBitmap() }
-        }
-        for ((index, image) in images.withIndex()) File(dir, "$name-$index.png").outputStream().use {
-            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
-        }
-    }
-
-    private fun connect(events: List<CalendarEvent>, access: Int? = CalendarContract.Calendars.CAL_ACCESS_EDITOR) {
-        shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
-        provider = Robolectric.setupContentProvider(ReminderCalendars::class.java, CalendarContract.AUTHORITY)
-        provider.workAccess = access
-        provider.events = events
-        provider.onRead = { check(Looper.myLooper() != Looper.getMainLooper()) { "Calendar read on the UI thread" } }
-        ui.activityRule.scenario.recreate()
-    }
 
     private fun open(events: List<CalendarEvent>, today: Boolean = false,
         access: Int? = CalendarContract.Calendars.CAL_ACCESS_EDITOR) {
@@ -89,8 +59,6 @@ class CalendarEventActionsTest {
         ui.onNode(tab).performTouchInput { click() }
         if (!today) ui.onNodeWithContentDescription("Next day").performTouchInput { click() }
     }
-
-    private fun block(name: String) = hasContentDescription(name, substring = true) and hasClickAction()
 
     private fun selectMeeting() {
         ui.waitUntil(5_000) { ui.onAllNodes(block(title)).fetchSemanticsNodes().isNotEmpty() }
@@ -233,16 +201,6 @@ class CalendarEventActionsTest {
         ui.onNodeWithContentDescription("Copy preview, 1:30 PM", substring = true).assertIsDisplayed()
         tap("Review in calendar")
         assertCopy(destination + 30 * MINUTE, destination + 75 * MINUTE)
-    }
-
-    private fun singleIntent(): Intent {
-        val activity = shadowOf(ui.activity)
-        ui.waitUntil(5_000) { activity.peekNextStartedActivity() != null }
-        val intent = activity.nextStartedActivity
-        ui.waitForIdle()
-        val extra = activity.nextStartedActivity
-        assertNull("Multiple launches with fields ${intent.extras?.keySet()?.toList()} and ${extra?.extras?.keySet()?.toList()}", extra)
-        return intent
     }
 
     private fun assertCopy(from: Long, until: Long, allDay: Boolean = false) {
@@ -1377,11 +1335,37 @@ class CalendarEventActionsTest {
         ui.onNodeWithContentDescription("Change copy start time").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = "w411dp-h842dp-port-420dpi")
-    fun selectedSheetSurvivesLargeTypeChangeAndRotationOnARegularPhone() {
+    @OptIn(ExperimentalTestApi::class)
+    @Test @Config(qualifiers = "en-rUS-w411dp-h842dp-port-420dpi")
+    fun compactDetailsDismissByTouchKeyboardBackAndAccessibilityWithoutOpeningAnEditor() {
+        open(listOf(meeting))
+        selectMeeting()
+        ui.onNode(isDialog()).performTouchInput { click(Offset(center.x, 32.dp.toPx())) }
+        ui.onNode(isDialog()).assertDoesNotExist()
+        selectMeeting()
+        ui.runOnIdle { ShadowDialog.getLatestDialog().window!!.decorView.requestFocusFromTouch() }
+        action("Copy to…").performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        ui.onNode(isDialog()).assertDoesNotExist()
+        selectMeeting()
+        ui.runOnIdle { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        ui.onNode(isDialog()).assertDoesNotExist()
+        selectMeeting()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and hasAnyAncestor(isDialog()))
+            .performSemanticsAction(SemanticsActions.Dismiss)
+        ui.onNode(isDialog()).assertDoesNotExist()
+        ui.onNode(block(title)).assertIsDisplayed()
+        assertNull(shadowOf(ui.activity).nextStartedActivity)
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w411dp-h842dp-port-420dpi")
+    fun selectedSheetSurvivesLargeTypeChangeAndRotationOnARegularPhone() = withClock("24") {
         selectLiveLunch()
         recreateSelectedSheet("sheet-font-change")
-        recreateSelectedSheet("sheet-regular-landscape", "w818dp-h387dp-land-420dpi")
+        repeat(2) { pass ->
+            recreateSelectedSheet("sheet-regular-landscape-$pass", "en-rUS-w818dp-h387dp-land-420dpi")
+            recreateSelectedSheet("sheet-regular-portrait-$pass", "en-rUS-w411dp-h842dp-port-420dpi")
+        }
         action("Close").performScrollTo().performTouchInput { click() }
         ui.onNodeWithContentDescription("Next day").performTouchInput { click() }
         ui.onNodeWithText("Today").assertIsDisplayed()

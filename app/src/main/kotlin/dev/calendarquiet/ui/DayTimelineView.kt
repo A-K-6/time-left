@@ -14,7 +14,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -168,18 +167,20 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                         drawCircle(colors.error, 3.dp.toPx(), Offset(if (rtl) right else left, y))
                     }
                 }
+                val tickStyle = MaterialTheme.typography.labelSmall
+                val tickAlign = if (rtl) TextAlign.Left else TextAlign.Right
                 for (at in ticks) {
                     if (showingNow && kotlin.math.abs(at - now) < 18 * MINUTE) continue
                     Text(clock.calendarClock(at, zone, gutter = true),
                         Modifier.gutterLabel(scroll, (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp)
-                            .width(gutter - 6.dp), textAlign = TextAlign.End,
-                        style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            .width(gutter - 6.dp), textAlign = tickAlign,
+                        style = tickStyle, color = colors.onSurfaceVariant)
                 }
                 if (showingNow) {
                     val y = 12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight
                     Text(clock.calendarClock(now, zone, gutter = true),
-                        Modifier.gutterLabel(scroll, y.dp).width(gutter - 6.dp), textAlign = TextAlign.End,
-                        color = colors.error, style = MaterialTheme.typography.labelSmall,
+                        Modifier.gutterLabel(scroll, y.dp).width(gutter - 6.dp), textAlign = tickAlign,
+                        color = colors.error, style = tickStyle,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
                 val px = minuteHeight * density.density
@@ -305,14 +306,14 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
         border = if (active) BorderStroke(2.dp, colors.primary) else null) {
         Row(if (grouped) Modifier else Modifier.clearAndSetSemantics {}) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
-            Column(Modifier.weight(1f).offset { IntOffset(0, (scroll.value - topPx).coerceIn(0, maxOffset)) }
-                .padding(horizontal = 8.dp, vertical = 4.dp)) {
+            val label = Modifier.offset { IntOffset(0, (scroll.value - topPx).coerceIn(0, maxOffset)) }
+            Column(label.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Text(title, style = titleStyle, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (!grouped && event.declined) TextDecoration.LineThrough else null)
                 if (showTime) Text(period, style = timeStyle, maxLines = 1)
             }
-            if (showView) Text("View", Modifier.align(Alignment.CenterVertically).padding(end = 14.dp),
-                style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            if (showView) Text("View", label.padding(top = 4.dp, end = 14.dp),
+                style = titleStyle, color = colors.primary)
         }
     }
 }

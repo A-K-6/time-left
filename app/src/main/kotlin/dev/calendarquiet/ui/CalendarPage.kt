@@ -14,12 +14,15 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,12 +30,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalDensity
 import dev.calendarquiet.R
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.calendarquiet.automation.AutomationStatus
 import dev.calendarquiet.core.CalendarEvent
 import dev.calendarquiet.core.CalendarSource
@@ -60,6 +69,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // The system editor owns the draft and the save. Reading a calendar never grants write authority.
 internal fun Context.launchCalendarEditor(date: LocalDate, event: CalendarEvent? = null, at: Long? = null): Boolean {
@@ -100,7 +110,7 @@ internal fun CalendarPage(
     modifier: Modifier, onRequestAccess: () -> Unit, onEditRule: (Rule) -> Unit, onOpenTimer: () -> Unit,
     onChooseCalendars: () -> Unit, onRefreshCalendars: () -> Unit,
     openCalendarAt: Long?, onCalendarOpened: () -> Unit,
-) {
+) = MaterialTheme(typography = calendarTypography()) {
     var selectedDay by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var view by rememberSaveable { mutableStateOf("day") }
     val activity = context as ComponentActivity
@@ -320,7 +330,7 @@ internal fun CalendarPage(
                             ids == null -> "All visible calendars · Change"
                             else -> "${calendarSelectionLabel(ids.size)} · Change"
                         }
-                        Text(label, modifier = if (wide) Modifier else Modifier.fillMaxWidth())
+                        Text(label, modifier = if (wide) Modifier else Modifier.fillMaxWidth().wrapContentWidth(Alignment.Start))
                     }
                     if (compact) today() else refreshButton()
                 }
@@ -481,22 +491,39 @@ private fun CalendarDate(date: LocalDate, locale: Locale, day: Boolean, modifier
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventSheet(onClose: () -> Unit, content: @Composable () -> Unit) {
-    val density = LocalDensity.current
-    // The selection owns visibility. Animate a new sheet normally, but never restore a
-    // transient Hidden value into a still-selected event's new window.
-    fun state(initial: SheetValue) = SheetState(skipPartiallyExpanded = true, initialValue = initial,
-        positionalThreshold = { with(density) { 56.dp.toPx() } },
-        velocityThreshold = { with(density) { 125.dp.toPx() } })
-    val sheet = rememberSaveable(saver = Saver<SheetState, Boolean>(
-        save = { true }, restore = { state(SheetValue.Expanded) }
-    )) { state(SheetValue.Hidden) }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, contentWindowInsets = { WindowInsets.safeDrawing },
-        containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.onPreviewKeyEvent {
+    // The selection is the only visibility state. Anchor to the current window even while
+    // the provider reloads and the scrollable body changes height after rotation.
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent {
             if (it.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ESCAPE && it.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                 onClose()
                 true
             } else false
-        }) { content() }
+        }, contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.matchParentSize().semantics {
+                contentDescription = "Close event details"
+                traversalIndex = 1f
+            }.clickable(interactionSource = null, indication = null, onClick = onClose))
+            var drag by remember { mutableFloatStateOf(0f) }
+            val threshold = with(LocalDensity.current) { 56.dp.toPx() }
+            Surface(Modifier.widthIn(max = 640.dp).fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .semantics { paneTitle = "Event details"; dismiss { onClose(); true } },
+                shape = BottomSheetDefaults.ExpandedShape) {
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+                    // Drag only on the handle so a scroll inside a long title never dismisses it.
+                    Box(Modifier.fillMaxWidth().draggable(
+                        state = rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
+                        orientation = Orientation.Vertical,
+                        onDragStopped = { if (drag >= threshold) onClose(); drag = 0f }
+                    ), contentAlignment = Alignment.Center) { BottomSheetDefaults.DragHandle() }
+                    content()
+                }
+            }
+        }
+    }
 }
 
 @Composable
