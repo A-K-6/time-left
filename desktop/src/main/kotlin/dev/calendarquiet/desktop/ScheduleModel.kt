@@ -143,10 +143,14 @@ internal class ScheduleModel(
         !loading && !working && !debounce.isRunning && System.currentTimeMillis() - confirmedReadStart in 0 until MINUTE
 
     // The local book is complete. A distant calendar view and the upcoming agenda can have a gap.
-    fun coversConflicts(items: List<Appointment>) =
-        sources.none { it.id != LOCAL && visible(it) } || items.all { item ->
+    fun coversConflicts(items: List<Appointment>): Boolean {
+        // An unknown calendar list is different from explicitly hiding every calendar.
+        if (usingDevice && deviceSources.isEmpty() && (loading || !sync.deviceRead)) return false
+        if (connected && sync.sources.isEmpty() && (loading || !sync.googleRead)) return false
+        return sources.none { it.id != LOCAL && visible(it) } || items.all { item ->
             sync.ranges.any { item.start >= it.startMillis && item.end <= it.endMillis }
         }
+    }
 
     fun checkedForReminder(at: Long, now: Long) =
         confirmedReadStart in at..now && !deviceChanges.isRunning
@@ -173,9 +177,18 @@ internal class ScheduleModel(
         onSaved = {}
     }
 
+    // Swing's modal event loop can publish a new source list while an editor or its confirmation is open.
+    private val sourceListeners = mutableSetOf<(Set<String>) -> Unit>()
+
+    fun watchingSources(listener: (Set<String>) -> Unit, show: () -> Unit) {
+        sourceListeners.add(listener)
+        try { show() } finally { sourceListeners.remove(listener) }
+    }
+
     private fun changed() {
         confirmedRows = null
-        val visible = sources.filter(::visible).map { it.id }.toSet()
+        val current = sources
+        val visible = current.filter(::visible).map { it.id }.toSet()
         events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
         // Keep the row number in the full, authorized snapshot even when the agenda omits an event.
         val rows = events.mapIndexed { i, item -> item.forTimer(i) }
@@ -187,6 +200,10 @@ internal class ScheduleModel(
         }.sortedBy { it.start }
         if (!loading && !working && !choosing && !awaitingDeviceRead && unconfirmedProviders.isEmpty() && issue == null &&
             !deviceChanges.isRunning && (!hasExternalCalendar || confirmedReadStart > 0)) confirmedRows = rows
+        if (sourceListeners.isNotEmpty()) {
+            val ids = current.mapTo(mutableSetOf()) { it.id }
+            sourceListeners.toList().forEach { it(ids) }
+        }
         onChange()
     }
 

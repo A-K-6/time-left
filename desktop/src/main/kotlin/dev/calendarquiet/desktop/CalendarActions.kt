@@ -36,7 +36,6 @@ internal class CalendarActions(
         add(duplicate)
         add(details)
         add(remove)
-        add(undo)
     }
     private val tools = panel("insets 0, gap 6, novisualpadding").apply {
         add(compactButton("Shortcuts", shortcuts))
@@ -59,10 +58,15 @@ internal class CalendarActions(
         add(note)
         add(detail)
         add(actions)
+        add(undo)
         add(tools)
     }
 
-    override fun getPreferredSize() = Dimension(0, ui(116))
+    // Reserve the recovery and navigation row by width alone. A selection must not move the grid.
+    private val stacked get() = width < ui(530)
+    private val extraHeight get() = if (stacked) maxOf(tools.preferredSize.height, undo.preferredSize.height) + ui(6) else 0
+
+    override fun getPreferredSize() = Dimension(0, ui(116) + extraHeight)
 
     override fun doLayout() {
         val left = ui(12)
@@ -71,8 +75,11 @@ internal class CalendarActions(
         val buttons = tools.preferredSize
         val single = selection.size == 1
         val timeWidth = if (single) period.preferredSize.width else 0
-        val top = ui(6)
-        period.setBounds(right - timeWidth, top, timeWidth, ui(20))
+        val noteTop = ui(6) + ui(20)
+        // A fallback font for mixed scripts can round above the nominal line height.
+        val heading = maxOf(ui(20), title.getFontMetrics(title.font).height, source.getFontMetrics(source.font).height)
+        val top = noteTop - heading
+        period.setBounds(right - timeWidth, top, timeWidth, heading)
         val room = (right - left - timeWidth - 2 * gap).coerceAtLeast(0)
         // A long title should leave the calendar and both ends of the period legible.
         val sourceMetrics = source.getFontMetrics(source.font)
@@ -80,24 +87,34 @@ internal class CalendarActions(
         val sourceWidth = source.preferredSize.width
         title.text = title.getFontMetrics(title.font).fitCalendarText(fullTitle, room - sourceWidth - ui(2))
         val titleWidth = title.preferredSize.width
-        title.setBounds(left, top, titleWidth, ui(20))
-        source.setBounds(left + titleWidth + gap, top, sourceWidth, ui(20))
-        val below = height - ui(48) - gap
-        val inline = !single || actions.preferredSize.width + buttons.width + gap <= right - left
-        val toolY = if (inline) below + (ui(48) - buttons.height) / 2 else top + ui(22)
+        title.setBounds(left, top, titleWidth, heading)
+        source.setBounds(left + titleWidth + gap, top, sourceWidth, heading)
+        val below = height - ui(48) - gap - extraHeight
+        val actionWidth = actions.preferredSize.width
+        val recovery = undo.preferredSize
+        val undoX = left + actionWidth + if (actionWidth > 0) ui(6) else 0
+        val last = if (undo.isVisible) undoX + recovery.width else left + actionWidth
+        val inline = last + gap + buttons.width <= right
+        val noteHeight = below - noteTop
+        val toolY = when {
+            stacked -> below + ui(48) + ui(6)
+            inline -> below + (ui(48) - buttons.height) / 2
+            else -> noteTop + (noteHeight - buttons.height) / 2
+        }
         tools.setBounds(right - buttons.width, toolY, buttons.width, buttons.height)
-        val noteRoom = right - left - if (inline) 0 else buttons.width + gap
+        val noteRoom = right - left - if (inline || stacked) 0 else buttons.width + gap
         val detailX = note.preferredSize.width + ui(14)
         if (detail.text.isEmpty() || detailX + detail.preferredSize.width <= noteRoom) {
-            note.setBounds(left, top + ui(22), minOf(noteRoom, note.preferredSize.width), buttons.height)
-            detail.setBounds(left + detailX, top + ui(22), detail.preferredSize.width, buttons.height)
+            note.setBounds(left, noteTop, minOf(noteRoom, note.preferredSize.width), noteHeight)
+            detail.setBounds(left + detailX, noteTop, detail.preferredSize.width, noteHeight)
         } else {
-            // Undo can move the tool buttons up. Keep both lines inside the fixed footer.
-            val lineHeight = (below - top - ui(20)) / 2
-            note.setBounds(left, top + ui(20), noteRoom, lineHeight)
+            val lineHeight = noteHeight / 2
+            note.setBounds(left, noteTop, noteRoom, lineHeight)
             detail.setBounds(left, below - lineHeight, noteRoom, lineHeight)
         }
-        actions.setBounds(left, below, right - left - if (inline) buttons.width + gap else 0, ui(48))
+        actions.setBounds(left, below, actionWidth, ui(48))
+        undo.setBounds(if (stacked) left else undoX, if (stacked) toolY else below + (ui(48) - recovery.height) / 2,
+            recovery.width, recovery.height)
     }
 
     override fun removeNotify() {

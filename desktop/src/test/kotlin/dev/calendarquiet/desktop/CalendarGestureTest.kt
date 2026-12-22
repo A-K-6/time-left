@@ -40,6 +40,9 @@ class CalendarGestureTest {
     @Volatile private var laggedRead: List<Appointment>? = null
     @Volatile private var blockRead: CountDownLatch? = null
     @Volatile private var revoked = false
+    @Volatile private var unavailable = false
+    @Volatile private var denyWrite = false
+    private var timed: Appointment? = null
 
     private fun <T> edt(f: () -> T): T {
         val result = CompletableFuture<T>()
@@ -86,14 +89,16 @@ class CalendarGestureTest {
             model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
                 blockRead?.let { check(it.await(5, TimeUnit.SECONDS)) }
                 if (revoked) throw SecurityException()
+                if (unavailable) throw java.io.IOException("Temporary outage")
                 DeviceData(listOf(provider), laggedRead ?: device.get())
             }, deviceWriter = { old, next ->
                 writes++
                 check(next.calendar == provider.id && next.etag == old?.etag)
+                if (denyWrite) throw CalendarProblem("This calendar no longer allows edits.", writeRejected = true)
                 device.set((device.get() - listOfNotNull(old).toSet()) + next.copy(id = old?.id ?: "remote$writes", etag = "v$writes"))
                 if (loseResponse) throw java.io.IOException("Simulated lost response")
             }, watchDevice = { null }) { true }
-            val panel = CalendarPanel(model, {}, { true }, {})
+            val panel = CalendarPanel(model, {}, { true }, { timed = it })
             window = JFrame().apply {
                 contentPane = panel
                 // Match TimerWindow so the window manager doesn't move an oversized frame under Robot.
@@ -147,10 +152,17 @@ class CalendarGestureTest {
         robot.keyRelease(modifier)
         robot.waitForIdle()
     }
-    private fun undo() {
-        robot.keyPress(VK_CONTROL)
-        key(VK_Z)
-        robot.keyRelease(VK_CONTROL)
+    private fun undo() = command(VK_Z)
+
+    private fun copyNextDay() {
+        val modifier = if (mac) VK_META else VK_CONTROL
+        robot.keyPress(modifier)
+        robot.keyPress(VK_SHIFT)
+        try { key(VK_D) } finally {
+            robot.keyRelease(VK_SHIFT)
+            robot.keyRelease(modifier)
+        }
+        robot.waitForIdle()
     }
 
     @Test fun focusedTimelineNavigatesWithArrowsAndDayFollowsTheSelectedEvent() {
@@ -277,6 +289,199 @@ class CalendarGestureTest {
         robot.waitForIdle()
     }
 
+    private fun privateSource(writable: Boolean, current: Boolean = false): Appointment {
+        provider = provider.copy(name = "Confidential team", writable = writable)
+        val at = if (current) System.currentTimeMillis() - 5 * MINUTE else start
+        val item = original.copy(calendar = provider.id, title = "Private appointment", start = at,
+            end = at + 60 * MINUTE, id = "private", editable = writable, etag = "v1")
+        device.set(listOf(item))
+        edt { model.useDevice(true) {} }
+        await { model.events == listOf(item) }
+        if (current) edt { (window.contentPane as CalendarPanel).reveal(item) }
+        else {
+            // Keep the 09:30 press and 10:00 drop in the viewport on a 640 × 480 logical display.
+            edt { (grid.parent as JViewport).viewPosition = Point(0, 17 * ui(64) / 2) }
+            press(0)
+            release()
+        }
+        await { grid.selected === item && grid.isFocusOwner }
+        return item
+    }
+
+    // Include a modal's parent and a combo's other choices. Revoked data must not
+    // reappear when the user cancels a nested confirmation or opens the dropdown.
+    private fun exposed(title: String?, source: String): List<String> = edt {
+        val findings = mutableSetOf<String>()
+        for (sheet in Window.getWindows().filter { it.isShowing }) {
+            val name = (sheet as? JDialog)?.title ?: "Calendar"
+            fun inspect(where: String, text: String?) {
+                if (text != null && (source in text || title != null && title in text))
+                    findings.add("$name $where='$text'")
+            }
+            for (c in sheet.descendants().filterIsInstance<JComponent>().filter { it.isShowing }) {
+                when (c) {
+                    is JTextField -> inspect("field", c.text)
+                    is JLabel -> inspect("label", c.text)
+                    is JToolTip -> inspect("popup", c.tipText)
+                    is JComboBox<*> -> for (i in 0 until c.itemCount)
+                        inspect("choice", (c.getItemAt(i) as? CalendarSource)?.name)
+                    is JButton -> if (sheet is JDialog && c.isEnabled &&
+                        (c.text == "Copy" || title != null && c.text in listOf("Save", "Time this event", "Delete")))
+                        findings.add("$name enabled '${c.text}'")
+                }
+                inspect("tooltip", c.toolTipText)
+                inspect("accessible name", c.accessibleContext?.accessibleName)
+                inspect("accessible description", c.accessibleContext?.accessibleDescription)
+            }
+        }
+        findings.toList()
+    }
+
+    private fun checkRevoked(item: Appointment, evidence: String, cancel: Boolean = false) {
+        val name = provider.name
+        val book = folder.root.resolve("calendar.json")
+        val before = book.readText()
+        val initial = exposed(item.title, name)
+        val heading = edt { requireNotNull(dialog()).title }
+        assertTrue("Source title was never displayed in $heading: $initial",
+            initial.any { it.startsWith("$heading ") && item.title in it })
+        revokeDevice()
+        screenshot("revoked-$evidence")
+        val stale = exposed(item.title, name)
+        val top = edt { dialog()?.title }
+        if (top == "Copy event" && cancel) click("Cancel")
+        else if (top == "Event details" && edt { dialog()!!.descendants().filterIsInstance<JButton>()
+                .any { it.isShowing && it.isEnabled && it.text == "Time this event" } }) click("Time this event")
+        else if (top != null) key(VK_ESCAPE)
+        robot.waitForIdle()
+        val after = exposed(item.title, name)
+        if (edt { dialog() != null }) key(VK_ESCAPE)
+        robot.waitForIdle()
+        assertNull(edt { grid.selected })
+        assertNull(edt { timed })
+        assertEquals(0, writes)
+        assertEquals(before, book.readText())
+        assertTrue("After revocation $stale. After cancel or action $after", stale.isEmpty() && after.isEmpty())
+    }
+
+    @Test fun revokedSourceCannotRemainInLiveEventDetails() {
+        val item = privateSource(writable = false, current = true)
+        key(VK_ENTER)
+        await { dialog()?.title == "Event details" && dialog()?.isFocused == true }
+        assertTrue(edt { dialog()!!.descendants().filterIsInstance<JButton>()
+            .any { it.isShowing && it.isEnabled && it.text == "Time this event" } })
+        checkRevoked(item, "details")
+    }
+
+    @Test fun revokedSourceCannotRemainInAnEditableEvent() {
+        val item = privateSource(writable = true)
+        key(VK_E)
+        await { dialog()?.title == "Edit event" && dialog()?.isFocused == true }
+        checkRevoked(item, "edit")
+    }
+
+    @Test fun revokedSourceCannotRemainInADuplicateDraft() {
+        val item = privateSource(writable = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        checkRevoked(item, "duplicate")
+    }
+
+    @Test fun revokedSourceDismissesTheOpenCalendarTooltipInTheDuplicateDraft() {
+        val item = privateSource(writable = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val point = edt {
+            val box = dialog()!!.descendants().filterIsInstance<JComboBox<*>>().single()
+            box.locationOnScreen.apply { translate(box.width / 2, box.height / 2) }
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mouseMove(point.x + 2, point.y)
+        await { Window.getWindows().any { w -> w.descendants().filterIsInstance<JToolTip>().any {
+            it.isShowing && provider.name in it.tipText
+        } } }
+        checkRevoked(item, "open-tooltip")
+    }
+
+    @Test fun revokedSourceCannotRemainInADirectAltCopyReview() {
+        val item = privateSource(writable = true)
+        robot.keyPress(VK_ALT)
+        try { press(0); point(1, 600); release() } finally { robot.keyRelease(VK_ALT) }
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+        checkRevoked(item, "direct-review")
+    }
+
+    @Test fun revokedSourceCannotRemainInADirectDeleteConfirmation() {
+        val api = offlineGoogle(status = { if (revoked) 403 else 200 }) { request ->
+            if (request.method() != "GET") writes++
+            if (request.uri().path.endsWith("calendarList"))
+                """{"items":[{"id":"studio","summary":"Private team","accessRole":"owner","primary":true}]}"""
+            else """{"items":[{"id":"original","summary":"${original.title}","etag":"v1",
+                "start":{"dateTime":"${Instant.ofEpochMilli(original.start)}"},
+                "end":{"dateTime":"${Instant.ofEpochMilli(original.end)}"}}]}"""
+        }
+        edt {
+            model.close()
+            model = ScheduleModel(folder.newFolder().toPath(), null, initialGoogle = api) { true }
+            val panel = CalendarPanel(model, {}, { true }, {})
+            window.contentPane = panel
+            window.validate()
+            grid = panel.descendants().filterIsInstance<Timeline>().single()
+            model.onChange = panel::update
+            model.start()
+            panel.open()
+        }
+        await { model.events.size == 1 }
+        edt { (window.contentPane as CalendarPanel).reveal(model.events.single()) }
+        await { grid.selected?.deletable == true && grid.isFocusOwner }
+        key(VK_DELETE)
+        await { dialog()?.title == "Delete event" && dialog()?.isFocused == true }
+        assertTrue(exposed(original.title, "Private team").any { "Delete event" in it && original.title in it })
+        revoked = true
+        edt { model.refresh() }
+        await { model.issue != null && model.events.isEmpty() }
+        screenshot("revoked-delete")
+        val stale = exposed(original.title, "Private team")
+        assertTrue("After revoked access to the delete confirmation $stale", stale.isEmpty())
+        assertNull(edt { dialog() })
+        assertEquals(0, writes)
+    }
+
+    @Test fun revokedSourceCannotReappearOnCancellingANestedAltCopyToLocal() {
+        val item = privateSource(writable = false)
+        press(0)
+        point(1, 600)
+        key(VK_ALT)
+        release()
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        edt { dialog()!!.descendants().filterIsInstance<JComboBox<*>>().single().selectedIndex = 0 }
+        click("Save")
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+        checkRevoked(item, "nested-review", cancel = true)
+    }
+
+    @Test fun revokedSourceCannotReappearWhenASourceIdIsReused() {
+        val item = privateSource(writable = true)
+        val name = provider.name
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        revokeDevice()
+        provider = provider.copy(name = "Replacement calendar")
+        val replacement = item.copy(title = "Other appointment", etag = "v2")
+        device.set(listOf(replacement))
+        revoked = false
+        edt { model.refresh() }
+        await { model.issue == null && model.events == listOf(replacement) }
+        val stale = exposed(item.title, name)
+        screenshot("revoked-replacement")
+        if (edt { dialog() != null }) key(VK_ESCAPE)
+        robot.waitForIdle()
+        assertEquals(listOf(replacement), edt { model.events })
+        assertNull(edt { timed })
+        assertEquals(0, writes)
+        assertTrue("Old draft after a new grant under the same ID: $stale", stale.isEmpty())
+    }
+
     @Test fun crowdedDeviceChooserDropsRevokedLabelsAccessibleNamesTooltipsAndActions() {
         val rows = openDeviceChoices()
         fun visibleRows(): List<List<String>> {
@@ -319,6 +524,24 @@ class CalendarGestureTest {
         revokeDevice()
         val tip = edt { grid.toolTipText }
         assertFalse("Timeline tooltip after permission loss: $tip", source.title in tip.orEmpty())
+    }
+
+    @Test fun stationaryPointerCannotDiscloseARevokedCalendarInTheSidebarTooltip() {
+        edt { model.useDevice(true) {} }
+        await { provider in model.sources }
+        val point = edt {
+            val check = window.descendants().filterIsInstance<JCheckBox>().single { it.text == provider.name }
+            check.scrollRectToVisible(Rectangle(check.size))
+            check.locationOnScreen.apply { translate(check.width / 2, check.height / 2) }
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mouseMove(point.x + 2, point.y)
+        await { Window.getWindows().any { w -> w.descendants().filterIsInstance<JToolTip>().any {
+            it.isShowing && provider.name in it.tipText
+        } } }
+        revokeDevice()
+        val stale = exposed(null, provider.name)
+        assertTrue("Sidebar after revocation $stale", stale.isEmpty())
     }
 
     @Test fun scaledWeekKeepsOverlappingLanesAndSelectedTimeAligned() {
@@ -454,8 +677,7 @@ class CalendarGestureTest {
         press(0)
         release()
         await { grid.selected?.start == original.start }
-        robot.keyPress(VK_SHIFT)
-        try { command(VK_D) } finally { robot.keyRelease(VK_SHIFT) }
+        copyNextDay()
         await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
     }
 
@@ -578,6 +800,115 @@ class CalendarGestureTest {
 
     @Test fun copyEditorRejectsADisconnectedDestinationDuringReview() = changeDestinationDuringReview(local = false)
 
+    @Test fun revokedDestinationRemovesPrivateChoicesButPreservesTheLocalDraftForReselection() {
+        edt { model.useDevice(true) {} }
+        await { provider in model.sources }
+        openLocalCopy()
+        val typed = "My local follow-up"
+        val editor = edt { dialog()!! }
+        edt {
+            editor.descendants().filterIsInstance<JTextField>().first().text = typed
+            editor.descendants().filterIsInstance<JComboBox<*>>().single().selectedItem = provider
+        }
+        command(VK_ENTER)
+        await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
+        revoked = true
+        edt { model.refresh() }
+        await { model.issue != null && model.events == listOf(original) && model.deviceSources.isEmpty() }
+        screenshot("revoked-local-destination")
+        val stale = exposed(null, provider.name)
+        if (edt { dialog()?.title == "Copy event" }) click("Cancel")
+        await { dialog() === editor && editor.isFocused }
+        val after = exposed(null, provider.name)
+        edt {
+            assertEquals(typed, editor.descendants().filterIsInstance<JTextField>().first().text)
+            val choices = editor.descendants().filterIsInstance<JComboBox<*>>().single()
+            choices.selectedItem = model.sources.single { it.id == LOCAL }
+            assertEquals(LOCAL, (choices.selectedItem as CalendarSource).id)
+        }
+        assertEquals(0, writes)
+        assertEquals(listOf(original), edt { model.events })
+        command(VK_ENTER)
+        await { dialog()?.title == "Copy event" || model.events.size == 2 }
+        if (edt { dialog()?.title == "Copy event" }) click("Copy")
+        await { dialog() == null && model.events.size == 2 }
+        val saved = edt { model.events.single { it != original } }
+        assertEquals(LOCAL, saved.calendar)
+        assertEquals(typed, saved.title)
+        assertEquals(0, writes)
+        assertTrue("Revoked destination at review $stale, after returning to local draft $after",
+            stale.isEmpty() && after.isEmpty())
+    }
+
+    @Test fun authorizedDraftSurvivesUnrelatedRefreshAndTemporaryReadFailure() {
+        val item = privateSource(writable = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val editor = edt { dialog()!! }
+        val title = edt { editor.descendants().filterIsInstance<JTextField>().first() }
+        val typed = "My unsaved work"
+        edt { title.text = typed }
+        val gate = CountDownLatch(1)
+        try {
+            blockRead = gate
+            device.set(listOf(item.copy(), original.copy(calendar = provider.id, id = "unrelated")))
+            edt { model.refresh() }
+            edt { assertTrue(model.loading && editor.isShowing); assertEquals(typed, title.text) }
+        } finally { gate.countDown() }
+        await { model.events.size == 2 }
+        unavailable = true
+        edt { model.refresh() }
+        await { model.issue != null && model.events.any { it.id == item.id && !it.editable } }
+        edt { assertSame(editor, dialog()); assertEquals(typed, title.text) }
+        unavailable = false
+        edt { model.refresh() }
+        await { model.issue == null && item in model.events }
+        edt { assertSame(editor, dialog()); assertEquals(typed, title.text) }
+        key(VK_ESCAPE)
+        await { dialog() == null }
+        assertEquals(0, writes)
+    }
+
+    @Test fun authorizedDraftSurvivesARejectedWriteAndReadOnlyAccess() {
+        val item = privateSource(writable = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val editor = edt { dialog()!! }
+        val title = edt { editor.descendants().filterIsInstance<JTextField>().first() }
+        val typed = "Keep this draft"
+        edt { title.text = typed }
+        denyWrite = true
+        command(VK_ENTER)
+        await { writes == 1 && model.issue == null }
+        edt { assertSame(editor, dialog()); assertTrue(title.isEditable); assertEquals(typed, title.text) }
+        provider = provider.copy(writable = false)
+        device.set(listOf(item.copy(editable = false)))
+        edt { model.refresh() }
+        await { model.events == device.get() && provider in model.sources }
+        edt { assertSame(editor, dialog()); assertEquals(typed, title.text) }
+        key(VK_ESCAPE)
+        await { dialog() == null }
+        assertEquals(1, writes)
+    }
+
+    @Test fun authorizedDraftSurvivesWhenOnlyTheEventDisappears() {
+        privateSource(writable = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val editor = edt { dialog()!! }
+        val title = edt { editor.descendants().filterIsInstance<JTextField>().first() }
+        edt { title.text = "My draft" }
+        device.set(emptyList())
+        edt { model.refresh() }
+        await { model.events.isEmpty() && provider in model.sources }
+        edt { assertSame(editor, dialog()); assertEquals("My draft", title.text) }
+        command(VK_ENTER)
+        await { dialog()?.descendants()?.filterIsInstance<JLabel>()?.any {
+            it.text.orEmpty().contains("Calendar changed")
+        } == true }
+        assertEquals(0, writes)
+    }
+
     private fun changeDestinationDuringReview(local: Boolean) {
         if (local) includeBusyFile() else {
             edt { model.useDevice(true) {} }
@@ -594,10 +925,17 @@ class CalendarGestureTest {
         await { if (local) original !in model.events else provider !in model.sources }
         val book = folder.root.resolve("calendar.json")
         val before = book.readText()
-        click("Copy")
-        await { dialog()?.descendants()?.filterIsInstance<JLabel>()?.any {
-            it.text.orEmpty().contains("Calendar changed")
-        } == true }
+        if (local) {
+            click("Copy")
+            await { dialog()?.descendants()?.filterIsInstance<JLabel>()?.any {
+                it.text.orEmpty().contains("Calendar changed")
+            } == true }
+        } else {
+            val stale = exposed(null, provider.name)
+            assertTrue("Disconnected destination still exposed in $stale", stale.isEmpty())
+            assertEquals("Duplicate event", edt { dialog()?.title })
+            assertNull(edt { dialog()!!.descendants().filterIsInstance<JComboBox<*>>().single().selectedItem })
+        }
         assertEquals(before, book.readText())
         assertEquals(0, writes)
     }
@@ -694,11 +1032,7 @@ class CalendarGestureTest {
         await { model.events.size == 1 }
         press(0)
         release()
-        robot.keyPress(VK_CONTROL)
-        robot.keyPress(VK_SHIFT)
-        key(VK_D)
-        robot.keyRelease(VK_SHIFT)
-        robot.keyRelease(VK_CONTROL)
+        copyNextDay()
         await { model.events.size == 2 }
         edt {
             assertTrue(original in model.events)
@@ -706,6 +1040,82 @@ class CalendarGestureTest {
         }
         undo()
         await { model.events == listOf(original) }
+    }
+
+    @Test fun localShortcutReviewsMissingCoverageAfterFailedFirstDeviceDiscovery() =
+        checkLocalShortcutCoverage(cached = false)
+
+    @Test fun localShortcutReviewsMissingCoverageWhileFirstDeviceDiscoveryIsPending() {
+        edt { model.edit(null, original) {} }
+        await { model.events == listOf(original) }
+        press(0)
+        release()
+        await { grid.selected == original }
+        val enabled = CountDownLatch(1)
+        val read = CountDownLatch(1)
+        try {
+            blockRead = read
+            edt { model.useDevice(true) { enabled.countDown() } }
+            assertTrue(enabled.await(3, TimeUnit.SECONDS))
+            edt { assertTrue(model.loading && model.deviceSources.isEmpty()) }
+            copyNextDay()
+            val review = edt { dialog()?.title }
+            if (review == "Copy event") click("Cancel")
+            assertEquals("Pending discovery needs a review before saving", "Copy event", review)
+        } finally { read.countDown() }
+        await { provider in model.sources }
+        assertEquals(listOf(original), edt { model.events })
+        assertEquals(0, writes)
+    }
+
+    @Test fun localShortcutReviewsMissingCoverageAfterACachedDeviceReadFails() =
+        checkLocalShortcutCoverage(cached = true)
+
+    @Test fun localShortcutStillCopiesInOneStepWithAnExplicitlyHiddenDeviceCalendar() =
+        checkLocalShortcutCoverage(cached = true, hide = true)
+
+    private fun checkLocalShortcutCoverage(cached: Boolean, hide: Boolean = false) {
+        edt { model.edit(null, original) {} }
+        await { model.events == listOf(original) }
+        unavailable = !cached
+        val remote = original.adjust(days = 2).copy(calendar = provider.id, id = "unrelated")
+        device.set(listOf(remote))
+        edt { model.useDevice(true) {} }
+        await { model.usingDevice && (if (cached) provider in model.sources else model.issue != null) }
+        if (hide) {
+            edt { model.toggle(provider) {} }
+            await { !model.visible(provider) && model.events == listOf(original) }
+        } else if (cached) {
+            unavailable = true
+            edt { model.refresh() }
+            await { model.issue != null && model.events.any { it.id == remote.id && !it.editable } }
+        } else {
+            assertEquals(listOf(LOCAL), edt { model.sources.map { it.id } })
+        }
+        val book = folder.root.resolve("calendar.json")
+        val before = book.readText()
+        press(0)
+        release()
+        await { grid.selected == original }
+        copyNextDay()
+        await { dialog() != null || model.events.count { it.calendar == LOCAL } == 2 }
+        if (hide) {
+            assertNull(edt { dialog() })
+            assertEquals(tuesday.start, edt { model.events.single { it != original }.start })
+        } else {
+            screenshot(if (cached) "coverage-cached" else "coverage-first")
+            val saved = book.readText() != before
+            assertTrue("Device enabled, read failed, cached=$cached. Review=${edt { dialog()?.title }}, saved=$saved",
+                !saved && edt { dialog()?.title == "Copy event" })
+            val lines = reviewLines()
+            assertTrue("No incomplete coverage warning in $lines",
+                lines.any { (text, color) -> color == warning && "conflict" in text.lowercase() })
+            click("Cancel")
+            await { dialog() == null }
+            assertEquals(before, book.readText())
+            assertEquals(listOf(original), edt { model.events.filter { it.calendar == LOCAL } })
+        }
+        assertEquals(0, writes)
     }
 
     @Test fun simpleDeviceFormSaveNeedsOnlyOneExplicitSave() {

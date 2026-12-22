@@ -105,7 +105,7 @@ class CalendarSelectionTest {
         ImageIO.write(robot.createScreenCapture(edt { target.bounds }), "png", File(output, "$name.png"))
     }
 
-    private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false, focusMinutes: Int = 17) {
+    private fun openTimer(items: List<Appointment>, dark: Boolean, focusMinutes: Int) {
         assumeTrue("Robot needs a dedicated test display",
             !GraphicsEnvironment.isHeadless() && System.getenv("TIME_LEFT_GESTURE_TESTS") == "1")
         robot = Robot().apply { autoDelay = 35 }
@@ -120,6 +120,10 @@ class CalendarSelectionTest {
             window = TimerWindow(model).apply { showWindow() }
         }
         robot.waitForIdle()
+    }
+
+    private fun openWeek(items: List<Appointment>, small: Boolean = false, dark: Boolean = false, focusMinutes: Int = 17) {
+        openTimer(items, dark, focusMinutes)
         clickButton { it.text == "Open calendar" }
         if (small) edt { window.size = window.minimumSize; window.validate() }
         robot.waitForIdle()
@@ -1094,6 +1098,115 @@ class CalendarSelectionTest {
             if (::window.isInitialized) edt { dialog()?.dispose() }
             TimeZone.setDefault(savedZone)
         }
+    }
+
+    @Test fun narrowUndoFooterKeepsTheWholeActionRowAt25Minutes() = checkNarrowUndo(25)
+
+    @Test fun narrowUndoFooterKeepsTheWholeActionRowAt180Minutes() = checkNarrowUndo(180)
+
+    @Test fun narrowUndoFooterShowsTheOngoingConflictAndExactNextBusyTime() = checkNarrowUndo(25, crowded = true)
+
+    @Test fun narrowUndoFooterInWeekKeepsTheConflictDeleteAndKeyboardRecovery() =
+        checkNarrowUndo(25, crowded = true, week = true)
+
+    private fun checkNarrowUndo(minutes: Int, crowded: Boolean = false, week: Boolean = false) {
+        val source = event.copy(title = "Design review · طرح تقویم و مرور برنامه هفته آینده · documents and budget",
+            allDay = true, start = monday.midnight(), end = monday.plusDays(1).midnight())
+        val now = System.currentTimeMillis()
+        val busy = Appointment(LOCAL, "Other meeting", now - MINUTE, now + 5 * MINUTE)
+        val next = Appointment(LOCAL, "Other deadline", now + 7 * MINUTE + 45_000, now + 30 * MINUTE)
+        val initial = if (crowded) listOf(source, busy, next) else listOf(source)
+        openTimer(initial, dark = false, focusMinutes = minutes)
+        command(VK_2)
+        val footer = edt {
+            val panel = window.contentPane as CalendarPanel
+            // A 1280px display at 200% leaves about 391 logical pixels after the sidebar.
+            window.minimumSize = Dimension(0, 0)
+            window.setSize(ui(640), minOf(ui(480), window.graphicsConfiguration.bounds.height))
+            window.setLocationRelativeTo(null)
+            window.validate()
+            panel.reveal(source)
+            panel.descendants().filterIsInstance<CalendarActions>().single()
+        }
+        await { grid.selected == source && grid.isFocusOwner }
+        if (week) key(VK_W)
+        robot.keyPress(VK_SHIFT)
+        try { command(VK_D) } finally { robot.keyRelease(VK_SHIFT) }
+        val action = "Start focus · ${if (crowded) 7 else minutes} min"
+        await { model.schedule.canUndo && grid.selected?.start == monday.plusDays(1).midnight() &&
+            buttons().any { it.text == action } }
+        robot.waitForIdle()
+        screenshot("undo-${if (week) "week" else if (crowded) "busy" else minutes}")
+        fun geometryProblems() = edt {
+            val errors = mutableListOf<String>()
+            val shown = footer.descendants().filterIsInstance<JComponent>().filter {
+                it.isShowing && (it is JButton || it is JLabel && !it.text.isNullOrBlank())
+            }.toList()
+            val controls = shown.filterIsInstance<JButton>()
+            for (name in listOf(action, "Copy…", "Edit", "Delete", "Undo local", "Shortcuts", "Event list")) {
+                val control = controls.singleOrNull { it.text == name }
+                if (control == null || !control.isEnabled || !control.isFocusable ||
+                    control.accessibleContext.accessibleName.isNullOrBlank()) errors.add("Unreachable $name")
+            }
+            val labels = shown.filterIsInstance<JLabel>()
+            val note = labels.joinToString(" ") { it.text }
+            if (crowded && ("in progress" !in note || "next" !in note.lowercase() || time(next.start) !in note))
+                errors.add("Missing current/next busy information in $note")
+            if (labels.none { source.title in it.toolTipText.orEmpty() && source.title in it.accessibleContext.accessibleName.orEmpty() })
+                errors.add("Full title unavailable")
+            val boxes = shown.associateWith { SwingUtilities.convertRectangle(it.parent, it.bounds, footer) }
+            for ((c, box) in boxes) {
+                val text = if (c is JButton) c.text else (c as JLabel).text
+                val room = c.width - c.insets.left - c.insets.right
+                val need = c.getFontMetrics(c.font).stringWidth(text)
+                if (c.visibleRect.size != c.size || need > room + 1 || c.height < c.getFontMetrics(c.font).height)
+                    errors.add("'$text' visible ${c.visibleRect.width}/${c.width} x ${c.visibleRect.height}/${c.height}, text $need/$room")
+                // Allow a pixel of rounding on the outer bounds of adjacent controls.
+                if (boxes.any { (other, bounds) ->
+                    val overlap = box.intersection(bounds)
+                    other !== c && overlap.width > 1 && overlap.height > 1
+                })
+                    errors.add("Overlap at '$text'")
+            }
+            errors
+        }
+        val problems = geometryProblems()
+        if (week) {
+            repeat(5) { key(VK_TAB) }
+            await { buttons().any { it.text == "Undo local" && it.isFocusOwner } }
+            screenshot("undo-week-keyboard")
+            // Exercise the transition between stacked and inline tools while the same action has focus.
+            val screen = edt { window.graphicsConfiguration.bounds.width }
+            for (width in listOf(720, 779, 780, 790, 860, 900, 1180, 640).filter { ui(it) <= screen }) {
+                edt {
+                    window.setSize(ui(width), window.height)
+                    window.setLocationRelativeTo(null)
+                    window.validate()
+                }
+                robot.waitForIdle()
+                problems += geometryProblems().map { "Width $width: $it" }
+                assertTrue(edt { buttons().any { it.text == "Undo local" && it.isFocusOwner } })
+            }
+            robot.keyPress(VK_SHIFT)
+            try { repeat(5) { key(VK_TAB) } } finally { robot.keyRelease(VK_SHIFT) }
+            await { grid.isFocusOwner }
+            val afterCopy = edt { model.schedule.events }
+            key(VK_DELETE)
+            await { dialog()?.title == "Delete event" && dialog()?.isFocused == true }
+            key(VK_ESCAPE)
+            await { dialog() == null && grid.isFocusOwner }
+            assertEquals(afterCopy, edt { model.schedule.events })
+            key(VK_DELETE)
+            await { dialog()?.title == "Delete event" && dialog()?.isFocused == true }
+            clickDialogButton(UIManager.getString("OptionPane.okButtonText"))
+            await { !model.schedule.working && model.schedule.events == initial }
+            command(VK_Z)
+            await { !model.schedule.working && model.schedule.events == afterCopy }
+        }
+        command(VK_Z)
+        await { !model.schedule.working && model.schedule.events == initial }
+        assertNull(store.load().timers.active)
+        assertTrue("Footer width ${edt { footer.width }}, keyboard undo restored the original. $problems", problems.isEmpty())
     }
 
     private fun focusNote(selected: Appointment, minutes: Int, screenshotName: String, vararg others: Appointment,
