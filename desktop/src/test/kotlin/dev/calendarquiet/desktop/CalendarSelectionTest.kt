@@ -408,6 +408,62 @@ class CalendarSelectionTest {
         assertEquals(17, timers.focusMinutes)
     }
 
+    @Test fun keyboardFocusIsLegibleOnLightCalendar() = checkKeyboardFocus(dark = false)
+    @Test fun keyboardFocusIsLegibleOnDarkCalendar() = checkKeyboardFocus(dark = true)
+
+    private fun checkKeyboardFocus(dark: Boolean) {
+        openWeek(listOf(event), small = true, dark = dark)
+        key(VK_CLOSE_BRACKET)
+        await { grid.selected == event && grid.isFocusOwner }
+        key(VK_TAB)
+        key(VK_TAB)
+        await { buttons().any { it.isFocusOwner && it.text.startsWith("Copy") } }
+        key(VK_SPACE)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        key(VK_ESCAPE)
+        await { dialog() == null && grid.isFocusOwner }
+        assertEquals(event, edt { grid.selected })
+        assertEquals(listOf(event), edt { model.schedule.events })
+
+        val problems = mutableListOf<String>()
+        fun activate(name: String) {
+            val action = edt { buttons().single { it.text.startsWith(name) } }
+            val bounds = edt {
+                assertTrue("Clipped $name at ${action.bounds}", action.visibleRect.size == action.size &&
+                    action.height >= ui(48) && action.width >= action.preferredSize.width)
+                Rectangle(action.locationOnScreen, action.size)
+            }
+            val idle = robot.createScreenCapture(bounds)
+            key(VK_TAB)
+            await { action.isFocusOwner }
+            val focused = robot.createScreenCapture(bounds)
+            screenshot("keyboard-${if (dark) "dark" else "light"}-${name.substringBefore(' ')}")
+            // FlatLaf can paint a different fill on focus without changing JButton.background.
+            val w = focused.width
+            val h = focused.height
+            val colors = focused.getRGB(w / 8, h / 4, w * 3 / 4, h / 2, null, 0, w * 3 / 4)
+                .asSequence().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+            val fill = Color(colors.first().key)
+            val contrast = colors.take(2).maxOf { Color(it.key).contrast(fill) }
+            if (contrast < 4.5) problems += "$name text contrast $contrast on $fill"
+            val outline = (0 until ui(3)).any { y ->
+                val edge = Color(focused.getRGB(w / 2, y))
+                edge != fill && edge.contrast(Color(idle.getRGB(w / 2, y))) >= 3
+            }
+            if (!outline) problems += "$name has no distinct keyboard focus outline"
+            key(VK_SPACE)
+            await { window.rootPane.defaultButton?.text == "Pause" }
+        }
+        activate("Start focus")
+        val running = requireNotNull(store.load().timers.active)
+        assertEquals(17 * MINUTE, running.durationMillis)
+        command(VK_2)
+        await { window.contentPane is CalendarPanel && grid.selected == event && grid.isFocusOwner }
+        activate("View timer")
+        assertEquals(running, store.load().timers.active)
+        assertTrue(problems.joinToString(), problems.isEmpty())
+    }
+
     @Test fun agendaTitleAfterFocusFitsBesideEdit() =
         checkAgendaTitle("Project brief · مرور طرح و برنامه هفته آینده", "mixed")
 

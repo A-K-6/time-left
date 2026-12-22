@@ -78,7 +78,9 @@ internal fun JButton.choice(selection: Tone = Tone.TINT) = apply {
 
 internal fun JButton.primary() = apply {
     putClientProperty(FlatClientProperties.STYLE,
-        "arc: 28; focusWidth: 1; background: \$TimeLeft.ACCENT; foreground: \$TimeLeft.SURFACE; hoverBackground: \$TimeLeft.ACTION_HOVER; pressedBackground: \$TimeLeft.ACTION_PRESSED; borderWidth: 0")
+        "arc: 28; focusWidth: 1; background: \$TimeLeft.ACCENT; foreground: \$TimeLeft.SURFACE; " +
+        "focusedBackground: \$TimeLeft.ACCENT; focusColor: \$TimeLeft.INK; " +
+        "hoverBackground: \$TimeLeft.ACTION_HOVER; pressedBackground: \$TimeLeft.ACTION_PRESSED; borderWidth: 0")
     font = face(16, true)
 }
 

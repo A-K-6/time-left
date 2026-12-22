@@ -237,7 +237,7 @@ class CalendarWindowTest {
             press(java.awt.event.KeyEvent.VK_ESCAPE)
             await { fullScreen() == null && window.isFocused }
             press(java.awt.event.KeyEvent.VK_M, key, java.awt.event.KeyEvent.VK_SHIFT)
-            await { window.width < 500 }
+            await { window.width < ui(500) }
             edt { window.button("Resume").doClick(0) }
             await { window.rootPane.defaultButton.text == "Pause" && window.rootPane.defaultButton.isEnabled }
             assertEquals(id, store.load().timers.active?.id)
