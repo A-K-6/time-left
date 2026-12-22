@@ -186,9 +186,13 @@ internal class CalendarActions(
         val active = state.timers.active
         // A provider refresh or keyboard change must never retarget an already pressed button.
         if (focus.model.isPressed) focus.model.isArmed = false
-        if (offer !== pending) offer?.cancel()
-        offer = if (event != null && pending == null && start != null && isShowing)
-            model.focusFor(event, state.timers, now) else null
+        val previous = offer
+        if (previous !== pending) previous?.cancel()
+        val eligible = pending == null && active == null && start != null && isShowing
+        offer = if (event != null && eligible) model.focusFor(event, state.timers, now) else null
+        // A visible offer can expire between window checks. Only the expiring offer can request a read.
+        if (eligible && offer == null && previous != null && previous.item === event && now >= previous.nextUpdate())
+            model.refreshVisible(now, returning = false)
         val proposal = offer?.proposal
         val minutes = proposal?.minutes ?: 0
         focus.isVisible = event != null && (pending != null || active != null || minutes > 0)

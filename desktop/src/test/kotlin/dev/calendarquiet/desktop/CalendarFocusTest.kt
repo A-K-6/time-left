@@ -70,6 +70,24 @@ class CalendarFocusTest {
         } finally { TimeZone.setDefault(previous) }
     }
 
+    @Test fun localFocusSurvivesExternalRefreshIntervalsAndCannotReplaceARunningTimer() {
+        val now = System.currentTimeMillis()
+        val item = Appointment(LOCAL, "Review", now - MINUTE, now + 90 * MINUTE)
+        localCalendar(listOf(item)) { model ->
+            val request = edt { requireNotNull(model.focusFor(model.events.single(), idle.timers, now)) }
+            val later = now + 2 * MINUTE
+            edt {
+                model.refreshVisible(later, returning = false)
+                assertTrue(model.canCopy(LOCAL))
+                assertFalse(model.loading)
+            }
+            val running = request.start(idle, later)
+            assertEquals(later + 23 * MINUTE, running.timers.active?.endsAt)
+            assertSame(running, request.start(running, later))
+            assertNull(edt { model.focusFor(request.item, running.timers, later) })
+        }
+    }
+
     @Test fun onlyTheShownOfferCanStartAndTheCalendarNeverMovesARunningDeadline() {
         val now = System.currentTimeMillis()
         val selected = Appointment(LOCAL, "Private name", now - MINUTE, now + 20 * MINUTE)

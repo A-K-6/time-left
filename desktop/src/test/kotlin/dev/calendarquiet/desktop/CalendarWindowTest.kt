@@ -13,7 +13,9 @@ import java.awt.GraphicsEnvironment
 import java.awt.Window
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.*
 
 class CalendarWindowTest {
@@ -919,6 +921,96 @@ class CalendarWindowTest {
             await { dialog("Event details") != null }
             edt { requireNotNull(dialog("Event details")).button("Close").doClick(0) }
         } finally { edt { window.dispose(); model.close() } }
+    }
+
+    @Test fun visibleSelectionRefreshesWhenAnUnchangedDeviceReadExpiresBetweenWindowChecks() {
+        assumeFalse(GraphicsEnvironment.isHeadless())
+        val source = CalendarSource(SYSTEM + "work", "Work", 0x287AC9, false)
+        val now = System.currentTimeMillis()
+        val item = Appointment(source.id, "Review", now - MINUTE, now + 90 * MINUTE, editable = false)
+        val reads = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val retry = CountDownLatch(1)
+        var notify: (() -> Unit)? = null
+        val model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
+            check(!SwingUtilities.isEventDispatchThread())
+            when (reads.incrementAndGet()) {
+                1, 2 -> Unit
+                3 -> { started.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+                4 -> throw java.io.IOException("Offline")
+                else -> retry.countDown()
+            }
+            DeviceData(listOf(source), listOf(item.copy()))
+        }, watchDevice = { listener -> notify = listener; AutoCloseable {} }) { true }
+        val panel = edt { CalendarPanel(model, {}, { true }, {}) { fail("Expired focus was submitted") } }
+        val window = edt {
+            JFrame().apply {
+                contentPane = panel
+                fit(1180, 780, 790, 560)
+                isVisible = true
+                model.onChange = panel::update
+                model.start()
+                panel.open()
+                model.useDevice(true) {}
+            }
+        }
+        val grid = edt { panel.descendants().filterIsInstance<Timeline>().single() }
+        val actions = edt { panel.descendants().filterIsInstance<CalendarActions>().single() }
+        fun ready() = actions.descendants().filterIsInstance<JButton>().any {
+            it.isShowing && it.isEnabled && it.text.startsWith("Start focus")
+        }
+        val idle = DesktopState()
+        fun offer() = requireNotNull(model.focusFor(requireNotNull(grid.selected), idle.timers, System.currentTimeMillis()))
+        try {
+            await { !model.loading && item in model.events }
+            edt { panel.reveal(item) }
+            await { grid.selected == item && ready() }
+            val first = edt { offer() }
+            // A notification shifts the one-minute read lifetime away from the 15-second window check.
+            repeat(3) { requireNotNull(notify).invoke() }
+            await { reads.get() >= 2 && !model.loading && ready() }
+            val expiry = edt {
+                val request = offer()
+                assertNotSame(first.item, request.item)
+                assertSame(model.events.single(), grid.selected)
+                val at = request.nextUpdate()
+                model.refreshVisible(at - 9_000, returning = false)
+                actions.update(at - 1)
+                assertTrue(ready() && model.canCopy(source.id))
+                assertFalse(model.loading)
+                assertEquals(2, reads.get())
+                // Run the same update as the offer's one-shot Swing timer, before the next window check.
+                actions.update(at)
+                assertFalse(ready())
+                actions.focusSelection()
+                assertSame(idle, request.start(idle, at))
+                at
+            }
+            assertTrue("The selected offer expired with no refresh in progress after two unchanged reads",
+                started.await(2, TimeUnit.SECONDS))
+            edt {
+                repeat(3) { actions.update(expiry) }
+                assertTrue(model.loading)
+                assertFalse(ready() || model.canCopy(source.id))
+                assertEquals(item, grid.selected)
+                assertEquals(3, reads.get())
+            }
+            release.countDown()
+            await { !model.loading && ready() && model.canCopy(source.id) }
+            edt {
+                assertSame(model.events.single(), grid.selected)
+                assertEquals(3, reads.get())
+                actions.update(offer().nextUpdate())
+            }
+            await { !model.loading && model.issue != null }
+            edt {
+                repeat(3) { actions.update() }
+                assertFalse(ready() || model.canCopy(source.id))
+                assertEquals(4, reads.get())
+            }
+            assertFalse("A failed read started a retry loop", retry.await(500, TimeUnit.MILLISECONDS))
+        } finally { release.countDown(); edt { window.dispose(); model.close() } }
     }
 
     @Test fun returningUpdatesDeviceEventsWithoutMovingTheRunningDeadline() {

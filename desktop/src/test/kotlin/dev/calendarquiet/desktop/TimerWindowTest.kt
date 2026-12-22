@@ -315,13 +315,13 @@ class TimerWindowTest {
         assumeFalse(GraphicsEnvironment.isHeadless())
         val model = DesktopModel(StateStore(folder.root.toPath()))
         withMappedWindow(model) { window ->
-            windowStep { window.setSize(520, 640) }
+            windowStep { window.setSize(ui(520), ui(640)) }
             fun checkTimer() = SwingUtilities.invokeAndWait {
                 window.validate()
-                assertEquals(520, window.width)
+                assertEquals(ui(520), window.width)
                 val action = window.rootPane.defaultButton
                 assertEquals("Start focus", action.text)
-                assertTrue(action.visibleRect.height >= 48)
+                assertTrue(action.visibleRect.height >= ui(48))
                 assertEquals(action.width, action.visibleRect.width)
             }
             checkTimer()
