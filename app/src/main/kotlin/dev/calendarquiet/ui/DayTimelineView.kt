@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -139,8 +140,11 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                 val tiles = remember(timeline, lane, scale) {
                     tiles(timeline.events, lane, 80.dp * scale.coerceAtMost(1.35f))
                 }
-                val ticks = remember(timeline.start, timeline.end) {
-                    (0..((timeline.end - timeline.start) / HOUR).toInt()).map { timeline.start + it * HOUR }
+                val ticks = remember(timeline.start, timeline.end, clock, zone) {
+                    (0..((timeline.end - timeline.start) / HOUR).toInt()).map {
+                        val at = timeline.start + it * HOUR
+                        at to clock.calendarClock(at, zone, gutter = true)
+                    }
                 }
                 val showingNow = now in timeline.start until timeline.end
                 val slotInput = Modifier.pointerInput(timeline, dataReady, gutter, rtl, minuteHeight, copying) {
@@ -155,7 +159,7 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                 Canvas(Modifier.matchParentSize().then(if (copying) Modifier else slotInput)) {
                     val left = if (rtl) 8.dp.toPx() else gutter.toPx()
                     val right = if (rtl) size.width - gutter.toPx() else size.width - 8.dp.toPx()
-                    ticks.forEach { at ->
+                    ticks.forEach { (at, _) ->
                         val y = (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp.toPx()
                         drawLine(colors.outlineVariant, Offset(left, y), Offset(right, y), 1.dp.toPx())
                         val half = y + (30 * minuteHeight).dp.toPx()
@@ -169,12 +173,11 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                 }
                 val tickStyle = MaterialTheme.typography.labelSmall
                 val tickAlign = if (rtl) TextAlign.Left else TextAlign.Right
-                for (at in ticks) {
+                for ((at, label) in ticks) {
                     if (showingNow && kotlin.math.abs(at - now) < 18 * MINUTE) continue
-                    Text(clock.calendarClock(at, zone, gutter = true),
-                        Modifier.gutterLabel(scroll, (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp)
-                            .width(gutter - 6.dp), textAlign = tickAlign,
-                        style = tickStyle, color = colors.onSurfaceVariant)
+                    val y = (12f + (at - timeline.start).toFloat() / MINUTE * minuteHeight).dp
+                    val position = remember(scroll, y, gutter) { Modifier.gutterLabel(scroll, y).width(gutter - 6.dp) }
+                    Text(label, position, textAlign = tickAlign, style = tickStyle, color = colors.onSurfaceVariant)
                 }
                 if (showingNow) {
                     val y = 12f + (now - timeline.start).toFloat() / MINUTE * minuteHeight
@@ -183,25 +186,8 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
                         color = colors.error, style = tickStyle,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 }
-                val px = minuteHeight * density.density
-                val visible by remember(tiles, scroll, px) {
-                    derivedStateOf {
-                        val top = scroll.value / px - 60
-                        val bottom = (scroll.value + scroll.viewportSize) / px + 60
-                        tiles.filter { it.block.visualEndMinute >= top && it.block.startMinute <= bottom }
-                    }
-                }
-                for (tile in visible) key(tile.block.event.calendarId, tile.block.event.id, tile.block.event.start, tile.block.column) {
-                    val block = tile.block
-                    val event = block.event
-                    val width = (lane - 3.dp * (block.columnCount - 1)) / block.columnCount
-                    val height = ((block.visualEndMinute - block.startMinute) * minuteHeight - 1).dp
-                    val top = (12f + block.startMinute * minuteHeight).dp
-                    val active = if (tile.group.isEmpty()) selected == event else selected in tile.group
-                    TimelineCard(tile, sources[event.calendarId], date, zone, scroll, width, height, top, active, !copying,
-                        Modifier.offset(x = gutter + (width + 3.dp) * block.column, y = top).size(width, height)) {
-                        if (tile.group.isEmpty()) onEvent(event) else group = tile.group
-                    }
+                VisibleCards(tiles, sources, date, zone, scroll, gutter, lane, selected, !copying) { tile ->
+                    if (tile.group.isEmpty()) onEvent(tile.block.event) else group = tile.group
                 }
                 if (copying && preview?.allDay != true) {
                     if (preview != null) {
@@ -222,6 +208,40 @@ internal fun DayTimelineView(events: List<CalendarEvent>, date: LocalDate, zone:
             itemsIndexed(group, key = ::calendarRowKey) { _, event ->
                 CalendarRow(event, sources[event.calendarId], date) { group = emptyList(); onEvent(event) }
             }
+        }
+    }
+}
+
+// Scrolling changes card membership only at the two one-hour overscan edges.
+// Starts are ordered. Ends can arrive out of order when a long event spans several short ones.
+@Composable
+private fun VisibleCards(tiles: List<Tile>, sources: Map<Long, CalendarSource>, date: LocalDate, zone: ZoneId,
+    scroll: ScrollState, gutter: Dp, lane: Dp, selected: CalendarEvent?, enabled: Boolean, onClick: (Tile) -> Unit) {
+    if (tiles.isEmpty()) return
+    val px = with(LocalDensity.current) { minuteHeight * density }
+    val firstEnd = remember(tiles, scroll, px) {
+        val ends = FloatArray(tiles.size) { tiles[it].block.visualEndMinute }.apply { sort() }
+        derivedStateOf {
+            val index = ends.binarySearch(scroll.value / px - 60)
+            ends.getOrNull(if (index >= 0) index else index.inv()) ?: Float.POSITIVE_INFINITY
+        }
+    }.value
+    val lastStart = remember(tiles, scroll, px) {
+        val starts = FloatArray(tiles.size) { tiles[it].block.startMinute }
+        derivedStateOf {
+            val index = starts.binarySearch((scroll.value + scroll.viewportSize) / px + 60)
+            starts.getOrNull(if (index >= 0) index else index.inv() - 1) ?: Float.NEGATIVE_INFINITY
+        }
+    }.value
+    val measurer = rememberTextMeasurer()
+    for (tile in tiles) {
+        val block = tile.block
+        if (block.startMinute > lastStart) break
+        if (block.visualEndMinute < firstEnd) continue
+        val event = block.event
+        key(event.calendarId, event.id, event.start, block.column) {
+            val active = if (tile.group.isEmpty()) selected == event else selected in tile.group
+            TimelineCard(tile, sources[event.calendarId], date, zone, scroll, gutter, lane, measurer, active, enabled, onClick)
         }
     }
 }
@@ -265,9 +285,15 @@ private fun CopyPreview(period: String, width: Dp, height: Dp, modifier: Modifie
 
 @Composable
 private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, zone: ZoneId, scroll: ScrollState,
-    width: Dp, height: Dp, top: Dp, active: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    gutter: Dp, lane: Dp, measurer: TextMeasurer, active: Boolean, enabled: Boolean, onClick: (Tile) -> Unit) {
+    val density = LocalDensity.current
+    val block = tile.block
+    val width = (lane - 3.dp * (block.columnCount - 1)) / block.columnCount
+    val height = ((block.visualEndMinute - block.startMinute) * density.minuteHeight - 1).dp
+    val top = (12f + block.startMinute * density.minuteHeight).dp
+    val modifier = Modifier.offset(x = gutter + (width + 3.dp) * block.column, y = top).size(width, height)
     val colors = MaterialTheme.colorScheme
-    val event = tile.block.event
+    val event = block.event
     val grouped = tile.group.isNotEmpty()
     val accent = if (grouped) colors.primary else event.displayColor?.let { Color(it or 0xFF000000.toInt()) } ?: colors.primary
     val background = lerp(colors.surface, accent, if (isSystemInDarkTheme()) .26f else .14f)
@@ -276,8 +302,6 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
     val period = remember(tile, zone, date, format) {
         format.calendarPeriod(event.start, tile.group.maxOfOrNull { it.end } ?: event.end, false, zone, date)
     }
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
     val titleStyle = MaterialTheme.typography.labelLarge
     val timeStyle = MaterialTheme.typography.labelSmall
     val room = with(density) { (width - 20.dp).roundToPx() }
@@ -285,14 +309,18 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
         measurer.measure("View", titleStyle).size.width + with(density) { 14.dp.roundToPx() } else 0
     val showView = viewWidth > 0 && measurer.measure(title, titleStyle).size.width + viewWidth <= room
     val available = if (showView) room - viewWidth else room
-    val clock = measurer.measure(period, timeStyle, softWrap = false, maxLines = 1)
-    val heading = measurer.measure(title, titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        constraints = Constraints(maxWidth = available.coerceAtLeast(1)))
-    val titleLine = with(density) { heading.size.height.toDp() }
-    val timeLine = with(density) { clock.size.height.toDp() }
+    val clock = remember(measurer, period, timeStyle) {
+        measurer.measure(period, timeStyle, softWrap = false, maxLines = 1).size
+    }
+    val heading = remember(measurer, title, titleStyle, available) {
+        measurer.measure(title, titleStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            constraints = Constraints(maxWidth = available.coerceAtLeast(1))).size
+    }
+    val titleLine = with(density) { heading.height.toDp() }
+    val timeLine = with(density) { clock.height.toDp() }
     // The automatic scroll leaves up to a third of the screen and the top inset before the event.
     val labelRoom = minOf(height, with(density) { (scroll.viewportSize * 2 / 3).toDp() - 12.dp })
-    val showTime = clock.size.width <= available && labelRoom >= titleLine + timeLine + 8.dp
+    val showTime = clock.width <= available && labelRoom >= titleLine + timeLine + 8.dp
     val titleLines = if (labelRoom >= titleLine * 2 + (if (showTime) timeLine else 0.dp) + 8.dp) 2 else 1
     val labelHeight = titleLine * titleLines + (if (showTime) timeLine else 0.dp) + 8.dp
     val maxOffset = with(density) { (height - labelHeight).coerceAtLeast(0.dp).roundToPx() }
@@ -301,7 +329,7 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
         contentDescription = listOfNotNull(title, source?.displayName(), period,
             "declined".takeIf { event.declined }).joinToString(", ")
     }
-    Surface(onClick = onClick, enabled = enabled, color = background, contentColor = colors.onSurface, modifier = semantics,
+    Surface(onClick = { onClick(tile) }, enabled = enabled, color = background, contentColor = colors.onSurface, modifier = semantics,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
         border = if (active) BorderStroke(2.dp, colors.primary) else null) {
         Row(if (grouped) Modifier else Modifier.clearAndSetSemantics {}) {

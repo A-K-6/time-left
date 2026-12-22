@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.runtime.*
 import androidx.lifecycle.ViewModel
+import dev.calendarquiet.core.CalendarSource
 import dev.calendarquiet.core.EventFocus
 import dev.calendarquiet.core.TimerKind
+import dev.calendarquiet.core.selectCalendarSources
 import dev.calendarquiet.data.Occurrence
 import dev.calendarquiet.quietApp
 import kotlinx.coroutines.*
@@ -31,6 +33,17 @@ internal class CalendarActions : ViewModel() {
         inEditor = false
         selected = value
         place(null)
+    }
+
+    // Only reconcile a successful directory read. An explicit selection can include
+    // hidden calendars, but a reused provider ID must never inherit an old draft.
+    fun refreshSources(sources: List<CalendarSource>) {
+        val original = selected ?: return
+        val source = selectCalendarSources(sources, original.selectedIds).singleOrNull { it.id == original.event.calendarId }
+        if (source == original.source) return
+        if (source == null || original.source.copy(visible = source.visible, syncEnabled = source.syncEnabled) != source) {
+            select(null)
+        } else selected = original.copy(source = source)
     }
 
     fun place(value: CopyTarget?) {

@@ -29,12 +29,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.calendarquiet.R
 import dev.calendarquiet.core.*
 import dev.calendarquiet.data.Occurrence
-import dev.calendarquiet.quietApp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.*
 import java.time.format.DateTimeFormatter
 
@@ -86,7 +81,8 @@ internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: Z
 }
 
 @Composable
-internal fun EventDetails(original: Occurrence, state: TimerState, available: List<CalendarEvent>?,
+internal fun EventDetails(original: Occurrence, state: TimerState, remaining: LongState?, timerError: String?,
+    available: List<CalendarEvent>?,
     current: Boolean, editable: Boolean, loading: Boolean, pending: Boolean, error: String?, wide: Boolean,
     onClose: () -> Unit, onCopy: () -> Unit, onEdit: () -> Unit, onStart: (EventFocus) -> Unit,
     onCountdown: () -> Unit, onViewTimer: () -> Unit, onRefresh: () -> Unit, rules: @Composable () -> Unit) {
@@ -109,7 +105,7 @@ internal fun EventDetails(original: Occurrence, state: TimerState, available: Li
             color = MaterialTheme.colorScheme.error)
         if (error != null) ActionError(error, onRefresh)
         if (active != null) {
-            ActiveTimerSummary(active, state.mirrored, onViewTimer)
+            ActiveTimerSummary(active, state.mirrored, checkNotNull(remaining), timerError, onViewTimer)
         } else if (now != null) {
             FocusAction(original, available, state.focusMinutes, now, enabled, onStart)
         }
@@ -156,17 +152,7 @@ private fun detailClock(): State<Long> {
 }
 
 @Composable
-private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, onView: () -> Unit) {
-    val timers = LocalContext.current.quietApp.timers
-    val scope = rememberCoroutineScope()
-    var refreshFailed by remember(timer) { mutableStateOf(false) }
-    val left by rememberRemaining(timer, timers.bootCount(), LocalLifecycleOwner.current.lifecycle, visible = true) {
-        scope.launch {
-            try { withContext(Dispatchers.IO) { timers.refresh() } }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { refreshFailed = true }
-        }
-    }
+private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, left: LongState, error: String?, onView: () -> Unit) {
     val kind = when (timer.kind) {
         TimerKind.FOCUS -> "Focus"
         TimerKind.LONG_BREAK -> "Long break"
@@ -175,8 +161,8 @@ private fun ActiveTimerSummary(timer: Countdown, mirrored: Boolean, onView: () -
         TimerKind.FREE_TIME -> "Free time"
     }
     val phase = listOfNotNull(kind, "paused".takeIf { timer.isPaused }, "synced".takeIf { mirrored })
-    Text("${phase.joinToString(" · ")} · ${formatCountdown(left)}", style = MaterialTheme.typography.titleMedium)
-    if (refreshFailed) Text("Couldn’t update the timer. Open Timer to retry.", color = MaterialTheme.colorScheme.error)
+    Text("${phase.joinToString(" · ")} · ${formatCountdown(left.longValue)}", style = MaterialTheme.typography.titleMedium)
+    if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
     Button(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("View timer") }
 }
 
@@ -285,6 +271,10 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
         if (conflicts != null && conflicts.allDay > 0) {
             Text(if (conflicts.allDay == 1) "1 busy all-day event" else "${conflicts.allDay} busy all-day events",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        conflicts?.partialThrough?.let {
+            Text("Conflicts checked only through ${it.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}.",
+                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
         val hint = if (grid && time != null) "Tap a time on the grid. " else ""
         Text("${hint}Choose a calendar at review. Guests aren’t copied.",

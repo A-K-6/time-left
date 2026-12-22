@@ -35,13 +35,14 @@ abstract class CalendarActivityFixture {
     }
 
     protected fun connect(events: List<CalendarEvent>, access: Int? = CalendarContract.Calendars.CAL_ACCESS_EDITOR,
-        workName: String = "Work") {
+        workName: String = "Work", configure: ReminderCalendars.() -> Unit = {}) {
         shadowOf(app).grantPermissions(Manifest.permission.READ_CALENDAR)
         provider = Robolectric.setupContentProvider(ReminderCalendars::class.java, CalendarContract.AUTHORITY)
         provider.workName = workName
         provider.workAccess = access
         provider.events = events
         provider.onRead = { check(Looper.myLooper() != Looper.getMainLooper()) { "Calendar read on the UI thread" } }
+        provider.configure()
         ui.activityRule.scenario.recreate()
     }
 

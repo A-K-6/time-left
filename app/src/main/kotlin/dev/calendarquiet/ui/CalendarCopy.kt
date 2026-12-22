@@ -33,7 +33,7 @@ internal data class CopyTarget(val date: LocalDate, val time: LocalTime?, val of
     }
 }
 
-internal data class CopyConflicts(val timed: Int, val allDay: Int)
+internal data class CopyConflicts(val timed: Int, val allDay: Int, val partialThrough: LocalDate? = null)
 
 // Returning from the external editor says nothing about saving. Retain only the planned
 // time and the context in which it was reviewed, never an event identity or title.
@@ -42,13 +42,17 @@ internal class PlannedSlot(val start: Long, val allDay: Boolean, val zone: ZoneI
 }
 
 internal data class CopySpan(val start: Long, val end: Long, val allDay: Boolean) {
-    fun conflicts(events: List<CalendarEvent>, zone: ZoneId): CopyConflicts {
+    // The exclusive end of an all-day event encodes a UTC date, not the device's midnight.
+    fun lastDay(zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(end - 1).atZone(if (allDay) ZoneOffset.UTC else zone).toLocalDate()
+
+    fun conflicts(events: List<CalendarEvent>, zone: ZoneId, through: LocalDate? = null): CopyConflicts {
         var timed = 0
         var days = 0
         for (event in events) if (conflicts(event, zone)) {
             if (event.allDay) days++ else timed++
         }
-        return CopyConflicts(timed, days)
+        return CopyConflicts(timed, days, through?.takeIf { it < lastDay(zone) })
     }
 
     fun conflicts(other: CalendarEvent, zone: ZoneId): Boolean {

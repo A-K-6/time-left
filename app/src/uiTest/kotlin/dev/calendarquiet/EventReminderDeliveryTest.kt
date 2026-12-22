@@ -50,9 +50,15 @@ class ReminderCalendars : ContentProvider() {
     @Volatile var events = emptyList<CalendarEvent>()
     @Volatile var unavailable = false
     @Volatile var workName = "Work"
+    @Volatile var workAccount = ""
+    @Volatile var emptyDirectory = false
+    @Volatile var workPresent = true
+    @Volatile var workVisible = true
+    @Volatile var workSynced = true
     @Volatile var workAccess: Int? = CalendarContract.Calendars.CAL_ACCESS_EDITOR
     @Volatile var onRead: (() -> Unit)? = null
-    var reads = 0
+    @Volatile var rejectWindow: ((Long, Long) -> Boolean)? = null
+    @Volatile var reads = 0
 
     override fun onCreate() = true
     override fun query(uri: Uri, columns: Array<out String>?, selection: String?, args: Array<out String>?,
@@ -61,6 +67,7 @@ class ReminderCalendars : ContentProvider() {
         if (unavailable) return null
         return MatrixCursor(requireNotNull(columns)).apply {
             if (uri.pathSegments.first() == "calendars") {
+                if (emptyDirectory) return@apply
                 val requested = uri.lastPathSegment?.toLongOrNull()
                 fun source(id: Long, name: String, visible: Int, access: Int?) {
                     if (requested != null && id != requested) return
@@ -68,22 +75,26 @@ class ReminderCalendars : ContentProvider() {
                         when (column) {
                             CalendarContract.Calendars._ID -> id
                             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME -> name
-                            CalendarContract.Calendars.ACCOUNT_NAME -> ""
+                            CalendarContract.Calendars.ACCOUNT_NAME -> if (id == 1L) workAccount else ""
                             CalendarContract.Calendars.ACCOUNT_TYPE -> "LOCAL"
                             CalendarContract.Calendars.VISIBLE -> visible
-                            CalendarContract.Calendars.SYNC_EVENTS -> 1
+                            CalendarContract.Calendars.SYNC_EVENTS -> if (id == 1L && !workSynced) 0 else 1
                             CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL -> access
                             else -> error("Unexpected calendar projection: $column")
                         }
                     })
                 }
-                source(1, workName, 1, workAccess)
+                if (workPresent) source(1, workName, if (workVisible) 1 else 0, workAccess)
                 source(2, "Personal", 1, CalendarContract.Calendars.CAL_ACCESS_OWNER)
                 source(3, "Hidden", 0, CalendarContract.Calendars.CAL_ACCESS_EDITOR)
             } else {
                 check(uri.pathSegments.first() == "instances")
                 reads++
                 val (from, until) = uri.pathSegments.takeLast(2).map(String::toLong)
+                if (rejectWindow?.invoke(from, until) == true) {
+                    close()
+                    return null
+                }
                 for (event in events) {
                     if (event.end <= from || event.start >= until) continue
                     if (event.calendarId.toString() !in args.orEmpty().drop(1)) continue
