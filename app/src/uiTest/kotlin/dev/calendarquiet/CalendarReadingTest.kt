@@ -286,6 +286,55 @@ class CalendarReadingTest : CalendarActivityFixture() {
     private val lunchAt = day.atTime(13, 0).atZone(zone).toInstant().toEpochMilli()
     private val lunch = selected.copy(start = lunchAt, end = lunchAt + 45 * MINUTE)
 
+    // A caret at a bidi boundary has two positions. Select each glyph's own visual range.
+    private fun TextLayoutResult.glyphCenters(token: String): List<Float> {
+        val start = layoutInput.text.text.indexOf(token)
+        assertTrue(start >= 0)
+        return (start until start + token.length).map { getPathForRange(it, it + 1).getBounds().center.x }
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w1280dp-h744dp-land-xhdpi")
+    fun numericIdentifierAfterPersianKeepsItsOrderInDetailsAndOnTheTimeline() {
+        val title = "Design critique · طرح و مرور برنامه · 24-2"
+        open(lunch.copy(title = title), select = false)
+        ui.onNode(block(title)).performTouchInput { click() }
+        ui.onNodeWithText("Copy to…").assertIsDisplayed()
+        render("mixed-numeric-identifier")
+        ui.onNodeWithText(title).assertIsDisplayed()
+        assertEquals(title, provider.events.single().title)
+        val tile = hasAnyAncestor(block(title))
+        fun positions(location: SemanticsMatcher): List<Float> {
+            val label = hasText("Design critique", substring = true) and location
+            return ui.onNode(label, useUnmergedTree = true).assertIsDisplayed().layout().glyphCenters("24-2")
+        }
+        val details = positions(!tile)
+        val timeline = positions(tile)
+        ui.onNodeWithText("Copy to…").performTouchInput { click() }
+        val review = hasText("Review in calendar") and isEnabled()
+        ui.waitUntil(5_000) { ui.onAllNodes(review).fetchSemanticsNodes().isNotEmpty() }
+        val preview = positions(hasText("Copy $title"))
+        render("mixed-numeric-copy")
+        ui.onNode(review).performTouchInput { click() }
+        assertEquals(title, singleIntent().getStringExtra(CalendarContract.Events.TITLE))
+        assertTrue("Expected increasing glyph centers for 24-2 in details=$details and timeline=$timeline",
+            listOf(details, timeline).all { xs -> xs.zipWithNext().all { (left, right) -> left < right } })
+        assertTrue("Expected 24-2 in the copy preview, got $preview", preview.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test @Config(qualifiers = "en-rUS-w1280dp-h744dp-land-xhdpi")
+    fun isoDateAfterPersianKeepsItsOrderAndOriginalAgendaLabel() {
+        val title = "برنامه · 2026-12-24"
+        val now = System.currentTimeMillis()
+        connect(listOf(lunch.copy(title = title, start = now - MINUTE, end = now + 30 * MINUTE)))
+        ui.waitUntil(5_000) { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        val heading = ui.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(listOf(title), heading.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
+        ui.onNodeWithContentDescription("Move or edit $title in calendar app").assertIsDisplayed()
+        val positions = heading.layout().glyphCenters("2026-12-24")
+        render("mixed-iso-agenda")
+        assertTrue("Expected 2026-12-24 in the agenda, got $positions", positions.zipWithNext().all { (a, b) -> a < b })
+    }
+
     @Test @Config(qualifiers = compact)
     fun anEnglishPhoneKeepsTheMixedHeadingAndCopyLabelInOrder() {
         val title = "Design review · مرور طرح"

@@ -28,7 +28,7 @@ internal fun List<CalendarEvent>.agendaAt(now: Long, selected: Set<Long>?) =
 @Composable
 private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean, editable: Boolean,
     edit: (CalendarEvent) -> Unit) {
-    val title = event.title.ifBlank { "Untitled event" }
+    val title = event.displayTitle
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val accent = event.displayColor?.let { androidx.compose.ui.graphics.Color(it or 0xFF000000.toInt()) }
             ?: MaterialTheme.colorScheme.primary
@@ -36,7 +36,7 @@ private fun AgendaHeading(event: CalendarEvent, whenText: String, ready: Boolean
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(whenText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            CalendarTitle(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (ready && !editable) Text("Read-only", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -133,7 +133,7 @@ internal fun LazyListScope.agenda(
                     val accent = event.displayColor?.let { androidx.compose.ui.graphics.Color(it) } ?: MaterialTheme.colorScheme.primary
                     Spacer(Modifier.size(4.dp, 32.dp).background(accent, MaterialTheme.shapes.small))
                     Column(Modifier.weight(1f)) {
-                        Text(event.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.bodyLarge,
+                        CalendarTitle(event.displayTitle, style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         calendars.firstOrNull { it.id == event.calendarId }?.let {
                             Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

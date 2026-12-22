@@ -61,7 +61,7 @@ internal fun EventHeading(event: CalendarEvent, source: CalendarSource?, zone: Z
     var expanded by remember(event) { mutableStateOf(false) }
     var overflow by remember(event) { mutableStateOf(false) }
     Column {
-        Text(event.displayTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+        CalendarTitle(event.displayTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
             maxLines = if (collapsible && !expanded) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
             onTextLayout = if (collapsible && !expanded) { layout ->
                 overflow = layout.isLineEllipsized(layout.lineCount - 1)
@@ -219,7 +219,7 @@ internal fun CopyPanel(original: Occurrence, target: CopyTarget, span: CopySpan?
     val colors = MaterialTheme.colorScheme
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = if (grid) 12.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(if (grid) 8.dp else 4.dp)) {
-        Text("Copy ${original.event.displayTitle}", style = MaterialTheme.typography.titleMedium,
+        CalendarTitle("Copy ${original.event.displayTitle}", style = MaterialTheme.typography.titleMedium,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {

@@ -336,8 +336,9 @@ private fun TimelineCard(tile: Tile, source: CalendarSource?, date: LocalDate, z
             Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
             val label = Modifier.offset { IntOffset(0, (scroll.value - topPx).coerceIn(0, maxOffset)) }
             Column(label.weight(1f).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                Text(title, style = titleStyle, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (!grouped && event.declined) TextDecoration.LineThrough else null)
+                if (grouped) Text(title, style = titleStyle, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+                else CalendarTitle(title, style = titleStyle, maxLines = titleLines, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (event.declined) TextDecoration.LineThrough else null)
                 if (showTime) Text(period, style = timeStyle, maxLines = 1)
             }
             if (showView) Text("View", label.padding(top = 4.dp, end = 14.dp),
