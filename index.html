@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Time Left — Focus around your calendar</title>
-  <meta name="description" content="Find a gap before your next meeting and turn it into a focus session. Free, open-source timers for Android, macOS and Linux.">
+  <meta name="description" content="Pick a calendar event and start a focus timer that fits the time you have. Free and open source for Android, macOS and Linux.">
   <meta name="theme-color" content="#f7f8fc">
   <link rel="icon" href="icon.svg">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="timer.js"></script>
+  <link rel="stylesheet" href="style.css?v=0.9.12">
+  <script defer src="timer.js?v=0.9.12"></script>
 </head>
 <body>
   <header>
@@ -18,6 +18,7 @@
   <main>
     <section class="hero" aria-labelledby="headline">
       <div>
+        <a class="calendar-news" href="#preview">New in 0.9.12 · Focus from an event ↓</a>
         <h1 id="headline">Find time<br>for <em>focus.</em></h1>
         <p>Have 45 minutes before a meeting? Focus for 25, rest for 15 and keep five to spare. Or use the whole gap.</p>
         <a class="cta" href="#download">Get Time Left <span aria-hidden="true">↓</span></a>
@@ -58,9 +59,10 @@
     </section>
     <section id="download" class="block">
       <div><h2>Get Time Left</h2>
-        <p>Stable release · 0.9.11</p>
+        <p>Stable release · 0.9.12</p>
+        <p><a href="#event-focus">Start focus from an event</a></p>
+        <p><a href="#copy-event">Copy an event to another day</a></p>
         <p><a href="#event-reminders">Set up event reminders</a></p>
-        <p><a href="#chrome-time">New · Chrome time on Android</a></p>
         <p><a href="#preview">Explore the app ↓</a></p>
       </div>
       <div>
@@ -70,16 +72,16 @@
               <h3>Android <small>13 or later</small></h3>
               <p>One signed APK for phones and tablets. Open it to install or update.</p>
             </div>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11.apk">Universal APK ↓ <small>3.5 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-0.9.12.apk">Universal APK ↓ <small>3.6 MB</small></a>
           </div>
           <details class="abis">
             <summary>Android APKs by processor</summary>
             <p>If you’re unsure which one fits, choose Universal.</p>
             <div class="abi-list">
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-arm64-v8a.apk">arm64-v8a ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-armeabi-v7a.apk">armeabi-v7a ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-x86_64.apk">x86_64 ↓</a>
-              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-0.9.11-x86.apk">x86 ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-0.9.12-arm64-v8a.apk">arm64-v8a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-0.9.12-armeabi-v7a.apk">armeabi-v7a ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-0.9.12-x86_64.apk">x86_64 ↓</a>
+              <a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-0.9.12-x86.apk">x86 ↓</a>
             </div>
           </details>
         </article>
@@ -87,9 +89,9 @@
           <h3>macOS <small>12 or later</small></h3>
           <p>Check <strong>About This Mac</strong> for your chip or choose Universal. All three installers are unsigned and unnotarized. <a href="#mac">Read before installing</a>.</p>
           <div class="mac-builds">
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-macos-arm64.pkg">Apple silicon ↓ <small>52.0 MB</small></a>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-macos-x86_64.pkg">Intel ↓ <small>46.8 MB</small></a>
-            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-macos.pkg">Universal ↓ <small>89.9 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-macos-arm64.pkg">Apple silicon ↓ <small>52.1 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-macos-x86_64.pkg">Intel ↓ <small>46.9 MB</small></a>
+            <a class="button" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-macos.pkg">Universal ↓ <small>90.0 MB</small></a>
           </div>
         </article>
         <article>
@@ -97,34 +99,50 @@
           <p>Choose the DEB for Debian or Ubuntu, or use the portable archive. Run <code>uname -m</code> to check your processor.</p>
           <div class="linux-builds">
             <span>Intel / AMD <small>x86_64</small></span>
-            <a aria-label="DEB for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left_0.9.11-1_amd64.deb">DEB ↓</a>
-            <a aria-label="Portable archive for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-linux-x86_64.tar.gz">Portable ↓</a>
+            <a aria-label="DEB for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left_0.9.12-1_amd64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for x86-64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-linux-x86_64.tar.gz">Portable ↓</a>
             <span>ARM64 <small>aarch64</small></span>
-            <a aria-label="DEB for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left_0.9.11-1_arm64.deb">DEB ↓</a>
-            <a aria-label="Portable archive for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-linux-aarch64.tar.gz">Portable ↓</a>
+            <a aria-label="DEB for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left_0.9.12-1_arm64.deb">DEB ↓</a>
+            <a aria-label="Portable archive for ARM64 Linux" href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-linux-aarch64.tar.gz">Portable ↓</a>
           </div>
         </article>
         <details class="companions">
           <summary>Optional tools for screen time</summary>
           <p>Try History → Sites → Choose browser first on Mac or Linux. The optional extensions below offer live site timing or extra GNOME app coverage.</p>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-browser-0.9.11.zip">Chromium extension ZIP ↓</a> for live site time. <a href="https://github.com/A-K-6/time-left/blob/v0.9.11/browser-extension/README.md">Installation guide</a></p>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-browser-firefox-android-0.9.11.zip">Firefox Android ZIP ↓</a> for experimental development installs.</p>
-          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/time-left-gnome-0.9.11.zip">GNOME extension ZIP ↓</a> for additional apps on GNOME Wayland. <a href="https://github.com/A-K-6/time-left/blob/main/desktop/gnome/README.md">Setup and permissions</a></p>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-browser-0.9.12.zip">Chromium extension ZIP ↓</a> for live site time. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/browser-extension/README.md">Installation guide</a></p>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-browser-firefox-android-0.9.12.zip">Firefox Android ZIP ↓</a> for experimental development installs.</p>
+          <p><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/time-left-gnome-0.9.12.zip">GNOME extension ZIP ↓</a> for additional apps on GNOME Wayland. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/desktop/gnome/README.md">Setup and permissions</a></p>
         </details>
-        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/tag/v0.9.11">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.11/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
+        <div class="links"><a href="https://github.com/A-K-6/time-left/releases/tag/v0.9.12">Release notes ↗</a><a href="https://github.com/A-K-6/time-left/releases/download/v0.9.12/SHA256SUMS.txt">SHA-256 checksums ↓</a></div>
       </div>
     </section>
     <section id="preview" class="block" aria-labelledby="preview-title">
       <div class="tour">
         <div>
           <small>Explore Time Left</small>
-          <h2 id="preview-title">See what fits.</h2>
-          <p>Pick a focus length and a break. The timeline shows how much room you’ll have before your next event, even if you pause or add a minute.</p>
+          <h2 id="preview-title">Focus from your calendar.</h2>
+          <p>Pick an event to see its full title, time and calendar. Check the minutes on <strong>Start focus</strong>, then start right there.</p>
         </div>
         <div id="views" role="group" aria-label="Choose a screenshot" hidden></div>
-        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.11">What’s new in 0.9.11 ↗</a>
+        <label class="view-picker" hidden>Show me <select id="view" aria-controls="screens"></select></label>
+        <a class="preview-link" href="https://github.com/A-K-6/time-left/releases/tag/v0.9.12">What’s new in 0.9.12 ↗</a>
       </div>
       <div id="screens" aria-live="polite">
+        <figure data-view="Calendar">
+          <a href="screenshots/0.9.12/tablet-calendar.png"><img src="screenshots/0.9.12/tablet-calendar.png" width="2560" height="1600" loading="lazy"
+            alt="Android tablet showing the full Design review title, a paused focus timer and Copy to beside the day’s events"></a>
+          <figcaption>Keep the day in view as you pick an event. If you already have a session, choose View timer to return to it.</figcaption>
+        </figure>
+        <figure data-view="Start focus">
+          <a href="screenshots/0.9.12/phone-focus.png"><img src="screenshots/0.9.12/phone-focus.png" width="1080" height="2400" loading="lazy"
+            alt="Android event details offering 25 minutes of focus starting now, with a separate countdown to the event’s end"></a>
+          <figcaption>Start a 25-minute focus now, or count down to the end of the event. <a href="#event-focus">How does the timer fit?</a></figcaption>
+        </figure>
+        <figure data-view="Copy event">
+          <a href="screenshots/0.9.12/tablet-copy.png"><img src="screenshots/0.9.12/tablet-copy.png" width="2560" height="1600" loading="lazy"
+            alt="A tablet previewing a copy of Design review from 6:30 to 7:45 PM the following day, with Review in calendar and Cancel"></a>
+          <figcaption>Tap a new time on the grid, then review the copy in your calendar app. <a href="#copy-event">See how copying works.</a></figcaption>
+        </figure>
         <figure data-view="Today">
           <a href="screenshots/0.9.5/today.png"><img src="screenshots/0.9.5/today.png" width="1024" height="740" loading="lazy"
             alt="Today on Linux with 25 minutes for focus, 15 for rest and five minutes spare before Design review"></a>
@@ -185,11 +203,6 @@
             alt="Android focus timer with 45 minutes until the next event and three of four focus sessions completed"></a>
           <figcaption>Start a focus, give it a name or choose a session that fits before your next event.</figcaption>
         </figure>
-        <figure data-view="Day view">
-          <a href="screenshots/0.9.5/tablet-calendar.png"><img src="screenshots/0.9.5/tablet-calendar.png" width="1120" height="800" loading="lazy"
-            alt="An Android tablet showing the month, agenda and day timeline with two overlapping events"></a>
-          <figcaption>Pick a date or an appointment while keeping the day’s timeline in view.</figcaption>
-        </figure>
         <figure data-view="Large text">
           <a href="screenshots/0.9.5/phone.png"><img src="screenshots/0.9.5/phone.png" width="640" height="1280" loading="lazy"
             alt="Time Left on a narrow Android screen in dark mode with enlarged text"></a>
@@ -215,10 +228,18 @@
     <section id="questions" class="block">
       <h2>Good to know</h2>
       <div>
+        <details id="event-focus"><summary>How do I start focus from an event?</summary>
+          <p>In Calendar, select an event. If several overlap, open the event count to pick one. Choose <strong>Start focus</strong> or press <strong>F</strong> on Mac or Linux. The timer starts now, with no automatic break.</p>
+          <p>Have 18 minutes until a meeting and a 25-minute preset? Time Left suggests 18 minutes. For an event already underway, it uses the time left. Your preset and the next busy event can shorten either suggestion.</p>
+          <p>Your preset stays the same. If a timer is running or paused, choose <strong>View timer</strong> to return to it. <a href="screenshots/0.9.12/phone-focus.png">See the phone view</a></p></details>
+        <details id="copy-event"><summary>How do I copy an event to another day?</summary>
+          <p>On Android, tap the event and choose <strong>Copy to…</strong>. The preview shows the same time on the following day. Pick a date and time or tap a slot on the grid. Choose <strong>Review in calendar</strong>, check the calendar and reminders, then save in that app. Guests, private notes and repeating rules stay with the original.</p>
+          <p>Drag a timed event while holding <strong>Option</strong> on Mac or <strong>Alt</strong> on Linux. Press <strong>Esc</strong> to cancel. Use <strong>⌘ Z</strong> or <strong>Ctrl Z</strong> to undo a local change. For an external calendar, make corrections in that calendar.</p>
+          <p><a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/android.md#calendar">Android guide</a> · <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/desktop-calendar-editing.md">Desktop shortcuts</a></p></details>
         <details id="event-reminders"><summary>How do I get a reminder before a meeting?</summary>
           <p>Choose your calendars, then turn on <strong>Event reminders</strong> in <strong>Setup</strong> on Android or <strong>Settings</strong> on Mac and Linux. Choose the start time or 5, 10, 15 or 30 minutes before. Try <strong>Test reminder</strong> to see how it looks.</p>
           <p>Choose <strong>Done</strong> to clear the alert on this device. Your calendar, timer and later meetings stay as they are. Reminders start off on each device. They cover timed, busy events. Keep Time Left running on desktop.</p>
-          <p><a href="https://github.com/A-K-6/time-left/blob/main/docs/android.md#event-reminders">Android setup</a> · <a href="https://github.com/A-K-6/time-left/blob/main/desktop/README.md#event-reminders">Mac and Linux setup</a></p></details>
+          <p><a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/android.md#event-reminders">Android setup</a> · <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/desktop/README.md#event-reminders">Mac and Linux setup</a></p></details>
         <details><summary>Can I use it without a calendar?</summary>
           <p>Yes. Choose a focus or break length and press Start. The timer on this page runs only in this tab. The installed app adds finish alerts, local history and quick controls through Android widgets or the desktop mini timer.</p></details>
         <details><summary>How do I fit a session between meetings?</summary>
@@ -226,15 +247,15 @@
         <details><summary>How can I see the timer while I work?</summary>
           <p>On Android, choose Widgets and notifications. Resize the Timer controls widget for more actions. On Mac and Linux, use the mini timer or turn on the menu bar or panel timer in Settings. Choose During sessions, Always or Off. Some Linux panels show only the icon.</p></details>
         <details><summary>Can I use one timer across devices?</summary>
-          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.11/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
+          <p>Yes. Open Devices from Today. Turn on local sync on both devices, scan or paste a fresh code, compare the displayed IDs and approve the request. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/nearby-devices.md">Pairing guide</a>. Changes travel when paired devices reconnect. The browser timer stays in this tab.</p></details>
         <details id="startup"><summary>Can sync start automatically after a restart?</summary>
           <p>Yes. Pair once, then open <strong>Devices</strong> on each device you want to reconnect. On Mac and Linux choose <strong>Start at login</strong>. On Android choose <strong>Start sync after restart</strong> and allow notifications. Unlock the device after restarting.</p>
-          <p>Startup is off on new installs. Upgrades keep your choice. Use the same controls to turn it off. Your pairings, recording and sharing choices stay the same. <a href="https://github.com/A-K-6/time-left/blob/v0.9.11/docs/nearby-devices.md#start-automatically">Startup guide</a></p></details>
+          <p>Startup is off on new installs. Upgrades keep your choice. Use the same controls to turn it off. Your pairings, recording and sharing choices stay the same. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/nearby-devices.md#start-automatically">Startup guide</a></p></details>
         <details><summary>Do I need to scan a code for every pair?</summary>
           <p>If your Mac and tablet are each paired directly with your phone, turn on <strong>Automatic links</strong> in Devices on all three. Your phone can introduce them without another scan. Only devices that opt in participate.</p>
           <p>Once linked, the Mac and tablet can sync directly over a shared network or Bluetooth, even if your phone is away.</p></details>
         <details><summary>Can nearby devices sync on different networks?</summary>
-          <p>Yes. Pair them on a private network once, then turn on <strong>Devices → Bluetooth sync</strong> on both. Allow Bluetooth access and keep Time Left running. Your phone can use mobile data while your Mac uses Wi-Fi. Look for <strong>Bluetooth · Up to date</strong> on both. <a href="https://github.com/A-K-6/time-left/blob/v0.9.11/docs/nearby-devices.md#catch-up-over-bluetooth">Bluetooth setup</a></p></details>
+          <p>Yes. Pair them on a private network once, then turn on <strong>Devices → Bluetooth sync</strong> on both. Allow Bluetooth access and keep Time Left running. Your phone can use mobile data while your Mac uses Wi-Fi. Look for <strong>Bluetooth · Up to date</strong> on both. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/nearby-devices.md#catch-up-over-bluetooth">Bluetooth setup</a></p></details>
         <details><summary>What happens when I switch Wi-Fi networks?</summary>
           <p>Time Left saves changes on each device and catches up over a shared network or Bluetooth. Your phone can carry timer changes between home and work. Screen time reports travel only between the two devices that agreed to share them.</p>
           <p>Device sync uses no server or account. When devices are far apart on different networks, changes wait until they reconnect.</p></details>
@@ -242,22 +263,22 @@
           <p>Open <strong>Progress → Screen time → Review → Manage → Set up Chrome time</strong>. Read the <a href="screenshots/0.9.11/chrome-setup.png">disclosure</a>. Android Accessibility gives broad screen access. If you agree, enable <strong>Time Left · Chrome time</strong> in Android Settings. No extension or Usage Access is needed.</p>
           <p>Browse in a regular Chrome tab with the address bar visible, then return to <strong>Review → Sites</strong>. Check a domain to mark it distracting. Estimates start after setup and stay on this device. Use <strong>Manage</strong> to stop or delete Chrome time.</p>
           <p>Use Chrome 133–160 in your preferred language. Some tablets work with the toolbar shortcut off. If sites are missing, press and hold the shortcut and choose <strong>Edit shortcut → Share this page</strong>. You never need to share a page. Incognito, address edits and unrecognized toolbars pause timing.</p>
-          <p><a href="screenshots/0.9.11/phone-sites.png">Phone report</a> · <a href="screenshots/0.9.11/tablet-sites.png">Tablet report</a> · <a href="https://github.com/A-K-6/time-left/blob/main/docs/screen-time.md#android">Setup and limits</a></p></details>
+          <p><a href="screenshots/0.9.11/phone-sites.png">Phone report</a> · <a href="screenshots/0.9.11/tablet-sites.png">Tablet report</a> · <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/screen-time.md#android">Setup and limits</a></p></details>
         <details id="screen-time"><summary>Where can I see my screen time?</summary>
           <p>Open <strong>Progress → Screen time → Review</strong> on an Android phone or tablet, or <strong>History</strong> on Mac or Linux. Choose a day and device, then <strong>Apps</strong> or <strong>Sites</strong>. Mark distractions separately because site visits can overlap browser time.</p>
           <p>On Android, <a href="#chrome-time">set up Chrome time</a> for future visits. <strong>Manage → Open Chrome usage</strong> opens the separate Digital Wellbeing report where available. Time Left cannot import those figures.</p>
           <p>App monitoring starts off. Android reads existing system records with Usage Access. On desktop, use <strong>Recording &amp; privacy</strong> to track the foreground app while Time Left runs. Linux supports X11 and GNOME Wayland. Some GNOME apps don’t report their active window.</p>
-          <p>On Mac, <strong>History → Apps</strong> works with Apple’s Screen Time off. For Apple’s own report, choose <strong>System history → Open Screen Time</strong>. On macOS 27, choose <strong>Manage Screen Time → Turn On App &amp; Website Activity</strong> if needed. Return to Time Left and choose <strong>Read app usage</strong>. macOS may restrict these records. <a href="https://github.com/A-K-6/time-left/blob/main/docs/screen-time.md#system-history-on-mac">Mac setup and troubleshooting</a></p>
+          <p>On Mac, <strong>History → Apps</strong> works with Apple’s Screen Time off. For Apple’s own report, choose <strong>System history → Open Screen Time</strong>. On macOS 27, choose <strong>Manage Screen Time → Turn On App &amp; Website Activity</strong> if needed. Return to Time Left and choose <strong>Read app usage</strong>. macOS may restrict these records. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/docs/screen-time.md#system-history-on-mac">Mac setup and troubleshooting</a></p>
           <p>On Mac and Linux, open <strong>History → Sites → Choose browser…</strong>. Select a Chrome, Chromium, Edge, Brave or Firefox profile. If asked, quit the browser to update. Only measured time appears, so some sites may be missing. <a href="screenshots/0.9.10/recording.png">See recording controls</a>.</p></details>
         <details><summary>How do I connect a Google calendar?</summary>
-          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/main/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
+          <p>Add Google to your system’s calendar accounts and confirm events appear in Apple Calendar, GNOME Calendar or your Android calendar. On Android select calendars in Calendar. On desktop choose Connect calendar. GNOME calendars are read-only. Your provider controls when changes arrive. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/desktop/README.md#use-the-calendar">Desktop setup guide</a>.</p></details>
         <details><summary>What stays on my device?</summary>
           <p>Time Left has no accounts or hosted sync. Local sync starts off. Paired devices can share the timer, presets, daily goal and recent completions. Personal labels and calendar details stay out of sync. Calendar providers handle their own sync.</p>
-          <p>Time Left keeps 30 days of saved screen time locally. It never saves or shares the System history preview. Sharing requires a separate opt-in on both paired devices. They then exchange seven days of per-device summaries, including app names and domains from the optional extension. Android Chrome estimates and desktop browser history totals stay on the device that recorded them, even with sharing on. <a href="https://github.com/A-K-6/time-left/blob/v0.9.11/app/src/main/res/raw/privacy_policy.txt">Android privacy policy</a>.</p></details>
+          <p>Time Left keeps 30 days of saved screen time locally. It never saves or shares the System history preview. Sharing requires a separate opt-in on both paired devices. They then exchange seven days of per-device summaries, including app names and domains from the optional extension. Android Chrome estimates and desktop browser history totals stay on the device that recorded them, even with sharing on. <a href="https://github.com/A-K-6/time-left/blob/v0.9.12/app/src/main/res/raw/privacy_policy.txt">Android privacy policy</a>.</p></details>
         <details id="mac"><summary>How do I upgrade on a Mac?</summary>
           <p>Choose Apple silicon if About This Mac lists an Apple chip, or Intel if it lists an Intel processor. Universal works on both. Quit Time Left before installing. If you have the older menu bar app named Time Left.app, move it out of Applications first. Open the PKG and launch Time Left from Applications. macOS may ask again about access after an upgrade. macOS may block this unsigned installer. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> before deciding whether to open it.</p></details>
         <details><summary>How do I get updates?</summary>
-          <p>Turn on daily GitHub checks in Setup on Android or Settings on desktop. Time Left offers stable releases only. You choose when to download and install. On Android choose Update and keep your data. Quit the desktop app before replacing it.</p></details>
+          <p>Turn on daily GitHub checks in Setup on Android or Settings on desktop. Time Left offers stable releases only. You choose when to download and install. Direct upgrades to 0.9.12 are supported from 0.9.9 or later. On Android choose Update and keep your data. Quit the desktop app before replacing it.</p></details>
       </div>
     </section>
   </main>

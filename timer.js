@@ -105,7 +105,9 @@ function openHelp() {
 }
 window.addEventListener('hashchange', openHelp);
 for (const help of document.querySelectorAll('details[id]')) {
-  document.querySelector(`a[href="#${help.id}"]`)?.addEventListener('click', () => { help.open = true; });
+  for (const link of document.querySelectorAll(`a[href="#${help.id}"]`)) {
+    link.addEventListener('click', () => { help.open = true; });
+  }
 }
 openHelp();
 reset();
@@ -113,18 +115,25 @@ demo.hidden = false;
 
 // Without JavaScript each screenshot and its full-size link remain available.
 const views = document.querySelector('#views');
+const view = document.querySelector('#view');
 const screens = [...document.querySelectorAll('#screens figure')];
-for (const screen of screens) {
+function showScreen(index) {
+  view.selectedIndex = index;
+  screens.forEach((screen, i) => {
+    screen.hidden = i !== index;
+    views.children[i].setAttribute('aria-pressed', String(i === index));
+  });
+}
+for (const [index, screen] of screens.entries()) {
   const choice = document.createElement('button');
   choice.type = 'button';
   choice.textContent = screen.dataset.view;
   choice.setAttribute('aria-controls', 'screens');
-  choice.setAttribute('aria-pressed', String(screen === screens[0]));
-  screen.hidden = screen !== screens[0];
-  choice.onclick = () => {
-    for (const other of views.children) other.setAttribute('aria-pressed', String(other === choice));
-    for (const other of screens) other.hidden = other !== screen;
-  };
+  choice.onclick = () => showScreen(index);
   views.append(choice);
+  view.add(new Option(screen.dataset.view));
 }
+view.onchange = () => showScreen(view.selectedIndex);
+showScreen(0);
 views.hidden = false;
+view.closest('label').hidden = false;

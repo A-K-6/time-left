@@ -38,6 +38,7 @@ nav, .links { gap: 28px; font-size: 15px; font-weight: 550 }
 nav a { text-decoration: none; padding: 8px 0 }
 nav a:hover { text-decoration: underline }
 .hero { display: grid; grid-template-columns: 1.12fr 1fr; align-items: center; padding: clamp(58px, 6vw, 98px) 0 }
+.calendar-news { display: inline-block; color: var(--primary); font-size: 15px; font-weight: 600; margin-bottom: 20px }
 .hero p { max-width: 425px; margin: 26px 0 32px; font-size: clamp(18px, 1.5vw, 21px); letter-spacing: -.014em }
 .cta, .button { display: inline-flex; align-items: center; justify-content: center; border-radius: 40px; font-weight: 600; text-decoration: none }
 .cta { background: var(--primary); color: var(--on-primary); padding: 15px 26px; gap: 26px }
@@ -108,11 +109,12 @@ h3 small { margin-left: .5em }
 #views button { border: 1px solid var(--line); padding: 9px 4px; border-radius: 24px; font-size: 14px; min-height: 44px }
 #views button:hover { border-color: var(--primary) }
 #views button[aria-pressed=true] { background: var(--primary); border-color: var(--primary); color: var(--on-primary) }
+.view-picker { display: none }
 .preview-link { display: inline-block; font-weight: 600; margin-top: 24px }
 #screens { min-width: 0 }
 figure { margin: 0 }
 figure:not([hidden]) ~ figure:not([hidden]) { margin-top: 30px }
-figure a { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: 1.32; background: var(--accent-surface); border-radius: 20px; padding: 4%; overflow: hidden }
+figure > a { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); aspect-ratio: 1.32; background: var(--accent-surface); border-radius: 20px; padding: 4%; overflow: hidden }
 figure img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 12px #17203a1f) }
 figcaption { font-size: 15px; margin-top: 14px; color: var(--muted) }
 summary { display: flex; justify-content: space-between; align-items: center; padding: 19px 0; font-weight: 550; gap: 14px }
@@ -145,7 +147,9 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   #preview { gap: 22px }
   .tour { display: contents }
   .tour p { max-width: 60ch }
-  #views:not([hidden]) { margin-top: 0 }
+  #views:not([hidden]) { display: none }
+  .view-picker:not([hidden]) { display: flex; gap: 14px; align-items: center; font-size: 16px }
+  #view { flex: 1; min-width: 0; min-height: 46px; padding: 8px 12px; border: 1px solid var(--primary); border-radius: 12px; font: inherit; font-weight: 600; color: var(--primary); background: var(--surface) }
   .preview-link { margin-top: 0; order: 2 }
   .hero { gap: 24px }
   .hero small { font-size: 13px }
@@ -165,7 +169,7 @@ footer { border-top: 1px solid var(--line); font-size: 14px; gap: 14px; flex-wra
   .block { padding: 46px 0; gap: 28px }
   .links { gap: 16px; font-size: 14px }
   .presets button { padding-inline: 7px }
-  figure:is([data-view=Phone], [data-view="App time"], [data-view=Devices], [data-view="Large text"]) a { aspect-ratio: .75 }
+  figure:is([data-view=Phone], [data-view="App time"], [data-view=Devices], [data-view="Large text"], [data-view="Start focus"]) > a { aspect-ratio: .75 }
 }
 @media (max-width: 520px) {
   .android, .mac-builds { grid-template-columns: 1fr; gap: 10px }
