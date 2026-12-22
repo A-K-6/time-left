@@ -23,7 +23,7 @@ public final class RenderDesktop {
         Files.writeString(dir.resolve("timer.properties"), "sound=false\ndark=" + dark
                 + "\ndailyGoal=4\nday." + LocalDate.now() + "=3\n");
         var demo = new Appointment("time-left:local", "Design review", start, start + 40 * 60_000L,
-                "sample", false, true, null, true, false, false);
+                "sample", false, true, null, true, false, false, false);
         Files.writeString(dir.resolve("calendar.json"),
                 new Gson().toJson(Map.of("useDevice", false, "appointments", List.of(demo))));
         StateStore store = new StateStore(dir);
