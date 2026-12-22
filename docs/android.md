@@ -84,6 +84,8 @@ Tap **+** or an empty spot in the day for a 30-minute draft. A tap uses the star
 3. Choose **Review in calendar**. Pick a writable calendar in the receiving app and check its reminders before saving. Only the title, start, end and all-day setting go to the editor. The original, guests, notes and repeating series stay untouched.
 4. When you return, tap **View time** or **View day** to check the proposed slot. You can also dismiss the message and stay where you were.
 
+The preview counts overlaps on your selected calendars. A busy all-day event is listed separately. If a long copy extends past the last date checked, review those later dates in the calendar app. If the original changes while you have it open, close the draft and select the updated event again.
+
 The editor owns the save. **Planned for** shows the slot you sent to the editor, even if you cancelled there. If you changed the time or calendar in the editor, check that destination before trying again. To undo a saved copy, remove the new entry in the calendar app.
 
 ### Focus from an event in 0.9.12

@@ -28,11 +28,11 @@ Use **Command** on Mac or **Ctrl** on Linux with the keys below.
 
 ## Saving and sync
 
-- After a local create, edit or copy, the calendar selects the saved event unless you’ve already moved on. Local drops save immediately unless they overlap a loaded, visible busy event. Review shows timed conflicts and all-day notices separately. It excludes the blocks being moved, free or declined events and touching endpoints. Hidden sources, unloaded dates and pending upstream changes can leave gaps in this check.
+- After a local create, edit or copy, the calendar selects the saved event unless you’ve already moved on. Review shows timed conflicts and all-day notices separately. It excludes the blocks being moved, free or declined events and touching endpoints. When the loaded calendars don’t cover the destination, review names the dates that need checking. A local drop with full coverage and no conflict saves immediately. Hidden sources and pending upstream changes can still leave gaps.
 - Quick external drops require confirmation. Copies keep the same writable calendar, including Google through Apple Calendar with local storage hidden. A read-only calendar requires an explicit destination. Changing calendars for a copy requires review. In the full form, Save is sufficient for a simple personal event.
 - Apple Calendar retains its permission, ID and revision checks. Meetings with attendees and recurring or detached events remain protected there. Direct Google uses its existing conditional writes and requires confirmation for guest notification or a single recurring occurrence. Linux device calendars and calendar files remain read-only.
 - A changed dragged event or calendar list cancels the gesture. Saves run off the UI thread, invalidate older reads and trigger a fresh read. During the post-save device read the sidebar shows **Saved · Refreshing…** and further device writes wait. Device notifications, app return and the periodic fallback refresh the calendar and timer suggestions. A running timer keeps its deadline.
-- Refresh reads the local Apple Calendar store. Google propagation depends on the account and network. There is no offline retry queue. If a save cannot be confirmed, check the provider and refresh before retrying.
+- Refresh reads the local Apple Calendar store. Google propagation depends on the account and network. There is no offline retry queue. If the provider rejects the change, follow the message about access or the changed event. If the outcome is uncertain, close the draft, check the provider and refresh before trying again. Time Left won’t send that draft a second time.
 
 ## Verification
 
