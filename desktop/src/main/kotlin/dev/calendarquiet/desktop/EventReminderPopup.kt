@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.calendarTitleText
 import net.miginfocom.swing.MigLayout
 import java.awt.Color
 import java.awt.Graphics
@@ -163,7 +164,9 @@ internal class EventReminderPopup(
             }
             pager.isVisible = items.size > 1
             count.text = "${index + 1} of ${items.size}"
-            title.text = item.title.ifBlank { "Busy" }
+            val original = item.title.ifBlank { "Busy" }
+            title.text = calendarTitleText(original)
+            title.accessibleContext.accessibleName = original
             title.font = textFace(title.text, 21, true)
             val date = local(item.start).toLocalDate()
             val day = if (date == LocalDate.now()) "Today" else date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
@@ -189,6 +192,7 @@ internal class EventReminderPopup(
                 title.isVisible = !compact
             }
             heading.text = if (compact) title.text else "Calendar reminder"
+            heading.accessibleContext.accessibleName = if (compact) title.accessibleContext.accessibleName else heading.text
             heading.font = if (compact) textFace(title.text, 18, true) else face(14, true)
             heading.foreground = if (compact) ink else accent
             val w = minOf(ui(if (compact) 480 else 400), pane.width - 2 * margin)

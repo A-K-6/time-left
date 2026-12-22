@@ -16,6 +16,7 @@ import java.awt.*
 import java.awt.event.InputEvent.BUTTON1_DOWN_MASK
 import java.awt.event.KeyEvent.*
 import java.awt.event.MouseEvent
+import java.awt.font.TextHitInfo
 import java.awt.font.TextLayout
 import java.awt.image.BufferedImage
 import java.io.File
@@ -545,6 +546,45 @@ class CalendarSelectionTest {
         openWeek(listOf(event.copy(title = literal)), small = true)
         clickMondayMorning()
         edt { assertPlainTip(grid, literal) }
+    }
+
+    @Test fun mixedTitleKeepsAHyphenatedNumberInReadingOrder() = checkMixedTitle("24-2")
+
+    @Test fun mixedTitleKeepsAnIsoDateInReadingOrder() = checkMixedTitle("2026-12-24")
+
+    @Test fun mixedTitleKeepsASlashSeparatedNumberInReadingOrder() = checkMixedTitle("24/2")
+
+    private fun checkMixedTitle(token: String) {
+        val item = event.copy(title = "Design critique · طرح و مرور برنامه · $token")
+        openWeek(listOf(item))
+        clickMondayMorning()
+        key(VK_D)
+        await { grid.selected == item && grid.isFocusOwner }
+        screenshot("mixed-day-" + token.replace('/', '_'))
+        val positions = edt {
+            val footer = window.contentPane.descendants().filterIsInstance<CalendarActions>().single()
+            val title = footer.components.filterIsInstance<JLabel>().single {
+                item.title in it.accessibleContext.accessibleName.orEmpty()
+            }
+            val metrics = title.getFontMetrics(title.font)
+            val visible = SwingUtilities.layoutCompoundLabel(title, metrics, title.text, title.icon,
+                title.verticalAlignment, title.horizontalAlignment, title.verticalTextPosition, title.horizontalTextPosition,
+                title.visibleRect, Rectangle(), Rectangle(), title.iconTextGap)
+            // Measure actual glyph positions. Logical string equality alone misses 24-2 rendered as 2-24.
+            val layout = TextLayout(visible, title.font, metrics.fontRenderContext)
+            val digits = visible.indices.filter { visible[it].isDigit() }
+            assertEquals(token.filter { it.isDigit() }, digits.map { visible[it] }.joinToString(""))
+            digits.map { layout.getCaretInfo(TextHitInfo.leading(it))[0] }
+        }
+        key(VK_E)
+        await { dialog()?.title == "Edit event" && dialog()?.isFocused == true }
+        assertEquals(item.title, edt { dialog()!!.descendants().filterIsInstance<JTextField>().first().text })
+        clickDialogButton("+15 min")
+        val saved = saveLocal(1).single()
+        assertEquals(item.adjust(15), saved)
+        assertSame(saved, edt { grid.selected })
+        assertTrue("Selected title $token has digit x positions $positions after exact editor and storage round trip",
+            positions.zipWithNext().all { (left, right) -> left < right })
     }
 
     @Test fun calendarTextInNarrowFooterKeepsTheFullLiteralTitleAndTime() {

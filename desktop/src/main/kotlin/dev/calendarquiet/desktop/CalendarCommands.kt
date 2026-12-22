@@ -73,7 +73,8 @@ internal class CalendarCommands(private val owner: JPanel) {
                 name.font = textFace(value.name, 14, events)
                 hint.font = textFace(value.hint, 12)
                 val space = list.width - row.insets.left - row.insets.right - ui(2)
-                name.text = if (events) name.getFontMetrics(name.font).fitCalendarText(value.name, space) else value.name
+                name.text = if (events) name.getFontMetrics(name.font).fitCalendarTitle(value.name, space) else value.name
+                name.accessibleContext.accessibleName = value.name
                 hint.text = if (events) hint.getFontMetrics(hint.font).fitCalendarText(value.hint, space) else value.hint
                 row.accessibleContext.accessibleName = value.name + ", " + value.hint
                 row.toolTipText = row.accessibleContext.accessibleName

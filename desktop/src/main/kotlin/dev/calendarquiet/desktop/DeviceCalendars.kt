@@ -101,7 +101,8 @@ internal fun saveDeviceEvent(old: Appointment?, next: Appointment) {
     } catch (exit: HelperExit) {
         // Only this no-argument helper invocation reports denied access before a save as exit 2.
         if (exit.code != 2) throw exit
-        throw CalendarProblem("Allow calendar access in System Settings and refresh.", writeRejected = true)
+        throw CalendarProblem("Allow calendar access in System Settings and refresh.",
+            accessDenied = true, writeRejected = true)
     }
     when (result.trim()) {
         "saved" -> Unit

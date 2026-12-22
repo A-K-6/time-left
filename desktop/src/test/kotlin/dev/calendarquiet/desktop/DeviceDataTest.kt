@@ -17,13 +17,18 @@ class DeviceDataTest {
 
     @Test fun appleSaveUnknownExitIsUnconfirmed() = checkSaveReply("exit 9")
 
+    @Test fun appleSaveTransportFailureDoesNotRevokeReadAccess() = checkSaveReply("exit 1")
+
+    @Test fun appleSaveReadOnlyRejectionDoesNotRevokeReadAccess() =
+        checkSaveReply("echo readonly", rejected = true)
+
     @Test fun appleSaveEmptyReplyIsUnconfirmed() = checkSaveReply("exit 0")
 
     @Test fun appleSaveInvalidReplyIsUnconfirmed() = checkSaveReply("echo malformed")
 
     @Test fun appleSaveFailureAfterTheOperationIsUnconfirmed() = checkSaveReply("echo failed")
 
-    private fun checkSaveReply(reply: String, denied: Boolean = false) {
+    private fun checkSaveReply(reply: String, denied: Boolean = false, rejected: Boolean = denied) {
         val helper = folder.newFile("calendar-helper")
         helper.writeText("""
             #!/bin/sh
@@ -46,7 +51,8 @@ class DeviceDataTest {
             assertEquals(output, 0, child.exitValue())
             assertEquals("No replay", listOf("request"), File("$helper.calls").readLines())
             val result = output.lines().last()
-            assertEquals("$reply returned $result", denied, result.startsWith("Rejected:"))
+            assertEquals("$reply returned $result", rejected, result.startsWith("Rejected:"))
+            assertEquals("$reply returned $result", denied, result.endsWith("readDenied=true"))
             if (denied) assertTrue("Missing access guidance: $result",
                 listOf("access", "permission", "System Settings").any { result.contains(it, ignoreCase = true) })
         } finally { child.destroyForcibly() }
@@ -132,6 +138,7 @@ private object AppleSaveProbe {
         val error = requireNotNull(runCatching { saveDeviceEvent(null, item) }.exceptionOrNull())
         check(error is HelperExit || error is CalendarProblem) { error }
         val outcome = if (error is CalendarProblem && error.writeRejected) "Rejected" else "Unconfirmed"
-        println("$outcome: ${error.javaClass.simpleName} ${error.message.orEmpty()}")
+        val readDenied = error is CalendarProblem && error.accessDenied
+        println("$outcome: ${error.javaClass.simpleName} ${error.message.orEmpty()} readDenied=$readDenied")
     }
 }
