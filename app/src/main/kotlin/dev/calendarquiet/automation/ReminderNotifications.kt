@@ -18,9 +18,12 @@ import dev.calendarquiet.core.EventReminder
 import dev.calendarquiet.core.EventReminders
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.Session
+import java.util.concurrent.ConcurrentHashMap
 
 class ReminderNotifications(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    // Platform tags for ordinary reminders are opaque. Keep only the source ID for live alerts.
+    private val postedSources = ConcurrentHashMap<String, Long>()
     enum class Access { READY, APP_BLOCKED, CHANNEL_BLOCKED }
 
     fun access(): Access = when {
@@ -93,6 +96,7 @@ class ReminderNotifications(private val context: Context) {
             .build()
         return try {
             manager.notify(key, ID, notification)
+            if (key != TEST) postedSources[key] = event.calendarId
             true
         } catch (_: SecurityException) {
             // Access changed between the check and Android accepting the notification.
@@ -100,13 +104,25 @@ class ReminderNotifications(private val context: Context) {
         }
     }
 
-    fun dismiss(key: String) = manager.cancel(key, ID)
+    fun dismiss(key: String) {
+        postedSources.remove(key)
+        manager.cancel(key, ID)
+    }
+
+    internal fun clearRevoked(lostIds: Set<Long>?) {
+        for (notice in manager.activeNotifications) {
+            if (notice.id != ID || notice.notification.channelId != CHANNEL || notice.tag == TEST) continue
+            val source = postedSources[notice.tag]
+            if (lostIds == null || source == null || source in lostIds) dismiss(notice.tag)
+        }
+    }
 
     /** Check only our visible reminders. A changed or removed event must not leave private, stale text. */
     fun clearObsolete(now: Long, events: List<CalendarEvent> = emptyList(), lead: Int? = null,
         sessions: List<Session> = emptyList()) {
         val stale = manager.activeNotifications.filter { it.id == ID && it.notification.channelId == CHANNEL }
             .associateBy { it.tag }.toMutableMap()
+        postedSources.keys.retainAll(stale.keys)
         if (stale.isEmpty()) return
         if (access() == Access.READY) {
             if (lead != null) stale.remove(TEST)
@@ -114,7 +130,10 @@ class ReminderNotifications(private val context: Context) {
                 val extras = stale[key]?.notification?.extras ?: return
                 val content = event.content(template)
                 if (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == content.title &&
-                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == content.detail) stale.remove(key)
+                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == content.detail) {
+                    postedSources[key] = event.calendarId
+                    stale.remove(key)
+                }
             }
             if (lead != null) for (event in events) {
                 if (!event.allDay && !event.declined && event.busy && event.end > event.start && event.end > now &&

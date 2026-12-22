@@ -27,8 +27,11 @@ import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.Rule
 import dev.calendarquiet.core.Session
 import dev.calendarquiet.data.EventReminderSettings
+import dev.calendarquiet.data.Occurrence
 import dev.calendarquiet.data.Store
 import dev.calendarquiet.timer.TimerStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -44,6 +47,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import org.robolectric.util.ReflectionHelpers
+import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Synthetic provider only. Exercise the real CalendarContract reader, including its source filters. */
 class ReminderCalendars : ContentProvider() {
@@ -139,6 +145,68 @@ class EventReminderDeliveryTest {
         val start = System.currentTimeMillis() + 10 * MINUTE
         event = CalendarEvent(41, 1, "Project meeting", "Private notes", start, start + 30 * MINUTE)
         provider.events = listOf(event)
+    }
+
+    @Test fun confirmedRevocationRetiresSessionsBeforeHeldReadsCanPublish() = runBlocking {
+        val source = app.uiCalendars.sources().first()
+        val token = app.uiCalendars.generation()
+        val live = event.copy(start = System.currentTimeMillis() - MINUTE, description = "#focus")
+        val rule = automation.store.rules().single().copy(reminderLeadMinutes = 0, hiddenPackages = setOf("test.chat"))
+        provider.events = listOf(live)
+        automation.store.saveRules(listOf(rule))
+        automation.setEnabled(true)
+        assertEquals(live, automation.status.value.active.single().event)
+        assertNotNull(automation.snoozeDeadline("test.chat"))
+        assertEquals(Session(rule, live).reminderKey, active().single().tag)
+        val ledger = delivered()
+        val oldRead = CountDownLatch(1)
+        val releaseOld = CountDownLatch(1)
+        val freshRead = CountDownLatch(1)
+        val releaseFresh = CountDownLatch(1)
+        // The first query already selected the old source. The next one must not be needed to hide its data.
+        provider.rejectWindow = { _, _ ->
+            val old = oldRead.count != 0L
+            (if (old) oldRead else freshRead).countDown()
+            check((if (old) releaseOld else releaseFresh).await(5, TimeUnit.SECONDS))
+            false
+        }
+        val previous = async(Dispatchers.IO) { automation.reconcile() }
+        try {
+            assertTrue(oldRead.await(3, TimeUnit.SECONDS))
+            provider.workVisible = false
+            val original = Occurrence(live, source, null, ZoneId.systemDefault())
+            assertTrue(runCatching { app.uiCalendars.verify(original, token) }.isFailure)
+            withTimeout(2_000) { while (automation.status.value.active.isNotEmpty() || active().isNotEmpty()) delay(5) }
+            assertTrue(automation.status.value.upcoming.isEmpty())
+            releaseOld.countDown()
+            previous.await()
+            assertTrue(freshRead.await(3, TimeUnit.SECONDS))
+            assertTrue(automation.status.value.active.isEmpty() && automation.status.value.upcoming.isEmpty())
+            assertNull(automation.snoozeDeadline("test.chat"))
+            assertTrue(active().isEmpty())
+        } finally {
+            releaseOld.countDown()
+            releaseFresh.countDown()
+        }
+        withTimeout(2_000) { automation.status.first { !it.loading } }
+        assertEquals(ledger, delivered())
+    }
+
+    @Test fun confirmedRevocationKeepsOtherEventOnlyRemindersAndReceipts() = runBlocking {
+        val source = app.uiCalendars.sources().first()
+        val token = app.uiCalendars.generation()
+        val other = event.copy(calendarId = 2, id = 42, title = "Other calendar")
+        provider.events = listOf(event, other)
+        automation.setEventReminders(enabled)
+        assertFalse(automation.store.enabled)
+        assertEquals(2, active().size)
+        val ledger = delivered()
+        provider.workVisible = false
+        val original = Occurrence(event, source, null, ZoneId.systemDefault())
+        assertTrue(runCatching { app.uiCalendars.verify(original, token) }.isFailure)
+        withTimeout(2_000) { while (active().size == 2) delay(5) }
+        assertEquals(EventReminders.key(other), active().single().tag)
+        assertEquals(ledger, delivered())
     }
 
     @Test fun offByDefaultThenOnlyBusySelectedOccurrencesSurviveWithoutQuietRules() = runBlocking {

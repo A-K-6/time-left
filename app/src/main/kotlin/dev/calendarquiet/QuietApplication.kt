@@ -14,7 +14,11 @@ class QuietApplication : Application() {
     val nearbyDispatcher = Dispatchers.IO.limitedParallelism(1)
     val automation by lazy { Automation(this) }
     val timers by lazy { dev.calendarquiet.timer.TimerCoordinator(this) }
-    val uiCalendars by lazy { dev.calendarquiet.data.UiCalendars(dev.calendarquiet.data.DeviceCalendars(this)) }
+    val uiCalendars by lazy {
+        dev.calendarquiet.data.UiCalendars(dev.calendarquiet.data.DeviceCalendars(this)) { lostIds ->
+            scope.launch { automation.calendarsRevoked(lostIds) }
+        }
+    }
     override fun onCreate() {
         super.onCreate()
         scope.launch { refreshTimerSurfaces() }

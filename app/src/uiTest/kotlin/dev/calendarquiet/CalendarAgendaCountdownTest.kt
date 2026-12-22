@@ -1,6 +1,8 @@
 package dev.calendarquiet
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
@@ -143,6 +145,83 @@ class CalendarAgendaCountdownTest : CalendarActivityFixture() {
         ui.onNode(countdown).performTouchInput { click() }
         assertRejected(reason, before)
         if (revoked) checkRevoked("agenda-$reason", false, generation)
+    }
+
+    // A failed agenda action can be the first evidence of access loss. No provider notification,
+    // backgrounding, manual refresh or activity recreation occurs between the tap and the schedule.
+    private fun checkQuietSchedule(reason: String, revoked: Boolean = true, change: ReminderCalendars.() -> Unit) {
+        val automation = app.automation
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        val event = live.copy(description = "Private notes #focus", start = now - MINUTE)
+        fun hasReminder() = notifications.activeNotifications.any {
+            it.notification.category == Notification.CATEGORY_REMINDER &&
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.contains(event.title) == true
+        }
+        // Make the live event due for an actual reminder when the rule is enabled.
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        automation.store.saveRules(listOf(automation.store.rules().single().copy(reminderLeadMinutes = 0)))
+        open(event)
+        val activity = ui.activity
+        tap("Rules")
+        val toggle = ui.onNodeWithContentDescription("Quiet automation")
+        toggle.assertIsOff().performTouchInput { click() }
+        ui.waitUntil(5_000) { automation.status.value.active.any { it.event == event } }
+        toggle.assertIsOn()
+        tap("View quiet schedule")
+        ui.onNodeWithText(event.title).assertIsDisplayed()
+        ui.onNodeWithText("Active now").assertIsDisplayed()
+        assertEquals(event, automation.status.value.upcoming.single().event)
+        assertTrue("Expected a posted reminder with the private title", hasReminder())
+        render("schedule-$reason-before")
+        switchTab(calendar = false)
+        val generation = app.uiCalendars.generation()
+        val before = timers.state.value
+        provider.change()
+        ui.onNode(countdown).assertIsEnabled().performTouchInput { click() }
+        assertRejected("schedule-$reason", before)
+        tap("OK")
+        assertEquals(revoked, app.uiCalendars.generation() > generation)
+        if (revoked) ui.onNodeWithText(event.title).assertDoesNotExist()
+        tap("Rules")
+        tap("View quiet schedule")
+        ui.onNodeWithText("Next seven days").assertIsDisplayed()
+        ui.waitUntil(5_000) { !automation.status.value.loading }
+        assertSame(activity, ui.activity)
+        assertNull(timers.state.value.active)
+        render("schedule-$reason-after")
+        val status = automation.status.value
+        val privateContent = mapOf(
+            "schedule title" to exists(hasText(event.title, substring = true)),
+            "upcoming" to status.upcoming.any { it.event == event },
+            "active" to status.active.any { it.event == event },
+            "posted reminder" to hasReminder(),
+        )
+        // Only after capturing the rejection, establish that a normal refresh can retire this exact session.
+        if (revoked) {
+            tap("Refresh")
+            ui.waitUntil(5_000) { exists(hasText("No matching events")) }
+            ui.onNodeWithText(event.title).assertDoesNotExist()
+            assertTrue(automation.status.value.active.isEmpty())
+            assertFalse(hasReminder())
+            render("schedule-$reason-refreshed")
+        }
+        assertTrue("$reason after rejected countdown, private event present in $privateContent",
+            privateContent.values.all { it == !revoked })
+    }
+
+    @Test fun quietScheduleDropsASilentlyHiddenSource() = checkQuietSchedule("hidden") { workVisible = false }
+
+    @Test fun quietScheduleDropsThePriorOwnerOfAReusedId() = checkQuietSchedule("replaced") {
+        workAccount = "another@example.test"
+        events = emptyList()
+    }
+
+    @Test fun quietScheduleDropsAPermissionRevokedEvent() = checkQuietSchedule("permission") {
+        shadowOf(app).denyPermissions(Manifest.permission.READ_CALENDAR)
+    }
+
+    @Test fun quietSchedulePreservesAuthorizedDataOnTransientFailure() = checkQuietSchedule("transient", revoked = false) {
+        unavailable = true
     }
 
     @Test fun silentlyRemovedLiveRowCannotStartACountdown() = silentlyChange("removal") { events = emptyList() }
