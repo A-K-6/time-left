@@ -76,7 +76,7 @@ class CalendarFocusTest {
         val busy = Appointment(LOCAL, "Next", now + 8 * MINUTE + 1234, now + 18 * MINUTE)
         localCalendar(listOf(selected, busy)) { model ->
             val request = edt { requireNotNull(model.focusFor(model.events.first(), idle.timers, now)) }
-            assertEquals(EventFocus(FocusTiming.DURING, 8, false), request.proposal)
+            assertEquals(EventFocus(FocusTiming.DURING, 8, false, limitingBusyStart = busy.start), request.proposal)
             assertEquals(now + 1235, request.nextUpdate())
             assertSame(idle, request.start(idle, now + 1235))
             val changed = idle.copy(timers = idle.timers.copy(focusMinutes = 40))
@@ -125,7 +125,7 @@ class CalendarFocusTest {
             edt { model.start(); model.useDevice(true) {} }
             await { settled() && model.events.size == 5 }
             val before = request()
-            assertEquals(EventFocus(FocusTiming.DURING, 12, true), before.proposal)
+            assertEquals(EventFocus(FocusTiming.DURING, 12, true, limitingBusyStart = later.start), before.proposal)
             edt {
                 val now = System.currentTimeMillis()
                 assertNull("A copied object is not a selected snapshot row", model.focusFor(item, idle.timers, now))
