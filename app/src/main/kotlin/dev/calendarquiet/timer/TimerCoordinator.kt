@@ -7,13 +7,21 @@ import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
 import dev.calendarquiet.AndroidBluetooth
+import dev.calendarquiet.core.CalendarWindow
 import dev.calendarquiet.core.Countdown
+import dev.calendarquiet.core.EventFocus
+import dev.calendarquiet.core.HOUR
 import dev.calendarquiet.core.MINUTE
 import dev.calendarquiet.core.TimerKind
 import dev.calendarquiet.core.TimerState
 import dev.calendarquiet.core.TimerSuggestions
+import dev.calendarquiet.core.eventFocus
 import dev.calendarquiet.core.focusFit
 import dev.calendarquiet.core.FocusProgress
+import dev.calendarquiet.data.Occurrence
+import dev.calendarquiet.data.UiCalendars
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -87,6 +95,27 @@ class TimerCoordinator(private val context: Context) {
         startDurationLocked(TimerKind.FOCUS, minutes, rememberDuration = false, title = title, now = now)
     }
 
+    internal suspend fun startEventFocus(original: Occurrence, proposal: EventFocus, revision: Long,
+        cache: UiCalendars, generation: Long, stillSelected: () -> Boolean) {
+        // A slow provider must never block manual timer controls. Recheck its generation
+        // and the exact displayed proposal under the same lock as the timer mutation.
+        val at = System.currentTimeMillis()
+        val window = CalendarWindow(at - MINUTE, at + 4 * HOUR, original.selectedIds)
+        val events = cache.verify(original, generation, window)
+        mutex.withLock {
+            refreshLocked()
+            val current = mutableState.value
+            val now = System.currentTimeMillis()
+            currentCoroutineContext().ensureActive()
+            check(current.active == null && current.revision == revision && proposal.minutes > 0)
+            check(now >= window.from && now + current.focusMinutes * MINUTE <= window.until)
+            check(original.zone == java.time.ZoneId.systemDefault() && original.selectedIds == calendarSelection.value)
+            check(eventFocus(original.event, events, now, original.zone, current.focusMinutes) == proposal)
+            check(stillSelected() && cache.isCurrent(generation))
+            startDurationLocked(TimerKind.FOCUS, proposal.minutes, rememberDuration = false, now = now)
+        }
+    }
+
     suspend fun switchDuration(id: String, kind: TimerKind, minutes: Int) = mutex.withLock {
         refreshLocked()
         val active = mutableState.value.active ?: return@withLock
@@ -110,10 +139,11 @@ class TimerCoordinator(private val context: Context) {
         notifications.started(timer)
     }
 
-    suspend fun startUntil(kind: TimerKind, title: String, endsAt: Long) = mutex.withLock {
+    suspend fun startUntil(kind: TimerKind, title: String, endsAt: Long, isCurrent: () -> Boolean = { true }) = mutex.withLock {
         require(kind == TimerKind.EVENT || kind == TimerKind.FREE_TIME)
         refreshLocked()
         check(mutableState.value.active == null) { "A timer is already running." }
+        check(isCurrent())
         val timer = Countdown(kind = kind, title = title.ifBlank { "Timer" }, startedAt = System.currentTimeMillis(), endsAt = endsAt)
         save(mutableState.value.copy(active = timer, completed = null))
         publish()

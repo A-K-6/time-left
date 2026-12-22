@@ -49,27 +49,32 @@ import org.robolectric.util.ReflectionHelpers
 class ReminderCalendars : ContentProvider() {
     @Volatile var events = emptyList<CalendarEvent>()
     @Volatile var unavailable = false
+    @Volatile var workName = "Work"
+    @Volatile var onRead: (() -> Unit)? = null
     var reads = 0
 
     override fun onCreate() = true
     override fun query(uri: Uri, columns: Array<out String>?, selection: String?, args: Array<out String>?,
         order: String?): MatrixCursor? {
+        onRead?.invoke()
         if (unavailable) return null
         return MatrixCursor(requireNotNull(columns)).apply {
             if (uri == CalendarContract.Calendars.CONTENT_URI) {
-                addRow(arrayOf<Any>(1L, "Work", "", "LOCAL", 1, 1))
+                addRow(arrayOf<Any>(1L, workName, "", "LOCAL", 1, 1))
                 addRow(arrayOf<Any>(2L, "Personal", "", "LOCAL", 1, 1))
                 addRow(arrayOf<Any>(3L, "Hidden", "", "LOCAL", 0, 1))
             } else {
                 check(uri.pathSegments.first() == "instances")
                 reads++
+                val (from, until) = uri.pathSegments.takeLast(2).map(String::toLong)
                 for (event in events) {
+                    if (event.end <= from || event.start >= until) continue
                     if (event.calendarId.toString() !in args.orEmpty().drop(1)) continue
                     addRow(arrayOf<Any?>(event.id, event.calendarId, event.title, event.description, event.start, event.end,
                         if (event.allDay) 1 else 0, if (event.declined) CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED
                             else CalendarContract.Attendees.ATTENDEE_STATUS_ACCEPTED,
                         if (event.busy) CalendarContract.Events.AVAILABILITY_BUSY else CalendarContract.Events.AVAILABILITY_FREE,
-                        null))
+                        event.displayColor))
                 }
             }
         }

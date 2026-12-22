@@ -3,9 +3,10 @@ package dev.calendarquiet.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.painterResource
 import dev.calendarquiet.R
 import androidx.compose.ui.Alignment
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.calendarquiet.core.*
+import dev.calendarquiet.data.isUniqueIn
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -74,15 +76,16 @@ internal fun LazyListScope.agenda(
     }
     if (!access) return
 
-    items(suggestions.current, key = { "event-${it.calendarId}-${it.id}-${it.start}" }) { event ->
+    itemsIndexed(suggestions.current, key = ::calendarRowKey) { _, event ->
+        val actionable = ready && remember(events, event) { event.isUniqueIn(events) }
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgendaHeading(event, "Now · ${(event.end - now + MINUTE - 1) / MINUTE} min left · ends ${dayTime(event.end, date)}",
-                    ready, onEdit)
+                    actionable, onEdit)
                 calendars.firstOrNull { it.id == event.calendarId }?.let {
                     Text(it.description, style = MaterialTheme.typography.bodySmall)
                 }
-                if (canStart) OutlinedButton(onClick = { onEvent(event) }, enabled = ready) { Text("Count down this event") }
+                if (canStart) OutlinedButton(onClick = { onEvent(event) }, enabled = actionable) { Text("Count down this event") }
             }
         }
     }
@@ -92,9 +95,10 @@ internal fun LazyListScope.agenda(
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val source = calendars.firstOrNull { it.id == next.calendarId }?.name
                 val whenText = listOfNotNull("Next", dayTime(next.start, date), source?.takeIf { it.isNotBlank() }).joinToString(" · ")
-                AgendaHeading(next, whenText, ready, onEdit)
+                val actionable = ready && remember(events, next) { next.isUniqueIn(events) }
+                AgendaHeading(next, whenText, actionable, onEdit)
                 val until = suggestions.freeUntil
-                if (until != null && ready && canStart) {
+                if (until != null && actionable && canStart) {
                     val fit = suggestions.focusFit(now).takeIf { suggestFocus }
                     val gap = (until - now) / MINUTE
                     if (fit != null) {
