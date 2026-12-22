@@ -6,7 +6,13 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 enum class FocusTiming { DURING, BEFORE, ALL_DAY, ENDED, DECLINED, TOO_SHORT }
-data class EventFocus(val timing: FocusTiming, val minutes: Int, val busyNow: Boolean)
+data class EventFocus(
+    val timing: FocusTiming,
+    val minutes: Int,
+    val busyNow: Boolean,
+    /** Epoch milliseconds of the competing start that shortened this offer below the preset. */
+    val limitingBusyStart: Long? = null,
+)
 
 private val noWindow = EventFocus(FocusTiming.TOO_SHORT, 0, false)
 
@@ -42,7 +48,8 @@ fun eventFocus(
         selected.allDay -> FocusTiming.ALL_DAY
         else -> FocusTiming.DURING
     }
-    var until = if (timing == FocusTiming.BEFORE) start else end
+    val selectedBoundary = if (timing == FocusTiming.BEFORE) start else end
+    var until = selectedBoundary
     var busyNow = false
     for (event in events) {
         if (event.allDay || event.declined || !event.busy || event.end <= event.start || event.end <= now) continue
@@ -50,6 +57,8 @@ fun eventFocus(
         if (event.start <= now) busyNow = true
         else until = minOf(until, Instant.ofEpochMilli(event.start))
     }
-    val minutes = minOf(focusMinutes.toLong(), Duration.between(at, until).toMinutes())
-    return if (minutes < 1) noWindow else EventFocus(timing, minutes.toInt(), busyNow)
+    val minutes = minOf(focusMinutes.toLong(), Duration.between(at, until).toMinutes()).toInt()
+    if (minutes < 1) return noWindow
+    val limitingBusyStart = if (until < selectedBoundary && minutes < focusMinutes) until.toEpochMilli() else null
+    return EventFocus(timing, minutes, busyNow, limitingBusyStart)
 }
