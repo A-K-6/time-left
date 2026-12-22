@@ -417,7 +417,7 @@ internal class Timeline(
         val text = when {
             group -> listOf("$title  ›", title, "${items.size}  ›", items.size.toString())
                 .firstOrNull { titleMetrics.stringWidth(it) <= space }.orEmpty()
-            else -> titleMetrics.fitCalendarText(title, space - indent)
+            else -> titleMetrics.fitCalendarTitle(title, space - indent)
         }
         c.color = ink
         c.font = titleFont
@@ -527,7 +527,11 @@ internal class Timeline(
                     g.color = Color(color.red, color.green, color.blue, 48)
                     g.fillRoundRect(r.x, r.y, r.width, r.height, ui(9), ui(9))
                     g.color = color
-                    if (r.height >= ui(20)) g.clipText(block.event.title, r.x + ui(8), r.y + ui(16), r.width - ui(14), 12, true)
+                    if (r.height >= ui(20)) {
+                        g.font = textFace(block.event.title, 12, true)
+                        g.drawString(g.fontMetrics.fitCalendarTitle(block.event.title, r.width - ui(14)),
+                            r.x + ui(8), r.y + ui(16))
+                    }
                     g.stroke = BasicStroke(ui(2).toFloat())
                     g.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, ui(9), ui(9))
                 }

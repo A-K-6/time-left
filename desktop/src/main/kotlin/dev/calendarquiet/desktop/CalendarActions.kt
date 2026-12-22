@@ -85,7 +85,7 @@ internal class CalendarActions(
         val sourceMetrics = source.getFontMetrics(source.font)
         source.text = sourceMetrics.fitCalendarText(fullSource, room * 2 / 5)
         val sourceWidth = source.preferredSize.width
-        title.text = title.getFontMetrics(title.font).fitCalendarText(fullTitle, room - sourceWidth - ui(2))
+        title.text = title.getFontMetrics(title.font).fitCalendarTitle(fullTitle, room - sourceWidth - ui(2))
         val titleWidth = title.preferredSize.width
         title.setBounds(left, top, titleWidth, heading)
         source.setBounds(left + titleWidth + gap, top, sourceWidth, heading)

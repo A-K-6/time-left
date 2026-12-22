@@ -222,7 +222,7 @@ internal class CalendarPanel(
         val event = timeline.selection.singleOrNull() ?: return
         if (model.working || !event.deletable) return
         val question = if (event.guests) "Delete this event and notify guests?" else "Delete this event?"
-        val pane = JOptionPane(arrayOf(question, label(event.title.take(65))),
+        val pane = JOptionPane(arrayOf(question, calendarTitleLabel(event.title.take(65))),
             JOptionPane.WARNING_MESSAGE, JOptionPane.OK_CANCEL_OPTION)
         if (pane.reviewForSources(this, "Delete event", model, setOf(event.calendar)) == JOptionPane.OK_OPTION)
             model.edit(event, null, ::problem)

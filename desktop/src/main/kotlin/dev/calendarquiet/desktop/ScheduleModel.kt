@@ -356,6 +356,12 @@ internal class ScheduleModel(
                 writer = null
                 val failure = runCatching { apply(get()) }.exceptionOrNull()
                 val problem = (failure as? ExecutionException)?.cause as? CalendarProblem
+                // The device helper's pre-save denial also revokes reads. A subsequent outage must
+                // never republish that snapshot. A Google write rejection says nothing about reads.
+                if (provider?.startsWith(SYSTEM) == true && problem?.accessDenied == true) {
+                    sync = sync.copy(device = DeviceData(), deviceRead = false,
+                        issue = problem.message, ranges = emptyList())
+                }
                 if (provider != null && failure != null && problem?.writeRejected != true)
                     unconfirmedProviders.add(provider)
                 changed()

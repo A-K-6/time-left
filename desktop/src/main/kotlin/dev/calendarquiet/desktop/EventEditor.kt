@@ -154,7 +154,7 @@ internal class EventEditor(
                 icon = Symbol.CALENDAR
                 iconTextGap = 9
             }, "span, gapbottom 4")
-            add(title, "span, growx, wmin 0, h 46!")
+            add(if (canEdit) title else calendarTitleLabel(draft.title, 18, true), "span, growx, wmin 0, h 46!")
             add(label("Calendar").apply { labelFor = calendar })
             add(calendar, "span 2, growx, wmin 0, h 36!")
             if (canEdit) add(destination, "span, wmin 0")
@@ -317,6 +317,7 @@ internal class EventEditor(
         dialog.glassPane.isVisible = true
         message.text = "Saving…"
         model.edit(original, value) { error ->
+            if (!dialog.isDisplayable) return@edit
             if (error == null) {
                 // Only a local save persists this exact identity. Providers assign their own on read-back.
                 savedLocal = value?.takeIf { it.calendar == LOCAL }
@@ -369,7 +370,7 @@ internal fun reviewChange(parent: Component, model: ScheduleModel, change: Calen
     if ((external && !fromEditor) || old?.guests == true || old?.recurring == true || export || conflicts.any || !covered) {
         val verb = change.kind.verb
         val content = panel("insets 4, wrap, gapy 7", "[grow,fill]").apply {
-            add(label(if (change.items.size == 1) event.title else "${change.items.size} events", 16, ink, true), "wmax 440")
+            add(calendarTitleLabel(if (change.items.size == 1) event.title else "${change.items.size} events", 16, true), "wmax 440")
             add(label(event.period()))
             add(label("To " + source.name, 14, accent, true), "wmax 440")
             if (change.kind == EditKind.COPY) add(label("Independent copy · No guests or invitations", 13, muted))

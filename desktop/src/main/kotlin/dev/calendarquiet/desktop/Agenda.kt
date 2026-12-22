@@ -22,7 +22,8 @@ internal fun endLabel(end: Long, now: Long) = if (local(end).toLocalDate() == lo
     time(end) else local(end).format(DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
 
 /** Fit the complete value again after the layout has reserved space for Edit or Details. */
-private class AgendaLabel(private val full: String, size: Int = 14, color: Color = ink, strong: Boolean = false) :
+private class AgendaLabel(private val full: String, size: Int = 14, color: Color = ink, strong: Boolean = false,
+                          private val eventTitle: Boolean = false) :
     CalendarLabel(color) {
     init {
         font = textFace(full, size, strong)
@@ -33,7 +34,9 @@ private class AgendaLabel(private val full: String, size: Int = 14, color: Color
     }
 
     override fun doLayout() {
-        text = getFontMetrics(font).fitCalendarText(full, width - ui(2))
+        val metrics = getFontMetrics(font)
+        text = if (eventTitle) metrics.fitCalendarTitle(full, width - ui(2))
+            else metrics.fitCalendarText(full, width - ui(2))
     }
 }
 
@@ -113,7 +116,7 @@ internal class Agenda(
                 isOpaque = true
                 border = BorderFactory.createMatteBorder(0, ui(4), 0, 0, source?.let { sourceColor(it.color) } ?: accent)
             }
-            val titleLabel = AgendaLabel(title, 16, strong = true)
+            val titleLabel = AgendaLabel(title, 16, strong = true, eventTitle = true)
             if (ready && item != null) {
                 group.add(titleLabel, "split 2, growx, wmin 0")
                 val action = if (item.editable) "Edit" else "Details"
@@ -212,7 +215,7 @@ internal class Agenda(
                     for (event in events.take(3)) {
                         later.add(label(time(event.start), 13, muted))
                         val title = event.title.ifBlank { "Busy" }
-                        later.add(AgendaLabel(title), "wmin 0")
+                        later.add(AgendaLabel(title, eventTitle = true), "wmin 0")
                     }
                     list.add(later, "wmin 0")
                 }

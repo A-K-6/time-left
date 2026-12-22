@@ -1,5 +1,6 @@
 package dev.calendarquiet.desktop
 
+import dev.calendarquiet.core.calendarTitleText
 import java.awt.Color
 import java.awt.FontMetrics
 import java.awt.Rectangle
@@ -95,6 +96,16 @@ internal fun calendarTargets(blocks: List<Block>, left: Int, right: Int, hour: I
 }
 
 private val grapheme = Pattern.compile("\\X")
+
+// Fit raw graphemes first so ellipsis never splits an isolate. Only shape the visible text.
+internal fun FontMetrics.fitCalendarTitle(value: String, space: Int) =
+    calendarTitleText(fitCalendarText(value, space))
+
+internal fun calendarTitleLabel(value: String, size: Int = 14, strong: Boolean = false) =
+    label(calendarTitleText(value), size, ink, strong).apply {
+        font = textFace(value, size, strong)
+        accessibleContext.accessibleName = value
+    }
 
 /** Java 17's extended grapheme matcher keeps joined emoji and combining marks intact. */
 internal fun FontMetrics.fitCalendarText(value: String, space: Int): String {

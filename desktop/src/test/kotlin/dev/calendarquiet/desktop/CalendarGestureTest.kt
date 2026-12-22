@@ -42,6 +42,7 @@ class CalendarGestureTest {
     @Volatile private var revoked = false
     @Volatile private var unavailable = false
     @Volatile private var denyWrite = false
+    @Volatile private var denyAccessOnSave = false
     private var timed: Appointment? = null
 
     private fun <T> edt(f: () -> T): T {
@@ -94,6 +95,7 @@ class CalendarGestureTest {
             }, deviceWriter = { old, next ->
                 writes++
                 check(next.calendar == provider.id && next.etag == old?.etag)
+                if (denyAccessOnSave) throw CalendarProblem("Calendar access denied.", accessDenied = true, writeRejected = true)
                 if (denyWrite) throw CalendarProblem("This calendar no longer allows edits.", writeRejected = true)
                 device.set((device.get() - listOfNotNull(old).toSet()) + next.copy(id = old?.id ?: "remote$writes", etag = "v$writes"))
                 if (loseResponse) throw java.io.IOException("Simulated lost response")
@@ -800,7 +802,13 @@ class CalendarGestureTest {
 
     @Test fun copyEditorRejectsADisconnectedDestinationDuringReview() = changeDestinationDuringReview(local = false)
 
-    @Test fun revokedDestinationRemovesPrivateChoicesButPreservesTheLocalDraftForReselection() {
+    @Test fun revokedDestinationRemovesPrivateChoicesButPreservesTheLocalDraftForReselection() =
+        checkLostDestination(onSave = false)
+
+    @Test fun appleSaveAccessDenialLetsALocalDraftChooseAnotherDestinationWithoutRetrying() =
+        checkLostDestination(onSave = true)
+
+    private fun checkLostDestination(onSave: Boolean) {
         edt { model.useDevice(true) {} }
         await { provider in model.sources }
         openLocalCopy()
@@ -812,10 +820,17 @@ class CalendarGestureTest {
         }
         command(VK_ENTER)
         await { dialog()?.title == "Copy event" && dialog()?.isFocused == true }
-        revoked = true
-        edt { model.refresh() }
+        val attempts = if (onSave) 1 else 0
+        if (onSave) {
+            denyAccessOnSave = true
+            unavailable = true
+            click("Copy")
+        } else {
+            revoked = true
+            edt { model.refresh() }
+        }
         await { model.issue != null && model.events == listOf(original) && model.deviceSources.isEmpty() }
-        screenshot("revoked-local-destination")
+        screenshot(if (onSave) "save-denial-local-destination" else "revoked-local-destination")
         val stale = exposed(null, provider.name)
         if (edt { dialog()?.title == "Copy event" }) click("Cancel")
         await { dialog() === editor && editor.isFocused }
@@ -823,10 +838,12 @@ class CalendarGestureTest {
         edt {
             assertEquals(typed, editor.descendants().filterIsInstance<JTextField>().first().text)
             val choices = editor.descendants().filterIsInstance<JComboBox<*>>().single()
+            assertTrue(choices.isEnabled)
+            assertNull(choices.selectedItem)
             choices.selectedItem = model.sources.single { it.id == LOCAL }
             assertEquals(LOCAL, (choices.selectedItem as CalendarSource).id)
         }
-        assertEquals(0, writes)
+        assertEquals(attempts, writes)
         assertEquals(listOf(original), edt { model.events })
         command(VK_ENTER)
         await { dialog()?.title == "Copy event" || model.events.size == 2 }
@@ -835,7 +852,7 @@ class CalendarGestureTest {
         val saved = edt { model.events.single { it != original } }
         assertEquals(LOCAL, saved.calendar)
         assertEquals(typed, saved.title)
-        assertEquals(0, writes)
+        assertEquals(attempts, writes)
         assertTrue("Revoked destination at review $stale, after returning to local draft $after",
             stale.isEmpty() && after.isEmpty())
     }
@@ -867,6 +884,41 @@ class CalendarGestureTest {
         key(VK_ESCAPE)
         await { dialog() == null }
         assertEquals(0, writes)
+    }
+
+    @Test fun appleSaveAccessDenialClearsTheSelectionAndDraftBeforeAFailedReadBack() {
+        val item = privateSource(writable = true, current = true)
+        command(VK_D)
+        await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+        val first = CompletableFuture<List<Int>>()
+        fun snapshot() = listOf(model.deviceSources.size, model.events.size, model.timerEvents.size)
+        edt {
+            assertEquals(listOf(1, 1, 1), snapshot())
+            val update = model.onChange
+            model.onChange = {
+                update()
+                if (writes == 1 && !model.working) first.complete(snapshot())
+            }
+        }
+        val gate = CountDownLatch(1)
+        val held = try {
+            blockRead = gate
+            unavailable = true
+            denyAccessOnSave = true
+            command(VK_ENTER)
+            first.get(4, TimeUnit.SECONDS)
+            edt { assertTrue(model.loading) }
+            screenshot("save-denial-held")
+            exposed(item.title, provider.name)
+        } finally { gate.countDown() }
+        await { model.issue != null }
+        val after = edt { snapshot() }
+        val stale = exposed(item.title, provider.name)
+        assertEquals(1, writes)
+        val empty = listOf(0, 0, 0)
+        assertTrue("On change ${first.get()}, held $held, after outage $after $stale",
+            first.get() == empty && held.isEmpty() && after == empty && stale.isEmpty())
+        edt { assertNull(grid.selected); assertNull(dialog()); assertFalse(model.currentForReminder(item, pending = true)) }
     }
 
     @Test fun authorizedDraftSurvivesARejectedWriteAndReadOnlyAccess() {
