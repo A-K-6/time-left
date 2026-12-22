@@ -12,7 +12,7 @@ The timer is named **Focus**. It keeps your preset, starts no automatic break an
 
 Tap **Copy to…**. Start with the same time on the following day, then choose a date and time or tap a slot in the day when the grid is visible. Check the preview and choose **Review in calendar**. Pick a writable calendar and check its reminders before saving.
 
-Your calendar app receives the title, start, end and all-day setting. Guests, private notes and repeating rules stay with the original. If the editor closes and you are unsure whether it saved, check the destination before trying again. Undo a saved copy in the receiving calendar.
+Your calendar app receives the title, start, end and all-day setting. Guests, private notes and repeating rules stay with the original. On return, **View time** or **View day** takes you to the proposed slot. Only the receiving calendar can confirm the save or undo it.
 
 ### Work by keyboard or mouse on desktop
 

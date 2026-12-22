@@ -52,7 +52,9 @@ Select one occurrence by source, event and start time. Show its title, calendar 
 
 Show **Start focus** with its duration. Focus starts now, even for a future event. Explain when it fits before the event, when another commitment shortens it and when something else is already happening. Keep the existing timer visible if one is active or paused. A focus started here keeps its own deadline and never takes the event title. Keep the existing event countdown distinct.
 
-Make **Copy** visible without a keyboard. Preview the destination date and time, let people change both and make cancellation easy. Keep the original in place and leave guests off the copy. A handoff to another editor is a draft. Only report a save after the responsible calendar confirms it.
+Make **Copy** visible without a keyboard. Preview the destination date and time, let people change both and make cancellation easy. Use the same clock format in the schedule, picker and preview. Distinguish a timed conflict from an all-day notice. Keep the original in place and leave guests off the copy.
+
+A handoff to another editor is a draft. Only report a save after the responsible calendar confirms it. On return, let people check the proposed time or day in one tap without moving them automatically. Leave the event title and calendar name out of this message.
 
 ## Event reminders
 
