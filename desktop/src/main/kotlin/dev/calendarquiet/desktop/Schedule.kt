@@ -5,6 +5,7 @@ import dev.calendarquiet.core.EventReminders
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.PriorityQueue
 import java.util.UUID
 
@@ -20,6 +21,7 @@ internal data class Appointment(
     val editable: Boolean = true,
     val recurring: Boolean = false,
     val guests: Boolean = false,
+    @Transient val declined: Boolean = false,
 ) {
     init { require(end > start) }
 
@@ -27,8 +29,12 @@ internal data class Appointment(
 
     fun reminderKey() = EventReminders.key(calendar, id, start)
 
-    fun forTimer(index: Int) = CalendarEvent(index.toLong(), calendar.hashCode().toLong(),
-        title, "", start, end, allDay = allDay, busy = busy)
+    fun forTimer(index: Int): CalendarEvent {
+        // Desktop adapters use local midnights. The shared calendar encodes civil dates in UTC.
+        fun boundary(value: Long) = if (allDay) local(value).toLocalDate().midnight(ZoneOffset.UTC) else value
+        return CalendarEvent(index.toLong(), calendar.hashCode().toLong(), title, "",
+            boundary(start), boundary(end), allDay = allDay, declined = declined, busy = busy)
+    }
 }
 
 // Older read-only helpers and incomplete .ics exports may omit UID. The occurrence
@@ -42,38 +48,46 @@ internal data class Block(val event: Appointment, val from: Int, val to: Int, va
 // Clip to visible civil days before assigning lanes. Each connected group shares its peak lane count.
 internal fun layoutDays(events: List<Appointment>, first: LocalDate, count: Int,
                         zone: ZoneId = ZoneId.systemDefault()): List<List<Block>> {
+    return splitDays(events, first, count, zone).map(::inLanes)
+}
+
+internal fun splitDays(events: List<Appointment>, first: LocalDate, count: Int,
+                       zone: ZoneId = ZoneId.systemDefault()): List<List<Block>> {
     val edges = LongArray(count + 1) { first.plusDays(it.toLong()).midnight(zone) }
     fun minute(time: Long) = Instant.ofEpochMilli(time).atZone(zone).toLocalTime().toSecondOfDay() / 60
     return List(count) { day ->
         val start = edges[day]
         val end = edges[day + 1]
-        val blocks = events.mapNotNull { event ->
+        events.mapNotNull { event ->
             if (event.allDay || event.start >= end || event.end <= start) return@mapNotNull null
             val from = if (event.start <= start) 0 else minute(event.start)
             val to = if (event.end >= end) 1440 else minute(event.end)
             Block(event, from, maxOf(to, from + 1))
         }.sortedWith(compareBy<Block> { it.from }.thenByDescending { it.to })
-        val result = mutableListOf<Block>()
-        val active = PriorityQueue(compareBy<Block> { it.to })
-        val available = PriorityQueue<Int>()
-        var group = 0
-        var width = 0
-        fun finish() {
-            for (i in group until result.size) result[i] = result[i].copy(lanes = width)
-            group = result.size
-            width = 0
-            available.clear()
-        }
-        for (block in blocks) {
-            while (active.isNotEmpty() && active.peek().to <= block.from) available.add(active.remove().lane)
-            if (active.isEmpty()) finish()
-            val placed = block.copy(lane = available.poll() ?: width++)
-            result.add(placed)
-            active.add(placed)
-        }
-        finish()
-        result
     }
+}
+
+internal fun inLanes(blocks: List<Block>): List<Block> {
+    val result = mutableListOf<Block>()
+    val active = PriorityQueue(compareBy<Block> { it.to })
+    val available = PriorityQueue<Int>()
+    var group = 0
+    var width = 0
+    fun finish() {
+        for (i in group until result.size) result[i] = result[i].copy(lanes = width)
+        group = result.size
+        width = 0
+        available.clear()
+    }
+    for (block in blocks) {
+        while (active.isNotEmpty() && active.peek().to <= block.from) available.add(active.remove().lane)
+        if (active.isEmpty()) finish()
+        val placed = block.copy(lane = available.poll() ?: width++)
+        result.add(placed)
+        active.add(placed)
+    }
+    finish()
+    return result
 }
 
 internal const val LOCAL = "time-left:local"

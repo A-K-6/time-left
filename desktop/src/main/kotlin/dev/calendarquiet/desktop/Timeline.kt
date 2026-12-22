@@ -17,12 +17,7 @@ private val faint get() = Tone.WEEKEND.color
 private fun Graphics2D.clipText(value: String, x: Int, y: Int, space: Int, size: Int, strong: Boolean) {
     if (space < ui(7)) return
     font = textFace(value, size, strong)
-    var end = value.length
-    if (fontMetrics.stringWidth(value) > space) {
-        end = min(end, space / ui(3))
-        while (end > 0 && fontMetrics.stringWidth(value.substring(0, end) + "…") > space) end--
-    }
-    drawString(if (end == value.length) value else value.take(end) + "…", x, y)
+    drawString(fontMetrics.fitCalendarText(value, space), x, y)
 }
 
 internal class Timeline(
@@ -31,6 +26,7 @@ internal class Timeline(
     private val open: (Appointment?, Appointment) -> Unit,
     private val selectDay: (LocalDate) -> Unit,
 ) : JPanel() {
+    var pick: (List<Appointment>) -> Unit = choose
     // Paint, hit testing, drag deltas, and scroll positions use the same scaled grid.
     private val gutter = ui(57)
     private val hourHeight = ui(64)
@@ -39,9 +35,11 @@ internal class Timeline(
     private var count = 7
     private var colors = emptyMap<String, Color>()
     private var slots = List(count) { emptyList<Block>() }
+    private var targetWidth = -1
+    private var targets = List(count) { emptyList<CalendarTarget>() }
     private var allDay = List(count) { emptyList<Appointment>() }
     private var now = local(System.currentTimeMillis())
-    private data class Drag(val start: Point, val originals: List<Appointment>, val kind: EditKind,
+    private data class Drag(val start: Point, val screenStart: Point, val originals: List<Appointment>, val kind: EditKind,
                             var copying: Boolean, var point: Point = start, var moved: Boolean = false)
     private var drag: Drag? = null
     private var draft: CalendarChange? = null
@@ -51,14 +49,32 @@ internal class Timeline(
     var selection = emptyList<Appointment>()
         set(value) {
             field = value
+            accessibleContext.accessibleDescription = value.singleOrNull()?.let(::description)
             header.repaint()
             repaint()
         }
 
+    private fun description(item: Appointment) = listOfNotNull(item.title.ifBlank { "Busy" }, item.period(),
+        sources.firstOrNull { it.id == item.calendar }?.name).joinToString("   ·   ")
+
+    private fun hint(items: List<Appointment>) = when (items.size) {
+        0 -> null
+        1 -> description(items.first())
+        else -> "${items.size} events · Click to choose"
+    }
+
+    private fun targets(): List<List<CalendarTarget>> {
+        if (targetWidth != width) {
+            targets = slots.mapIndexed { day, blocks -> calendarTargets(blocks, edge(day), edge(day + 1), hourHeight) }
+            targetWidth = width
+        }
+        return targets
+    }
+
     fun reveal(event: Appointment) {
-        slots.forEachIndexed { day, blocks ->
-            val block = blocks.find { it.event == event } ?: return@forEachIndexed
-            scrollRectToVisible(bounds(day, block))
+        targets().forEach { day ->
+            val target = day.find { event in it.items } ?: return@forEach
+            scrollRectToVisible(Rectangle(target.bounds))
             return
         }
     }
@@ -66,9 +82,12 @@ internal class Timeline(
     val header = object : JPanel() {
         init {
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            getAccessibleContext().accessibleName = "Dates and all-day events. Use [ and ] to select events."
+            toolTipText = ""
             addMouseListener(object : MouseAdapter() {
                 override fun mouseClicked(e: MouseEvent) {
-                    if (e.x < gutter) return
+                    if (!SwingUtilities.isLeftMouseButton(e) || e.x < gutter) return
+                    this@Timeline.requestFocusInWindow()
                     val day = column(e.x)
                     val entries = allDay[day]
                     if (e.y < allDayTop) selectDay(first.plusDays(day.toLong()))
@@ -78,18 +97,13 @@ internal class Timeline(
                     } else if (entries.size == 1) {
                         if (e.clickCount == 2) open(entries.first(), entries.first()) else choose(entries)
                     }
-                    else JPopupMenu().apply {
-                        entries.forEach { item ->
-                            add(JMenuItem().apply {
-                                putClientProperty("html.disable", true)
-                                text = item.title
-                                addActionListener { open(item, item) }
-                            })
-                        }
-                    }.show(e.component, e.x, e.y)
+                    else pick(entries)
                 }
             })
         }
+
+        override fun getToolTipText(e: MouseEvent): String? =
+            if (e.x >= gutter && e.y >= allDayTop) hint(allDay[column(e.x)]) else null
 
         override fun paintComponent(graphics: Graphics) {
             val g = graphics.smooth()
@@ -98,7 +112,7 @@ internal class Timeline(
             g.color = muted
             g.font = textFace("", 11)
             g.drawString(now.offset.id.replace("Z", "UTC"), ui(8), ui(29))
-            g.drawString("All day", ui(8), ui(63))
+            g.drawString("All day", ui(8), allDayTop + ui(20))
             val format = DateTimeFormatter.ofPattern(if (count == 1) "EEEE" else "EEE")
             val labels = List(count) { first.plusDays(it.toLong()).format(format) }
             val widest = labels.maxOf { g.getFontMetrics(textFace(it, 13, true)).stringWidth(it) }
@@ -131,8 +145,7 @@ internal class Timeline(
                 g.drawString(num, dateX - g.fontMetrics.stringWidth(num) / 2, dateY + ui(5))
                 val entries = allDay[i]
                 if (entries.isNotEmpty()) {
-                    val text = if (entries.size == 1) entries.first().title else "${entries.size} events"
-                    chip(g, Rectangle(x + ui(3), allDayTop, right - x - ui(6), ui(22)), entries.first(), text)
+                    chip(g, Rectangle(x + ui(2), allDayTop, right - x - ui(4), ui(32)), entries)
                 }
             }
             g.color = line
@@ -144,9 +157,9 @@ internal class Timeline(
     init {
         isFocusable = true
         preferredSize = Dimension(0, hourHeight * 24)
-        header.preferredSize = Dimension(0, ui(74))
+        header.preferredSize = Dimension(0, ui(82))
         cursor = Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR)
-        getAccessibleContext().accessibleName = "Schedule. Press N to create an event or use the day list."
+        getAccessibleContext().accessibleName = "Schedule. Use [ and ] to select events, N to create or L for the event list."
         addFocusListener(object : FocusAdapter() {
             override fun focusLost(e: FocusEvent) { cancelDrag() }
         })
@@ -167,7 +180,9 @@ internal class Timeline(
             override fun mousePressed(e: MouseEvent) {
                 if (!SwingUtilities.isLeftMouseButton(e) || e.x < gutter || e.isPopupTrigger) return
                 requestFocusInWindow()
-                val event = hit(e.point)
+                val target = hit(e.point)
+                val event = target?.items?.singleOrNull() ?: target?.items?.singleOrNull { it in selection }
+                if (target != null && event == null) return
                 if (e.isShiftDown && event?.calendar == LOCAL && selection.all { it.calendar == LOCAL && !it.allDay }) {
                     choose(if (event in selection) selection - event else selection + event)
                     return
@@ -181,16 +196,16 @@ internal class Timeline(
                 val kind = when {
                     event == null -> EditKind.CREATE
                     items.size > 1 -> EditKind.MOVE
-                    else -> handle(e.point) ?: EditKind.MOVE
+                    else -> handle(e.point, target) ?: EditKind.MOVE
                 }
-                drag = Drag(e.point, items, kind, event != null && e.isAltDown)
+                drag = Drag(e.point, e.locationOnScreen, items, kind, event != null && e.isAltDown)
             }
 
             override fun mouseDragged(e: MouseEvent) {
                 val current = drag ?: return
                 current.point = e.point
                 if (e.isAltDown && current.originals.isNotEmpty()) current.copying = true
-                if (current.start.distance(e.point) >= ui(4)) current.moved = true
+                if (current.screenStart.distance(e.locationOnScreen) >= ui(4)) current.moved = true
                 scrollRectToVisible(Rectangle(0, e.y.coerceIn(0, height - 1), 1, 1))
                 preview(current)
             }
@@ -201,8 +216,11 @@ internal class Timeline(
                 cancelDrag()
                 if (e.x !in gutter until width || !visibleRect.contains(e.point)) return
                 val original = current.originals.firstOrNull()
-                if (!current.moved && current.start.distance(e.point) < ui(4)) {
+                if (!current.moved) {
+                    // The view can scroll under a stationary pointer without a wheel event.
+                    if (current.start.distance(e.point) >= ui(4)) return
                     if (original == null) create(current.start, current.start)?.let { open(null, it) }
+                    else if (hit(e.point)?.items?.size != 1) return
                     else if (e.clickCount == 2) open(original, original)
                     else choose(listOf(original))
                     return
@@ -212,18 +230,23 @@ internal class Timeline(
                 plan(current)?.let(drop)
             }
 
+            override fun mouseClicked(e: MouseEvent) {
+                if (!SwingUtilities.isLeftMouseButton(e) || e.isPopupTrigger) return
+                hit(e.point)?.items?.takeIf { it.size > 1 }?.let(pick)
+            }
+
             override fun mouseMoved(e: MouseEvent) {
-                val item = hit(e.point)
-                cursor = Cursor.getPredefinedCursor(when (handle(e.point)) {
+                val target = hit(e.point)
+                cursor = Cursor.getPredefinedCursor(when (handle(e.point, target)) {
                     EditKind.START -> Cursor.N_RESIZE_CURSOR
                     EditKind.END -> Cursor.S_RESIZE_CURSOR
                     else -> when {
-                        item != null -> Cursor.HAND_CURSOR
+                        target != null -> Cursor.HAND_CURSOR
                         e.x < gutter -> Cursor.DEFAULT_CURSOR
                         else -> Cursor.CROSSHAIR_CURSOR
                     }
                 })
-                toolTipText = item?.let { it.period() + "  " + it.title }
+                toolTipText = target?.items?.let(::hint)
             }
         }
         addMouseListener(mouse)
@@ -275,17 +298,21 @@ internal class Timeline(
     fun showDays(start: LocalDate, days: Int, events: List<Appointment>, sources: List<CalendarSource>) {
         if (first != start || count != days || sources != this.sources ||
             drag?.originals?.any { it !in events } == true) cancelDrag()
+        val changed = first != start || count != days || this.events !== events
         this.events = events
         this.sources = sources
         first = start
         count = days
         colors = sources.associate { it.id to sourceColor(it.color) }
-        slots = layoutDays(events, start, days)
-        allDay = List(days) { i ->
-            val date = first.plusDays(i.toLong())
-            val from = date.midnight()
-            val until = date.plusDays(1).midnight()
-            events.filter { it.allDay && it.start < until && it.end > from }
+        if (changed) {
+            slots = splitDays(events, start, days)
+            targetWidth = -1
+            allDay = List(days) { i ->
+                val date = first.plusDays(i.toLong())
+                val from = date.midnight()
+                val until = date.plusDays(1).midnight()
+                events.filter { it.allDay && it.start < until && it.end > from }
+            }
         }
         header.repaint()
         repaint()
@@ -310,7 +337,7 @@ internal class Timeline(
         scrollRectToVisible(Rectangle(0, y, 1, viewport))
     }
 
-    private fun bounds(day: Int, block: Block): Rectangle {
+    private fun previewBounds(day: Int, block: Block): Rectangle {
         val space = edge(day + 1) - edge(day) - ui(3)
         val x = edge(day) + ui(2) + space * block.lane / block.lanes
         val end = edge(day) + ui(2) + space * (block.lane + 1) / block.lanes
@@ -318,12 +345,12 @@ internal class Timeline(
         return Rectangle(x, y, max(2, end - x - ui(2)), max(ui(8), block.to * hourHeight / 60 - y - ui(2)))
     }
 
-    private fun handle(point: Point): EditKind? {
-        val event = hit(point) ?: return null
+    private fun handle(point: Point, target: CalendarTarget?): EditKind? {
+        val event = target?.items?.singleOrNull() ?: return null
         if (!event.editable) return null
         val day = column(point.x)
         val date = first.plusDays(day.toLong())
-        val rect = bounds(day, slots[day].first { it.event == event })
+        val rect = target.bounds
         val tolerance = min(ui(6), rect.height / 3)
         return when {
             point.y - rect.y < tolerance && event.start >= date.midnight() -> EditKind.START
@@ -332,36 +359,79 @@ internal class Timeline(
         }
     }
 
-    private fun hit(point: Point): Appointment? {
+    private fun hit(point: Point): CalendarTarget? {
         if (point.x < gutter) return null
         val day = column(point.x)
-        return slots[day].lastOrNull { bounds(day, it).contains(point) }?.event
+        return targets()[day].firstOrNull { it.bounds.contains(point) }
     }
 
-    private fun chip(g: Graphics2D, rect: Rectangle, item: Appointment, title: String) {
+    private fun chip(g: Graphics2D, rect: Rectangle, items: List<Appointment>, view: Rectangle? = null) {
         if (!g.clipBounds.intersects(rect)) return
+        val selected = items.firstOrNull { it in selection }
+        val item = selected ?: items.first()
+        val group = items.size > 1
         val color = colors[item.calendar] ?: accent
         val c = g.create(rect.x, rect.y, rect.width, rect.height) as Graphics2D
+        val h = rect.height - ui(2)
         c.color = surface
-        c.fillRect(0, 0, rect.width, rect.height)
-        c.color = Color(color.red, color.green, color.blue, if (item.busy) 40 else 13)
-        c.fillRoundRect(0, 0, rect.width, rect.height, ui(9), ui(9))
+        c.fillRect(0, 0, rect.width, h)
+        c.color = Color(color.red, color.green, color.blue, if (item.busy || group) 40 else 13)
+        c.fillRoundRect(0, 0, rect.width, h, ui(9), ui(9))
         c.color = color
-        c.fillRoundRect(0, 0, ui(4), rect.height, ui(4), ui(4))
-        c.color = ink
-        c.clipText(title, ui(8), min(ui(16), rect.height / 2 + ui(4)), rect.width - ui(12), 12, true)
-        if (rect.height >= ui(37)) {
-            val period = if (rect.width >= ui(94)) time(item.start) + " – " + time(item.end) else time(item.start)
-            c.clipText(period, ui(8), ui(32), rect.width - ui(12), 11, false)
+        c.fillRoundRect(0, 0, ui(4), h, ui(4), ui(4))
+        val x = ui(8)
+        val space = rect.width - x - ui(4)
+        val title = if (group) "${items.size} events" else item.title.ifBlank { "Busy" }
+        val titleFont = textFace(title, 12, true)
+        val titleMetrics = c.getFontMetrics(titleFont)
+        val clock = face(11)
+        val clockMetrics = c.getFontMetrics(clock)
+        val showHandles = selected != null && !group && item.editable && !item.allDay && selection.size == 1
+        val pad = if (showHandles) ui(6) else ui(3)
+        val top = if (view == null) 0 else maxOf(0, view.y - rect.y)
+        val bottom = if (view == null) h else minOf(h, view.y + view.height - rect.y)
+        val available = bottom - top - pad * 2
+        val showClock = !item.allDay && available >= titleMetrics.height + clockMetrics.height + ui(1)
+        val start = if (item.allDay) "" else calendarTime(items.minOf { it.start })
+        val period = if (item.allDay) "" else start + " – " + calendarTime(items.maxOf { it.end })
+        // Draw the clock independently. An RTL title can otherwise reverse the endpoints of a range.
+        val prefix = when {
+            item.allDay || group || showClock -> ""
+            titleMetrics.stringWidth(period) + ui(60) <= space -> period
+            titleMetrics.stringWidth(start) + ui(44) <= space -> start
+            else -> ""
         }
-        if (item in selection) {
-            c.color = color
+        val indent = if (prefix.isEmpty()) 0 else titleMetrics.stringWidth(prefix) + ui(8)
+        val text = when {
+            group -> listOf("$title  ›", title, "${items.size}  ›", items.size.toString())
+                .firstOrNull { titleMetrics.stringWidth(it) <= space }.orEmpty()
+            else -> titleMetrics.fitCalendarText(title, space - indent)
+        }
+        c.color = ink
+        c.font = titleFont
+        val textY = if (showClock) top + pad else top + (bottom - top - titleMetrics.height) / 2
+        if (titleMetrics.height <= available) {
+            if (prefix.isNotEmpty()) c.drawString(prefix, x, textY + titleMetrics.ascent)
+            c.drawString(text, x + indent, textY + titleMetrics.ascent)
+        }
+        if (showClock) {
+            c.font = clock
+            val label = when {
+                clockMetrics.stringWidth(period) <= space -> period
+                clockMetrics.stringWidth(start) <= space -> start
+                else -> ""
+            }
+            val y = textY + titleMetrics.height + ui(1)
+            c.drawString(label, x, y + clockMetrics.ascent)
+        }
+        if (selected != null) {
+            c.color = accent
             c.stroke = BasicStroke(ui(2).toFloat())
-            c.drawRoundRect(ui(1), ui(1), rect.width - ui(3), rect.height - ui(3), ui(8), ui(8))
-            if (item.editable && !item.allDay && rect.height >= ui(20) && selection.size == 1) {
+            c.drawRoundRect(ui(1), ui(1), rect.width - ui(3), h - ui(3), ui(8), ui(8))
+            if (showHandles) {
                 val date = first.plusDays(column(rect.x).toLong())
                 if (item.start >= date.midnight()) c.fillRoundRect(rect.width / 2 - ui(9), ui(2), ui(18), ui(3), ui(3), ui(3))
-                if (item.end <= date.plusDays(1).midnight()) c.fillRoundRect(rect.width / 2 - ui(9), rect.height - ui(5), ui(18), ui(3), ui(3), ui(3))
+                if (item.end <= date.plusDays(1).midnight()) c.fillRoundRect(rect.width / 2 - ui(9), h - ui(5), ui(18), ui(3), ui(3), ui(3))
             }
         }
         c.dispose()
@@ -384,25 +454,38 @@ internal class Timeline(
         }
         val index = (now.toLocalDate().toEpochDay() - first.toEpochDay()).toInt()
         val nowY = (now.hour * 60 + now.minute) * hourHeight / 60
+        val view = visibleRect
+        fun baseline(y: Int): Int? {
+            val metrics = g.fontMetrics
+            if (y !in view.y until view.y + view.height || view.height < metrics.height) return null
+            return (y + ui(4)).coerceIn(view.y + metrics.ascent, view.y + view.height - metrics.descent)
+        }
+        g.font = textFace("", 11, true)
+        val nowLabel = if (index in 0 until count) baseline(nowY) else null
         g.font = textFace("", 11)
         for (i in 0 until 24) {
             val y = i * hourHeight
             g.color = grid
             g.drawLine(gutter - ui(5), y, width, y)
-            if (index !in 0 until count || kotlin.math.abs(y - nowY) >= ui(18)) {
+            val label = baseline(y) ?: continue
+            if (nowLabel == null || kotlin.math.abs(label - nowLabel) >= g.fontMetrics.height + ui(2)) {
                 g.color = muted
-                g.drawString("%02d:00".format(i), ui(11), if (i == 0) ui(12) else y + ui(4))
+                g.drawString("%02d:00".format(i), ui(11), label)
             }
         }
-        slots.forEachIndexed { day, blocks ->
-            for (block in blocks) chip(g, bounds(day, block), block.event, block.event.title)
-        }
-        if (index in 0 until count) {
+        if (nowLabel != null) {
             g.font = textFace("", 11, true)
             g.color = todayRed
-            g.drawString(now.format(DateTimeFormatter.ofPattern("HH:mm")), ui(10), (nowY + ui(4)).coerceIn(ui(12), 24 * hourHeight - ui(3)))
+            g.drawString(now.format(DateTimeFormatter.ofPattern("HH:mm")), ui(10), nowLabel)
             g.fillOval(edge(index) - ui(4), nowY - ui(4), ui(8), ui(8))
             g.drawLine(edge(index), nowY, edge(index + 1), nowY)
+        }
+        val clip = g.clipBounds
+        for (day in targets()) {
+            for (target in day) {
+                if (target.bounds.y >= clip.y + clip.height) break
+                if (clip.intersects(target.bounds)) chip(g, target.bounds, target.items, view)
+            }
         }
         drag?.takeIf { it.moved }?.let { feedback(g, it) }
         g.dispose()
@@ -422,7 +505,7 @@ internal class Timeline(
         } else {
             layoutDays(change.items, first, count).forEachIndexed { day, blocks ->
                 for (block in blocks) {
-                    val r = bounds(day, block)
+                    val r = previewBounds(day, block)
                     if (block.event == event && day == column(current.point.x)) {
                         top = r.y
                         bottom = r.y + r.height

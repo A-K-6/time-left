@@ -13,6 +13,7 @@ import java.time.ZoneId
 internal class GoogleCalendar(
     private val token: (String?) -> String,
     private val base: String = "https://www.googleapis.com/calendar/v3",
+    private val exchange: (HttpRequest) -> HttpResponse<String> = { googleHttp.send(it, HttpResponse.BodyHandlers.ofString()) },
 ) {
     private fun request(path: String, verb: String = "GET", data: JsonObject? = null, etag: String? = null): JsonObject {
         fun send(bearer: String): HttpResponse<String> {
@@ -22,7 +23,7 @@ internal class GoogleCalendar(
             if (data != null) builder.header("Content-Type", "application/json; charset=utf-8")
             val body = data?.let { HttpRequest.BodyPublishers.ofString(it.toString()) }
                 ?: HttpRequest.BodyPublishers.noBody()
-            return googleHttp.send(builder.method(verb, body).build(), HttpResponse.BodyHandlers.ofString())
+            return exchange(builder.method(verb, body).build())
         }
         val access = token(null)
         var response = send(access)
@@ -88,7 +89,7 @@ internal class GoogleCalendar(
         return Appointment(source.id, item.string("summary")?.takeIf { it.isNotBlank() } ?: "Busy",
             start, end, item["id"].asString, item["start"].asJsonObject.has("date"),
             !declined && item.string("transparency") != "transparent",
-            etag = item.string("etag"), recurring = item.has("recurringEventId"), guests = invited,
+            etag = item.string("etag"), recurring = item.has("recurringEventId"), guests = invited, declined = declined,
             editable = source.writable && item.has("etag") && item.string("locked") != "true" &&
                 (item.string("eventType") ?: "default") == "default" &&
                 (!invited || item.getAsJsonObject("organizer")?.string("self") == "true"))
