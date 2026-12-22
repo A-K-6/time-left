@@ -1,6 +1,9 @@
 package dev.calendarquiet.desktop;
 
 import com.formdev.flatlaf.fonts.inter.FlatInterFont;
+import dev.calendarquiet.core.FocusTiming;
+import dev.calendarquiet.core.TimerKind;
+import dev.calendarquiet.core.TimerState;
 import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
@@ -10,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -29,6 +33,7 @@ public final class CheckCalendar {
     private static final CalendarSource SOURCE =
             new CalendarSource(DeviceCalendarsKt.SYSTEM + "fixture", "Fixture", 0x346DB0, true, true, false);
     private final AtomicInteger reads = new AtomicInteger(), writes = new AtomicInteger();
+    private final List<CalendarFocus> focusRequests = new ArrayList<>();
     private volatile boolean revoked;
     private int watches, shortcut;
     private ScheduleModel model;
@@ -81,7 +86,7 @@ public final class CheckCalendar {
         }, changed -> { watches++; return null; }, null, path -> { throw new AssertionError("Unexpected file"); });
         check(!model.getHasExternalCalendar() && model.getEvents().isEmpty(), "Expected an empty calendar");
         var panel = new CalendarPanel(model, () -> Unit.INSTANCE, () -> true,
-                item -> Unit.INSTANCE, focus -> Unit.INSTANCE);
+                item -> Unit.INSTANCE, request -> { focusRequests.add(request); return Unit.INSTANCE; });
         model.setOnChange(() -> { panel.update(); return Unit.INSTANCE; });
         window = new JFrame();
         window.setUndecorated(true);
@@ -187,6 +192,48 @@ public final class CheckCalendar {
         check(errors.isEmpty(), String.join("\n", errors));
     }
 
+    private void focus(Path directory) throws Exception {
+        var book = directory.resolve("calendar.json");
+        var before = Files.readString(book);
+        var modified = Files.getLastModifiedTime(book);
+        edt(() -> {
+            select();
+            var panel = (CalendarPanel) window.getContentPane();
+            var idle = new DesktopState(new TimerState().withDurations(17, null, null, null),
+                    false, null, false, PanelMode.TIMERS, new ReminderSettings(), Map.of());
+            // Hold the real proposal pending at a fixed 11m30s before the selected appointment.
+            long now = original.getStart() - 11 * 60_000L - 30_000L;
+            panel.tick(now, idle);
+            check(focusRequests.isEmpty() && showing(actions, JButton.class)
+                    .anyMatch(b -> b.isEnabled() && "Start focus \u00b7 11 min".equals(b.getText())),
+                    "Expected the 11-minute offer before pressing F");
+            key(VK_F, 0);
+            check(focusRequests.size() == 1 && showing(actions, JButton.class)
+                    .anyMatch(b -> !b.isEnabled() && "Starting\u2026".equals(b.getText())), "F did not enter pending focus");
+            key(VK_F, 0);
+            check(focusRequests.size() == 1, "Repeated F submitted more than one pending request");
+            var request = focusRequests.get(0);
+            check(request.getItem() == grid.getSelected() && request.getProposal().getTiming() == FocusTiming.BEFORE &&
+                    request.getProposal().getMinutes() == 11, "Expected 11 whole minutes before the selected event");
+            var running = request.start(idle, now);
+            var timer = running.getTimers().getActive();
+            check(timer != null && timer.getKind() == TimerKind.FOCUS && "Focus".equals(timer.getTitle()) &&
+                    timer.getCanPause() && !timer.isPaused() && timer.getPlannedBreakMinutes() == null &&
+                    timer.getStartedAt() == now && timer.getDurationMillis() == 11 * 60_000L &&
+                    running.getTimers().getFocusMinutes() == 17, "Expected a private 11-minute focus with preset still 17");
+            check(running.equals(request.start(running, now + 1)), "Replaying the proposal replaced an active timer");
+            panel.tick(now, running);
+            panel.focusFinished(null);
+            key(VK_F, 0);
+            check(focusRequests.size() == 1 && showing(actions, JButton.class)
+                    .anyMatch(b -> b.isEnabled() && "View timer".equals(b.getText())), "Active focus offered another start");
+            check(!model.getWorking() && model.getEvents().equals(List.of(original)), "Focus changed the calendar");
+        });
+        check(before.equals(Files.readString(book)) && modified.equals(Files.getLastModifiedTime(book)),
+                "Focus rewrote the local calendar");
+        System.out.println("F twice produced 1 focus request, 11 minutes, preset 17, repeat ignored, calendar unchanged");
+    }
+
     private void dragToWednesday(boolean cancel) {
         mouse(MOUSE_PRESSED, 0, BUTTON1_DOWN_MASK);
         mouse(MOUSE_DRAGGED, 1, BUTTON1_DOWN_MASK);
@@ -256,6 +303,7 @@ public final class CheckCalendar {
             await("initial event", () -> model.getEvents().equals(List.of(original)));
             switch (stage) {
                 case "keyboard" -> keyboard();
+                case "focus" -> focus(directory);
                 case "drag" -> drag();
                 case "revocation" -> revoke();
                 default -> throw new AssertionError(stage);
@@ -302,7 +350,7 @@ public final class CheckCalendar {
         });
         System.out.println("Installed Swing bindings and mouse events only. No physical input, EventKit or EDS.");
         int failures = 0;
-        for (String stage : List.of("keyboard", "drag", "revocation")) {
+        for (String stage : List.of("keyboard", "focus", "drag", "revocation")) {
             try {
                 new CheckCalendar().run(stage, Files.createDirectory(output.resolve(stage)));
             } catch (Exception | AssertionError failure) {
@@ -312,7 +360,7 @@ public final class CheckCalendar {
                 if (!(cause instanceof AssertionError)) failure.printStackTrace();
             }
         }
-        check(failures == 0, failures + " of 3 calendar stages failed");
-        System.out.println("Passed 3 of 3 calendar stages");
+        check(failures == 0, failures + " of 4 calendar stages failed");
+        System.out.println("Passed 4 of 4 calendar stages");
     }
 }
