@@ -10,6 +10,7 @@ import org.junit.rules.TemporaryFolder
 import java.awt.*
 import java.awt.event.InputEvent.BUTTON1_DOWN_MASK
 import java.awt.event.KeyEvent.*
+import java.awt.event.MouseEvent
 import java.io.File
 import java.nio.file.Files
 import java.time.DayOfWeek
@@ -38,6 +39,7 @@ class CalendarGestureTest {
     @Volatile private var loseResponse = false
     @Volatile private var laggedRead: List<Appointment>? = null
     @Volatile private var blockRead: CountDownLatch? = null
+    @Volatile private var revoked = false
 
     private fun <T> edt(f: () -> T): T {
         val result = CompletableFuture<T>()
@@ -83,6 +85,7 @@ class CalendarGestureTest {
             FlatLightLaf.setup()
             model = ScheduleModel(folder.root.toPath(), null, { _, _ ->
                 blockRead?.let { check(it.await(5, TimeUnit.SECONDS)) }
+                if (revoked) throw SecurityException()
                 DeviceData(listOf(provider), laggedRead ?: device.get())
             }, deviceWriter = { old, next ->
                 writes++
@@ -234,6 +237,88 @@ class CalendarGestureTest {
             grid.scrollToNow()
             assertEquals(grid.height, viewport.viewPosition.y + viewport.height)
         }
+    }
+
+    private fun openDeviceChoices(): List<Appointment> {
+        val rows = List(2) { original.copy(calendar = provider.id, title = "Private $it", id = "entry-$it", etag = "v1") }
+        device.set(rows)
+        edt {
+            window.size = window.minimumSize
+            window.validate()
+            (grid.parent as JViewport).viewPosition = Point(0, 8 * ui(64))
+            model.useDevice(true) {}
+        }
+        await { model.events == rows }
+        press(0)
+        release()
+        await { dialog()?.title == "Choose an event" && dialog()?.isFocused == true }
+        return rows
+    }
+
+    @Test fun crowdedDeviceChooserPreservesTheCurrentChoiceAcrossAnUnchangedRead() {
+        val rows = openDeviceChoices()
+        key(VK_DOWN)
+        robot.waitForIdle()
+        val fresh = rows.map { it.copy() }
+        device.set(fresh)
+        edt { model.refresh() }
+        await { model.events.firstOrNull() === fresh.first() }
+        assertEquals("Choose an event", edt { dialog()?.title })
+        key(VK_ENTER)
+        await { dialog() == null }
+        assertSame(fresh.last(), edt { grid.selected })
+        assertEquals(0, writes)
+    }
+
+    private fun revokeDevice() {
+        revoked = true
+        edt { model.refresh() }
+        await { model.issue != null && model.events.isEmpty() && model.deviceSources.isEmpty() }
+        robot.waitForIdle()
+    }
+
+    @Test fun crowdedDeviceChooserDropsRevokedLabelsAccessibleNamesTooltipsAndActions() {
+        val rows = openDeviceChoices()
+        fun visibleRows(): List<List<String>> {
+            val picker = dialog() ?: return emptyList()
+            @Suppress("UNCHECKED_CAST")
+            val list = picker.descendants().filterIsInstance<JList<*>>().singleOrNull { it.isShowing }
+                as? JList<Any> ?: return emptyList()
+            return List(list.model.size) { i ->
+                val cell = list.cellRenderer.getListCellRendererComponent(list, list.model.getElementAt(i), i, false, false)
+                val labels = (cell as Container).descendants().filterIsInstance<JLabel>().joinToString { it.text }
+                val name = list.accessibleContext.getAccessibleChild(i).accessibleContext.accessibleName
+                val bounds = list.getCellBounds(i, i)
+                val hover = MouseEvent(list, MouseEvent.MOUSE_MOVED, 0, 0, bounds.centerX.toInt(),
+                    bounds.centerY.toInt(), 0, false)
+                listOf(labels, name.orEmpty(), list.getToolTipText(hover).orEmpty())
+            }
+        }
+        val before = edt { visibleRows() }
+        for (row in rows) assertTrue("Missing original choice in $before", before.any { it.all { text -> row.title in text } })
+        revokeDevice()
+        screenshot("revoked-chooser")
+        val after = edt { visibleRows() }
+        val selectable = edt { dialog()?.descendants()?.filterIsInstance<JButton>()?.any {
+            it.isShowing && it.isEnabled && it.text == "Select"
+        } == true }
+        assertTrue("After permission loss, Select enabled=$selectable, labels/names/tooltips=$after",
+            !selectable && after.flatten().none { text -> rows.any { it.title in text } })
+        assertNull(edt { grid.selected })
+        assertEquals(0, writes)
+    }
+
+    @Test fun stationaryPointerCannotDiscloseARevokedDeviceEventInTheTimelineTooltip() {
+        val source = original.copy(calendar = provider.id, etag = "v1")
+        device.set(listOf(source))
+        edt { model.useDevice(true) {} }
+        await { model.events == listOf(source) }
+        point(0, 510)
+        point(0, 570)
+        await { source.title in grid.toolTipText.orEmpty() }
+        revokeDevice()
+        val tip = edt { grid.toolTipText }
+        assertFalse("Timeline tooltip after permission loss: $tip", source.title in tip.orEmpty())
     }
 
     @Test fun scaledWeekKeepsOverlappingLanesAndSelectedTimeAligned() {
@@ -695,14 +780,26 @@ class CalendarGestureTest {
         assertEquals(1, writes)
     }
 
-    @Test fun googleCreateWithLostReplyAndStaleReadCannotBeRetriedFromTheSameForm() {
+    @Test fun googleCreateWithLostReplyAndStaleReadCannotBeRetriedFromTheSameForm() = googleWriteFailure(null)
+
+    @Test fun googleCreateWithServerErrorCannotBeRetriedFromTheSameForm() = googleWriteFailure(503)
+
+    @Test fun googleCreateExplainsAnExplicitPermissionRejection() = googleWriteFailure(403, "denied")
+
+    @Test fun googleEditExplainsAnExplicitVersionRejection() = googleWriteFailure(412, "changed")
+
+    private fun googleWriteFailure(status: Int?, rejection: String? = null) {
         val directory = folder.newFolder().toPath()
-        val api = offlineGoogle { request ->
+        val edit = status == 412
+        val api = offlineGoogle(status = { if (it.method() == "GET") 200 else requireNotNull(status) }) { request ->
             check(!SwingUtilities.isEventDispatchThread())
             when {
-                request.method() == "POST" -> {
+                request.method() != "GET" -> {
                     writes++
-                    throw java.io.IOException("Reply lost after create")
+                    check(request.method() == if (edit) "PATCH" else "POST")
+                    if (edit) check(request.headers().firstValue("If-Match").orElse(null) == "v1")
+                    if (status == null) throw java.io.IOException("Reply lost after create")
+                    "{}"
                 }
                 request.uri().path.endsWith("calendarList") ->
                     """{"items":[{"id":"studio","summary":"Studio","accessRole":"owner","primary":true}]}"""
@@ -712,20 +809,41 @@ class CalendarGestureTest {
             }
         }
         val schedule = ScheduleModel(directory, null, initialGoogle = api) { true }
+        var unconfirmed = false
         try {
-            edt { schedule.start() }
+            edt {
+                schedule.onChange = { if (schedule.unconfirmed("studio")) unconfirmed = true }
+                schedule.start()
+            }
             await { !schedule.loading && schedule.events.size == 1 }
             edt { schedule.toggle(schedule.sources.first()) {} }
             await { !schedule.loading && !schedule.working && !schedule.visible(schedule.sources.first()) }
+            val source = edt { schedule.events.single() }
             SwingUtilities.invokeLater {
-                val source = schedule.events.single()
-                EventEditor(window.rootPane, schedule, null, source.duplicate(source.calendar), true, {}, source)
+                if (edit) EventEditor(window.rootPane, schedule, source, source, true, {}).showDialog()
+                else EventEditor(window.rootPane, schedule, null, source.duplicate(source.calendar), true, {}, source)
                     .showDialog(nextDay = true)
             }
-            await { dialog()?.title == "Duplicate event" && dialog()?.isFocused == true }
+            val heading = if (edit) "Edit event" else "Duplicate event"
+            await { dialog()?.title == heading && dialog()?.isFocused == true }
+            if (edit) click("+15 min")
             command(VK_ENTER)
-            await { writes == 1 && !schedule.working && !schedule.loading && schedule.events.size == 1 }
-            assertUnconfirmed("Google Calendar", "google-stale-read")
+            await { writes > 0 && !schedule.working && !schedule.loading }
+            assertEquals(listOf(source), edt { schedule.events })
+            assertFalse("A fresh read must clear the provider lock", edt { schedule.unconfirmed(source.calendar) })
+            if (rejection == null) {
+                assertTrue(unconfirmed)
+                assertUnconfirmed("Google Calendar", if (status == null) "google-stale-read" else "google-$status")
+            } else {
+                screenshot("google-$status")
+                val labels = edt { requireNotNull(dialog()).descendants().filterIsInstance<JLabel>()
+                    .filter { it.isShowing }.map { it.text }.toList() }
+                key(VK_ESCAPE)
+                await { dialog() == null }
+                assertEquals("No repeat after a definitive rejection", 1, writes)
+                assertTrue("Google $status marked unconfirmed=$unconfirmed. Visible labels: $labels",
+                    !unconfirmed && labels.any { it.contains(rejection, ignoreCase = true) })
+            }
             assertFalse(Files.readString(directory.resolve("calendar.json")).contains(original.title))
         } finally { edt { dialog()?.dispose(); schedule.close() } }
     }
@@ -945,5 +1063,38 @@ class CalendarGestureTest {
         robot.waitForIdle()
         assertNull(edt { dialog() })
         assertEquals(1, writes)
+    }
+
+    @Test fun crowdedDeviceChooserDismissesAnOpenTooltipWithoutSelectingADifferentEvent() {
+        val rows = openDeviceChoices()
+        val list = edt { dialog()!!.descendants().filterIsInstance<JList<*>>().single { it.isShowing } }
+        val point = edt {
+            val bounds = list.getCellBounds(0, 0)
+            list.locationOnScreen.apply { translate(bounds.centerX.toInt(), bounds.centerY.toInt()) }
+        }
+        fun hasRemovedTitle() = Window.getWindows().filter { it.isShowing }.any { window ->
+            window.descendants().filterIsInstance<JToolTip>().any { it.isShowing && rows.first().title in it.tipText }
+        }
+        robot.mouseMove(point.x, point.y)
+        robot.mouseMove(point.x + 2, point.y)
+        await { hasRemovedTitle() }
+        val survivor = rows.last().copy()
+        device.set(listOf(survivor))
+        edt { model.refresh() }
+        await { model.events.singleOrNull() === survivor }
+        edt {
+            assertFalse(hasRemovedTitle())
+            assertEquals(1, list.model.size)
+            assertTrue(list.isSelectionEmpty)
+            assertFalse(dialog()!!.descendants().filterIsInstance<JButton>().single { it.text == "Select" }.isEnabled)
+        }
+        key(VK_ENTER)
+        robot.waitForIdle()
+        assertNull(edt { grid.selected })
+        key(VK_DOWN)
+        key(VK_ENTER)
+        await { dialog() == null }
+        assertSame(survivor, edt { grid.selected })
+        assertEquals(0, writes)
     }
 }

@@ -8,6 +8,7 @@ import dev.calendarquiet.core.TimerState
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalDate
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import javax.swing.SwingUtilities
 import javax.swing.SwingWorker
@@ -91,17 +92,17 @@ internal class ScheduleModel(
     private var pendingChoices: Map<String, Boolean>? = null
     val choosing get() = pendingChoices != null
     fun visible(source: CalendarSource) = (pendingChoices ?: book.choices)[source.id] ?: source.selected
-    var events = emptyList<Appointment>()
+    @Volatile var events = emptyList<Appointment>()
         private set
     var timerEvents = emptyList<CalendarEvent>()
         private set
-    @Volatile private var focusRows: List<CalendarEvent>? = null
+    @Volatile private var confirmedRows: List<CalendarEvent>? = null
 
     fun focusFor(item: Appointment, timers: TimerState, now: Long): CalendarFocus? {
-        val rows = focusRows ?: return null
+        val rows = confirmedRows ?: return null
         val readsDevice = usingDevice
         // The native observer invalidates the snapshot before queuing any work for Swing.
-        fun current() = (!readsDevice || !deviceDirty) && focusRows === rows
+        fun current() = (!readsDevice || !deviceDirty) && confirmedRows === rows
         if (timers.active != null || debounce.isRunning || !current()) return null
         val index = events.indexOfFirst { it === item }
         val row = rows.getOrNull(index) ?: return null
@@ -114,14 +115,26 @@ internal class ScheduleModel(
     fun appointmentFor(row: CalendarEvent): Appointment? =
         if (timerEvents.any { it === row }) events.getOrNull(row.id.toInt()) else null
 
-    // The agenda can retain a failed provider's last result. Never alert from that copy.
-    fun currentForReminder(item: Appointment) = currentSource(item.calendar)
+    // The timer writer may run after a filter change, edit or provider read. Only
+    // consult published immutable rows and volatile state here, never Swing.
+    fun canTimeEvent(item: Appointment, now: Long): Boolean {
+        if (item.allDay || now !in item.start until item.end) return false
+        val snapshot = events
+        val confirmed = item.calendar == LOCAL ||
+            confirmedRows != null && (!item.calendar.startsWith(SYSTEM) || !deviceDirty)
+        return confirmed && item in snapshot && snapshot === events
+    }
 
-    private fun currentSource(calendar: String) = when {
+    // Keep an already delivered alert through a change notification until the read resolves.
+    // Failed reads, permission loss and hidden occurrences still remove it.
+    fun currentForReminder(item: Appointment, pending: Boolean = false) =
+        currentSource(item.calendar, pendingReminder = pending)
+
+    private fun currentSource(calendar: String, pendingReminder: Boolean = false) = when {
         calendar == LOCAL -> true
         unconfirmed(calendar) -> false
         calendar == FILE -> sync.fileRead
-        calendar.startsWith(SYSTEM) -> sync.deviceRead && !deviceDirty && !awaitingDeviceRead
+        calendar.startsWith(SYSTEM) -> sync.deviceRead && !awaitingDeviceRead && (pendingReminder || !deviceDirty)
         else -> sync.googleRead
     }
 
@@ -150,7 +163,7 @@ internal class ScheduleModel(
     }
 
     fun close() {
-        focusRows = null
+        confirmedRows = null
         stopWatching()
         debounce.stop()
         loader?.cancel(true)
@@ -161,7 +174,7 @@ internal class ScheduleModel(
     }
 
     private fun changed() {
-        focusRows = null
+        confirmedRows = null
         val visible = sources.filter(::visible).map { it.id }.toSet()
         events = (sync.device.events + sync.events + sync.file + book.appointments).filter { it.calendar in visible }
         // Keep the row number in the full, authorized snapshot even when the agenda omits an event.
@@ -173,7 +186,7 @@ internal class ScheduleModel(
             item.end > now && (item.calendar == LOCAL || item.start < now + 8 * 24 * HOUR)
         }.sortedBy { it.start }
         if (!loading && !working && !choosing && !awaitingDeviceRead && unconfirmedProviders.isEmpty() && issue == null &&
-            !deviceChanges.isRunning && (!hasExternalCalendar || confirmedReadStart > 0)) focusRows = rows
+            !deviceChanges.isRunning && (!hasExternalCalendar || confirmedReadStart > 0)) confirmedRows = rows
         onChange()
     }
 
@@ -200,7 +213,7 @@ internal class ScheduleModel(
 
     fun refresh() {
         if (working) return
-        focusRows = null
+        confirmedRows = null
         deviceDirty = false
         refreshPending = false
         deviceChanges.stop()
@@ -312,7 +325,7 @@ internal class ScheduleModel(
     // One edit at a time. Discard in-flight reads so a response cannot roll back a completed save.
     private fun <T> write(work: () -> T, apply: (T) -> Unit, done: (String?) -> Unit, provider: String? = null) {
         if (working) return done("Wait for the previous change to finish.")
-        focusRows = null
+        confirmedRows = null
         loader?.cancel(true)
         loader = null
         working = true
@@ -324,13 +337,13 @@ internal class ScheduleModel(
                 working = false
                 signingIn = false
                 writer = null
-                val outcome = runCatching { apply(get()) }
-                if (provider != null && outcome.isFailure) unconfirmedProviders.add(provider)
+                val failure = runCatching { apply(get()) }.exceptionOrNull()
+                val problem = (failure as? ExecutionException)?.cause as? CalendarProblem
+                if (provider != null && failure != null && problem?.writeRejected != true)
+                    unconfirmedProviders.add(provider)
                 changed()
-                val problem = outcome.exceptionOrNull()?.let { e ->
-                    ((e.cause ?: e) as? CalendarProblem)?.message ?: "Change could not be confirmed. Refresh and check before retrying."
-                }
-                done(problem)
+                done(if (failure == null) null else problem?.message
+                    ?: "Change could not be confirmed. Refresh and check before retrying.")
                 refresh()
             }
         }.also { it.execute() }

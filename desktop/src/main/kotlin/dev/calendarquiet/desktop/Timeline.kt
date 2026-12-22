@@ -225,9 +225,11 @@ internal class Timeline(
                     // The view can scroll under a stationary pointer without a wheel event.
                     if (current.start.distance(e.point) >= ui(4)) return
                     if (original == null) create(current.start, current.start)?.let { open(null, it) }
-                    else if (hit(e.point)?.items?.size != 1) return
-                    else if (e.clickCount == 2) open(original, original)
-                    else choose(listOf(original))
+                    else {
+                        val item = hit(e.point)?.items?.singleOrNull() ?: return
+                        if (item != original) return
+                        if (e.clickCount == 2) open(item, item) else choose(listOf(item))
+                    }
                     return
                 }
                 current.point = e.point
@@ -304,6 +306,11 @@ internal class Timeline(
         if (first != start || count != days || sources != this.sources ||
             drag?.originals?.any { it !in events } == true) cancelDrag()
         val changed = first != start || count != days || this.events !== events
+        if (changed || sources != this.sources) {
+            dismissCalendarTip()
+            header.dismissCalendarTip()
+            toolTipText = null
+        }
         this.events = events
         this.sources = sources
         first = start

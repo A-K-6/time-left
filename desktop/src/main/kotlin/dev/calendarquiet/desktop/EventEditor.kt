@@ -165,8 +165,7 @@ internal class EventEditor(
                 original.start <= System.currentTimeMillis() &&
                 System.currentTimeMillis() < original.end) {
                 add(button("Time this event") {
-                    if (original !in model.events || original.calendar != LOCAL &&
-                        (model.loading || model.issue != null || model.awaitingDeviceRead)) {
+                    if (!model.canTimeEvent(original, System.currentTimeMillis())) {
                         message.text = "Calendar changed. Refresh and reopen this event."
                     } else { dialog.dispose(); timeEvent(original) }
                 }, "span, growx")
